@@ -1,36 +1,40 @@
-// Tilt Rally: lobby -> race -> results, with phones (via the Wii-Phone package) as the controllers.
-// One renderer, one scene; a scissored viewport and chase camera per player; the sim on a fixed
-// 60 Hz tick, drawn interpolated between ticks.
-// Dev extras: ?keys=1|2 adds keyboard seats, ?dummies=N adds autopilot seats, ?quality=low|high, ?scale=0.5..1 (render scale).
+// Tilt Rally: title -> garage -> course select -> race -> results -> garage, with phones (via the
+// Wii-Phone package) as the controllers. One renderer, one scene; a scissored viewport and chase
+// camera per player; the sim on a fixed 60 Hz tick, drawn interpolated between ticks.
+// Dev extras: ?keys=1|2 adds keyboard seats, ?dummies=N adds autopilot seats (and skips the title),
+// ?quality=low|high, ?scale=0.5..1 (render scale), ?stats.
 import * as THREE from 'three';
-import { SLOT_COLORS, ThreeRemote, type Player } from 'remote-three';
+import { SLOT_COLORS, ThreeRemote, type Button, type Player } from 'remote-three';
 import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
-import { mountLobby, mountResults, seatColor, seatName } from './screens.ts';
+import { chooser, menuReduce, type Menu, type Screen } from './menu.ts';
+import { mountGarage, mountResults, mountTitle, mountTracks, seatColor, seatName } from './screens.ts';
 import { NEUTRAL, SteerFilter, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
 import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
-import { Race, type RaceEvent } from './sim/race.ts';
-import { buildTrack } from './sim/track.ts';
+import { Race, type RaceEvent, type Racer } from './sim/race.ts';
+import { buildTrack, type Track } from './sim/track.ts';
+import { VEHICLES } from './sim/vehicles.ts';
 import { ChaseCam } from './render/camera.ts';
+import { disposeTree } from './render/dispose.ts';
 import { buildFx } from './render/fx.ts';
 import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts } from './render/karts.ts';
 import { layout } from './render/layout.ts';
 import { Post } from './render/post.ts';
 import { Governor, STEPS, type Step } from './render/quality.ts';
-import { LOOK } from './render/style.ts';
+import { Stage, displayKart, podiumBlocks, type DisplayKart } from './render/showroom.ts';
 import { speedAmount } from './render/speed.ts';
-import { VEHICLES } from './sim/vehicles.ts';
+import { LOOK } from './render/style.ts';
 import { buildWorld } from './render/world/index.ts';
-import { coast } from './tracks/coast.ts';
+import { COURSES, openCourses } from './tracks/index.ts';
 import { makeStats } from './stats.ts';
 import { AudioEngine } from './audio/engine.ts';
+import { FINAL_LAP_RATE, Music, musicFor } from './audio/music.ts';
 import { makeRaceAudio } from './audio/race-audio.ts';
-import { disposeTree } from './render/dispose.ts';
+import { SFX } from './audio/sfx.ts';
 
 const params = new URLSearchParams(location.search);
 const ui = document.getElementById('ui')!;
-const track = buildTrack(coast);
 
 const remote = new ThreeRemote({
   server: import.meta.env.VITE_SERVER ?? 'ws://localhost:8787',
@@ -43,6 +47,12 @@ renderer.setScissorTest(true);
 renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
+
+// ---- Course and world ----
+let menu: Menu = { track: 0, laps: 3 };
+let course = COURSES[0];
+let track: Track = buildTrack(course.def!);
+
 // Quality: starts on High and steps down by itself if race frames run slow (?quality=low|high forces it).
 const forced = params.get('quality');
 const governor = new Governor(forced === 'low' ? 1 : 0, forced === 'low' || forced === 'high');
@@ -62,11 +72,24 @@ function applyStep(s: Step) {
 }
 applyStep(step);
 
+/** Show another (open) course: new track data and a new world. Only between races. */
+function setCourse(i: number) {
+  if (COURSES[i] === course || !COURSES[i].def) return;
+  course = COURSES[i];
+  track = buildTrack(course.def!);
+  world.dispose();
+  world = buildWorld(track, scene, step.quality);
+  frameMap();
+}
+
+// ---- Sound ----
 // Sound starts on the first click or key press on the laptop (browsers block it until then).
 const audio = new AudioEngine();
+const music = new Music(audio);
 const soundHint = Object.assign(document.createElement('div'), { className: 'soundhint chunky', textContent: 'Click or press any key for sound' });
 ui.append(soundHint);
-const unlock = () => { audio.unlock(); if (audio.ctx) soundHint.remove(); };
+audio.onunlock = () => { soundHint.remove(); music.play(musicFor(mode, course.id)); };
+const unlock = () => audio.unlock();
 addEventListener('pointerdown', unlock);
 addEventListener('keydown', unlock);
 document.addEventListener('visibilitychange', () => audio.hidden(document.hidden)); // no droning engines on a frozen race
@@ -74,62 +97,115 @@ document.addEventListener('visibilitychange', () => audio.hidden(document.hidden
 const keys = new Set<string>();
 addEventListener('keydown', (e) => keys.add(e.code));
 addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear()); // no stuck keys after alt-tab
 
-// Seats: phones 1-6, keyboard 101-102, dummies 201+.
+// ---- Seats: phones 1-6, keyboard 101-102, dummies 201+ ----
 const isKeys = (slot: number) => slot >= 101 && slot < 200;
 const isDummy = (slot: number) => slot >= 201;
 const player = (slot: number): Player | undefined => (slot <= 6 ? remote.players[slot - 1] : undefined);
+const tag = (slot: number) => ({ name: seatName(slot), color: seatColor(slot, SLOT_COLORS) });
 
 let lobby: Lobby = { seats: [], startAt: null };
 const act = (a: LobbyAction) => (lobby = lobbyReduce(lobby, a));
 for (let i = 0; i < Math.min(2, Number(params.get('keys') ?? 0)); i++) act({ t: 'join', slot: 101 + i });
-for (let i = 0; i < Math.min(6, Number(params.get('dummies') ?? 0)); i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
-
-type Mode = 'lobby' | 'race' | 'results';
-let mode: Mode = 'lobby';
-let lobbyView = mountLobby(ui, remote.qr(), SLOT_COLORS, 6);
-let resultsView: ReturnType<typeof mountResults> | null = null;
-let resultsAt = 0;
-
-// Phones: join/leave updates the lobby seats at any time (a race reads them only at its start).
-// Lobby: Gas = ready, Brake = not ready. Results: Gas = back to the lobby.
+const dummies = Math.min(6, Number(params.get('dummies') ?? 0));
+for (let i = 0; i < dummies; i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
 remote.onjoin = (p) => act({ t: 'join', slot: p.slot });
 remote.onleave = (p) => act({ t: 'leave', slot: p.slot });
-remote.onpress = (p, b) => {
-  if (mode === 'lobby' && b === 'gas') act({ t: 'ready', slot: p.slot });
-  else if (mode === 'lobby' && b === 'brake') act({ t: 'unready', slot: p.slot });
-  else if (mode === 'results' && b === 'gas' && performance.now() - resultsAt > 3000) toLobby();
-};
-addEventListener('blur', () => keys.clear()); // no stuck keys after alt-tab
+
+// ---- Screens ----
+let mode: Screen = 'title';
+let titleView: ReturnType<typeof mountTitle> | null = null;
+let garageView: ReturnType<typeof mountGarage> | null = null;
+let tracksView: ReturnType<typeof mountTracks> | null = null;
+let resultsView: ReturnType<typeof mountResults> | null = null;
+let enteredAt = 0;
+const stage = new Stage();
+const showKarts = new Map<number, { vehicle: string; dk: DisplayKart }>(); // garage turntables, by seat
+let podium: { blocks: THREE.Mesh; karts: DisplayKart[] } | null = null;
+let diorama: DisplayKart[] = [];
+
+function go(next: Screen) {
+  titleView?.destroy(); garageView?.destroy(); tracksView?.destroy(); resultsView?.destroy();
+  titleView = garageView = tracksView = resultsView = null;
+  for (const d of diorama) d.dispose();
+  diorama = [];
+  for (const s of showKarts.values()) s.dk.dispose();
+  showKarts.clear();
+  if (podium) { for (const k of podium.karts) k.dispose(); podium.blocks.removeFromParent(); disposeTree(podium.blocks); podium = null; }
+  mode = next;
+  enteredAt = performance.now();
+  if (next === 'title') {
+    titleView = mountTitle(ui, remote.qr());
+    // Three robots idling on the grid behind the logo.
+    diorama = [0, 1, 2].map((i) => {
+      const d = displayKart(i === 1 ? 'hotrod' : 'buggy', SLOT_COLORS[i]);
+      const p = track.at(track.length - 6 - (i % 2) * 6), l = (i - 1) * 3.2;
+      d.root.position.set(p.x - p.tz * l, p.y, p.z + p.tx * l);
+      d.root.rotation.y = Math.atan2(p.tx, p.tz);
+      scene.add(d.root);
+      return d;
+    });
+  }
+  if (next === 'garage') garageView = mountGarage(ui, remote.qr(), SLOT_COLORS, 6);
+  if (next === 'tracks') tracksView = mountTracks(ui);
+  music.play(musicFor(next, course.id));
+}
+
+function toGarage() {
+  endRace();
+  // Seat whoever's connected now (latecomers, phones that came back); dummies stay ready.
+  const phones = remote.players.map((p, i) => ({ slot: i + 1, connected: !!p?.connected }));
+  lobby = lobbySync(lobbyAfterRace(lobby), phones);
+  for (const s of lobby.seats) if (isDummy(s.slot)) act({ t: 'ready', slot: s.slot });
+  go('garage');
+}
+
+/** A menu button from a seat: phone buttons, keyboard keys, and tilt steps (next/prev). */
+function press(slot: number, b: Button | 'next' | 'prev') {
+  const since = performance.now() - enteredAt;
+  if (mode === 'title' && b === 'gas') { SFX.confirm(audio); go('garage'); }
+  else if (mode === 'garage') {
+    const s = lobby.seats.find((x) => x.slot === slot);
+    if (!s) return;
+    if (b === 'gas' && !s.ready) { SFX.confirm(audio); act({ t: 'ready', slot }); }
+    else if (b === 'brake' && s.ready) { SFX.back(audio); act({ t: 'unready', slot }); }
+    else if ((b === 'next' || b === 'prev') && !s.ready) { SFX.move(audio); act({ t: b, slot }); }
+  } else if (mode === 'tracks' && slot === chooser(lobby.seats) && since > 400) {
+    if (b === 'next' || b === 'prev') { SFX.move(audio); menu = menuReduce(menu, { t: b }, openCourses()); setCourse(menu.track); }
+    else if (b === 'item') { SFX.move(audio); menu = menuReduce(menu, { t: 'laps' }, openCourses()); }
+    else if (b === 'gas') { SFX.confirm(audio); startRace(); }
+    else if (b === 'brake') { SFX.back(audio); toGarage(); }
+  } else if (mode === 'results' && b === 'gas' && since > 3000) { SFX.confirm(audio); toGarage(); }
+}
+remote.onpress = (p, b) => press(p.slot, b);
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.code === 'Escape' && mode !== 'lobby') return toLobby(); // abandon the race (e.g. everyone's phone died)
+  if (e.code === 'Escape' && (mode === 'race' || mode === 'results' || mode === 'tracks')) return toGarage(); // e.g. everyone's phone died
+  if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) return press(0, 'gas');
   KEYSETS.forEach((k, i) => {
     const slot = 101 + i;
     if (!lobby.seats.some((s) => s.slot === slot)) return;
-    if (mode === 'lobby') {
-      if (e.code === k.gas) act({ t: 'ready', slot });
-      if (e.code === k.brake) act({ t: 'unready', slot });
-      if (e.code === k.right) act({ t: 'next', slot });
-      if (e.code === k.left) act({ t: 'prev', slot });
-    } else if (mode === 'results' && e.code === k.gas && performance.now() - resultsAt > 3000) toLobby();
+    const b = e.code === k.gas ? 'gas' : e.code === k.brake ? 'brake' : e.code === k.item ? 'item' : e.code === k.right ? 'next' : e.code === k.left ? 'prev' : null;
+    if (b) press(slot, b);
   });
 });
 
-// Tilt to browse vehicles: past ±0.5 steps once, then repeats every 350 ms while held.
-// Ready players are left alone, so resting the phone at an angle can't un-ready them.
+// Tilt steps for menus: past ±0.5 steps once, then repeats every 350 ms while held. In the garage
+// ready players are left alone, so resting the phone at an angle can't un-ready them.
 const tiltAt = new Map<number, number>();
-function lobbyTilt(now: number) {
-  for (const s of lobby.seats) {
+function menuTilt(now: number) {
+  const who = mode === 'tracks' ? lobby.seats.filter((s) => s.slot === chooser(lobby.seats)) : mode === 'garage' ? lobby.seats.filter((s) => !s.ready) : [];
+  for (const s of who) {
     const p = player(s.slot);
-    if (!p?.connected || s.ready) continue;
+    if (!p?.connected) continue;
     const dir = p.steer > 0.5 ? 'next' : p.steer < -0.5 ? 'prev' : null;
     if (!dir) { tiltAt.delete(s.slot); continue; }
-    if (now >= (tiltAt.get(s.slot) ?? 0)) { act({ t: dir, slot: s.slot }); tiltAt.set(s.slot, now + 350); }
+    if (now >= (tiltAt.get(s.slot) ?? 0)) { press(s.slot, dir); tiltAt.set(s.slot, now + 350); }
   }
 }
 
-// ---- Race state ----
+// ---- Race ----
 let race: Race | null = null;
 let layer: THREE.Group | null = null;
 let karts: ReturnType<typeof buildKarts> | null = null;
@@ -141,12 +217,15 @@ let filters: SteerFilter[] = [];
 let inputs: Input[] = [];
 let prev: KartState[] = [];
 let speedFx: number[] = [];
+let finalStandings: Racer[] = [];
 const frameEvents: RaceEvent[] = []; // every tick's events this frame (a frame can run several ticks)
 const snap = (k: KartState) => ({ ...k });
 
 function startRace() {
   const seats = lobby.seats.filter((s) => s.connected);
-  race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0);
+  if (seats.length === 0) return;
+  go('race');
+  race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0, menu.laps);
   layer = new THREE.Group();
   scene.add(layer);
   const colors = race.racers.map((r) => seatColor(r.seat, SLOT_COLORS));
@@ -164,35 +243,33 @@ function startRace() {
   // Each engine is panned by its view's screen column.
   const rects = layout(race.racers.length, innerWidth, innerHeight);
   raceAudio = makeRaceAudio(audio, race.racers.length, (i) => (rects[i] ? ((rects[i].x + rects[i].w / 2) / innerWidth * 2 - 1) * 0.7 : 0));
-  lobbyView.destroy();
-  mode = 'race';
+}
+
+function endRace() {
+  hud?.destroy();
+  hud = null;
+  if (layer) { scene.remove(layer); disposeTree(layer); } // geometries, materials, textures made for this race (shared ones are kept)
+  raceAudio?.stop();
+  race = null; layer = null; karts = null; fx = null; raceAudio = null;
 }
 
 function toResults() {
-  hud?.destroy();
-  hud = null;
+  finalStandings = race!.standings();
+  endRace();
+  go('results');
   resultsView = mountResults(ui, SLOT_COLORS);
-  resultsAt = performance.now();
-  mode = 'results';
-}
-
-function toLobby() {
-  resultsView?.destroy();
-  resultsView = null;
-  hud?.destroy();
-  hud = null;
-  if (layer) {
-    scene.remove(layer);
-    disposeTree(layer); // geometries, materials, textures made for this race (shared ones are kept)
-  }
-  raceAudio?.stop();
-  race = null; layer = null; karts = null; fx = null; raceAudio = null;
-  // Seat whoever's connected now (latecomers, phones that came back); dummies stay ready.
-  const phones = remote.players.map((p, i) => ({ slot: i + 1, connected: !!p?.connected }));
-  lobby = lobbySync(lobbyAfterRace(lobby), phones);
-  for (const s of lobby.seats) if (isDummy(s.slot)) act({ t: 'ready', slot: s.slot });
-  lobbyView = mountLobby(ui, remote.qr(), SLOT_COLORS, 6);
-  mode = 'lobby';
+  // The podium: top three on their blocks, cheering.
+  const blocks = podiumBlocks();
+  stage.scene.add(blocks);
+  const spots = [[0, 1.6], [-2.75, 1.1], [2.75, 0.75]];
+  const top = finalStandings.slice(0, 3).map((r, i) => {
+    const d = displayKart(r.vehicle, seatColor(r.seat, SLOT_COLORS));
+    d.root.position.set(spots[i][0], spots[i][1], 0);
+    d.root.rotation.y = (spots[i][0] === 0 ? 0 : -Math.sign(spots[i][0]) * 0.35);
+    stage.scene.add(d.root);
+    return d;
+  });
+  podium = { blocks, karts: top };
 }
 
 function readInputs(r: Race): Input[] {
@@ -210,17 +287,43 @@ function status(r: Race): SeatStatus[] {
   });
 }
 
+// ---- Cameras ----
+const menuCam = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
+let mapSize = 1;
+const mapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2000);
+/** Overhead map camera for the 3-player spare quarter, framed on the track's bounding box. */
+function frameMap() {
+  const box = new THREE.Box3().setFromPoints(track.samples.map((s) => new THREE.Vector3(s.x, s.y, s.z)));
+  const mid = box.getCenter(new THREE.Vector3()), dim = box.getSize(new THREE.Vector3());
+  mapSize = Math.max(dim.x, dim.z) * 0.55;
+  mapCam.position.set(mid.x, 600, mid.z);
+  mapCam.up.set(0, 0, -1);
+  mapCam.lookAt(mid.x, 0, mid.z);
+}
+frameMap();
+
+/** The camera behind the menus: a drift over the grid (title), an orbit (garage, results), a flyover (course select). */
+function placeMenuCam(time: number, aspect: number) {
+  if (mode === 'tracks') {
+    const s = (time * 22) % track.length, p = track.at(s), q = track.at(s + 30);
+    menuCam.position.set(p.x - p.tz * 14, p.y + 16, p.z + p.tx * 14);
+    menuCam.lookAt(q.x, q.y, q.z);
+  } else if (mode === 'title') {
+    const p = track.at(track.length - 10);
+    const a = Math.sin(time * 0.12) * 0.5;
+    menuCam.position.set(p.x + Math.sin(a + 0.6) * 14, p.y + 3.2, p.z + Math.cos(a + 0.6) * 14 + 6);
+    menuCam.lookAt(p.x, p.y + 1.2, p.z - 2);
+  } else {
+    const p = track.at(0);
+    menuCam.position.set(p.x + Math.sin(time * 0.15) * 40, p.y + 14, p.z + Math.cos(time * 0.15) * 40);
+    menuCam.lookAt(p.x, p.y, p.z);
+  }
+  menuCam.aspect = aspect;
+  menuCam.updateProjectionMatrix();
+}
+
 // ---- Frame loop ----
-const lobbyCam = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
-// Overhead map camera, framed on the track's bounding box.
-const box = new THREE.Box3().setFromPoints(track.samples.map((s) => new THREE.Vector3(s.x, s.y, s.z)));
-const mid = box.getCenter(new THREE.Vector3()), dim = box.getSize(new THREE.Vector3());
-const mapSize = Math.max(dim.x, dim.z) * 0.55;
-const mapCam = new THREE.OrthographicCamera(-mapSize, mapSize, mapSize, -mapSize, 1, 2000);
-mapCam.position.set(mid.x, 600, mid.z);
-mapCam.up.set(0, 0, -1);
-mapCam.lookAt(mid.x, 0, mid.z);
-let acc = 0, last = performance.now(), size = '';
+let acc = 0, last = performance.now(), size = '', autoAt = 0;
 const stats = params.has('stats') ? makeStats(ui, renderer) : null;
 
 function frame(now: number) {
@@ -232,18 +335,26 @@ function frame(now: number) {
   post.setSize(w, h, scaleParam ?? step.scale);
   post.begin();
   renderer.info.reset();
+  menuTilt(now);
 
-  if (mode === 'lobby') {
-    lobbyTilt(now);
+  if (mode === 'title') titleView?.render(lobby.seats.filter((s) => s.connected).map((s) => tag(s.slot)));
+  if (mode === 'garage') {
     act({ t: 'tick', now });
-    lobbyView.render(lobby, now);
-    if (lobby.startAt !== null && now >= lobby.startAt) startRace();
+    garageView?.render(lobby, now);
+    if (lobby.startAt !== null && now >= lobby.startAt) { SFX.confirm(audio); go('tracks'); }
+  }
+  if (mode === 'tracks') {
+    const c = chooser(lobby.seats);
+    tracksView?.render(menu, c === null ? null : tag(c));
+    if (c === null) toGarage();
+    // Dev: only autopilot seats -> the course is picked for them.
+    else if (isDummy(c)) { autoAt ||= now + 1200; if (now > autoAt) { autoAt = 0; startRace(); } }
   }
 
   world.update(race, time);
   if (race && karts && fx) {
     // Judge the machine on race frames only, after the countdown (warm-up, and every kart bunched in every view).
-    if (mode === 'race' && ++raceFrames > 240) { const s = governor.frame(dt * 1000); if (s !== null) applyStep(STEPS[s]); }
+    if (++raceFrames > 240) { const s = governor.frame(dt * 1000); if (s !== null) applyStep(STEPS[s]); }
     const run = ticksToRun(acc + dt * 1000);
     acc = run.accMs;
     frameEvents.length = 0;
@@ -260,8 +371,10 @@ function frame(now: number) {
       }
       race.racers.forEach((r, i) => { if (prev[i].air && !r.k.air && prev[i].vy < -6) cams[i].shake(0.25); });
     }
-    if (mode === 'race' && race.phase === 'done') toResults();
-    if (mode === 'results') resultsView?.render(race.standings(), now - resultsAt > 3000);
+    // Music: lower under the countdown, a touch faster once the leader is on the final lap.
+    music.duck(race.phase === 'countdown');
+    music.rate(race.racers.some((r) => r.lap >= race!.laps - 1) && race.laps > 1 ? FINAL_LAP_RATE : 1);
+    if (race.phase === 'done') { toResults(); post.end([], time); return; }
     const alpha = acc / STEP_MS;
 
     karts.update(race, prev, alpha, dt);
@@ -272,11 +385,11 @@ function frame(now: number) {
       const k = race!.racers[i].k, p = prev[i];
       const at = { x: p.x + (k.x - p.x) * alpha, y: p.y + (k.y - p.y) * alpha, z: p.z + (k.z - p.z) * alpha, heading: p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha };
       cams[i].setAspect(r.w / r.h);
-      cams[i].update(k, at, mode === 'race' && (inputs[i]?.back ?? false), dt);
+      cams[i].update(k, at, inputs[i]?.back ?? false, dt);
       post.view(r.x, r.y, r.w, r.h);
       karts!.lod(cams[i].camera, i);
       renderer.render(scene, cams[i].camera);
-      const want = mode === 'race' ? speedAmount(k.speed, VEHICLES[race!.racers[i].vehicle].top, k.boost > 0) : 0;
+      const want = speedAmount(k.speed, VEHICLES[race!.racers[i].vehicle].top, k.boost > 0);
       speedFx[i] += (want - speedFx[i]) * (1 - Math.exp(-dt * 6));
     });
     if (rects.length === 3) {
@@ -294,16 +407,53 @@ function frame(now: number) {
     return;
   }
 
-  // Lobby backdrop: a slow orbit over the start line.
-  const p = track.at(0);
-  lobbyCam.position.set(p.x + Math.sin(time * 0.15) * 40, p.y + 14, p.z + Math.cos(time * 0.15) * 40);
-  lobbyCam.lookAt(p.x, p.y, p.z);
-  lobbyCam.aspect = w / h;
-  lobbyCam.updateProjectionMatrix();
+  // Menus: the course behind, plus 3D extras drawn into their boxes.
+  placeMenuCam(time, w / h);
   post.view(0, 0, w, h);
-  renderer.render(scene, lobbyCam);
+  renderer.render(scene, menuCam);
+  for (const [i, d] of diorama.entries()) d.animate(time + i, i === 1 ? 'smirk' : 'happy', 1.5);
+  if (mode === 'garage' && garageView) drawTurntables(garageView.stages(), time);
+  if (mode === 'results' && resultsView && podium) {
+    resultsView.render(finalStandings, now - enteredAt > 3000);
+    podium.karts.forEach((k, i) => k.animate(time + i, 'cheer', 4));
+    stage.camera.position.set(0, 4.2, 17);
+    stage.camera.lookAt(0, 1.7, 0);
+    drawInto(resultsView.stage);
+  }
   post.end([{ rect: { x: 0, y: 0, w, h }, speed: 0 }], time);
 }
+
+/** Draw the stage scene into a DOM box. */
+function drawInto(box: HTMLElement, backdrop?: THREE.ColorRepresentation) {
+  const r = box.getBoundingClientRect();
+  if (r.width < 4 || r.height < 4) return;
+  stage.draw(renderer, () => post.view(r.left, r.top, r.width, r.height), r.width / r.height, backdrop);
+}
+
+/** Garage: each seat's kart and robot on a turntable, in its card. */
+function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
+  for (const s of lobby.seats) {
+    const have = showKarts.get(s.slot);
+    if (!have || have.vehicle !== s.vehicle) {
+      have?.dk.dispose();
+      const dk = displayKart(s.vehicle, seatColor(s.slot, SLOT_COLORS));
+      stage.scene.add(dk.root);
+      showKarts.set(s.slot, { vehicle: s.vehicle, dk });
+    }
+  }
+  stage.camera.position.set(0, 1.5, 4.3);
+  stage.camera.lookAt(0, 0.85, 0);
+  for (const [slot, { dk }] of showKarts) {
+    const box = boxes.get(slot), seat = lobby.seats.find((x) => x.slot === slot);
+    if (!box || !seat) continue;
+    for (const o of showKarts.values()) o.dk.root.visible = o.dk === dk;
+    dk.root.rotation.y = time * 0.7 + slot;
+    dk.animate(time + slot, seat.ready ? 'cheer' : 'happy', seat.ready ? 4 : 1.2);
+    drawInto(box, new THREE.Color(seatColor(slot, SLOT_COLORS)).lerp(new THREE.Color(0x1d1b2e), 0.55));
+  }
+}
+
+go(dummies > 0 ? 'garage' : 'title');
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
 Object.assign(window, { remote, frame, keys, renderer, scene, audio });

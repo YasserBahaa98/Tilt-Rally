@@ -1,46 +1,121 @@
-// Lobby and results screens: plain DOM over the 3D view, sized to read from a sofa.
+// The menu screens as DOM over the 3D view, sized to read from a sofa: title, garage, track
+// select and results. 3D bits (turntables, podium) are drawn by main.ts into the .stage boxes.
+import { LAP_CHOICES, type Menu } from './menu.ts';
+import type { Lobby } from './lobby.ts';
 import { COUNTDOWN, type Racer } from './sim/race.ts';
 import { VEHICLES } from './sim/vehicles.ts';
-import type { Lobby } from './lobby.ts';
+import { COURSES } from './tracks/index.ts';
+import { fmtTime } from './render/hud.ts';
 
 export const seatColor = (slot: number, colors: string[]) => (slot >= 201 ? colors[(slot - 201) % colors.length] : slot >= 101 ? (slot === 101 ? '#ffffff' : '#9aa0a6') : colors[slot - 1]);
 export const seatName = (slot: number) => (slot >= 201 ? `CPU${slot - 200}` : slot >= 101 ? `K${slot - 100}` : `P${slot}`);
 const el = (tag: string, cls: string, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 
 function bar(label: string, value: number) {
   const row = el('div', 'stat'), meter = el('b', ''), fill = el('i', '');
-  fill.style.width = `${Math.round(Math.min(1, value) * 100)}%`;
+  fill.style.width = `${Math.round(Math.min(1, Math.max(0.08, value)) * 100)}%`;
   meter.append(fill);
   row.append(el('span', '', label), meter);
   return row;
 }
+const hints = (...h: [key: string, label: string][]) => {
+  const b = el('div', 'hints');
+  for (const [k, l] of h) { const x = el('span', ''); x.append(el('b', 'key', k), document.createTextNode(l)); b.append(x); }
+  return b;
+};
 
-export function mountLobby(root: HTMLElement, qr: HTMLElement, colors: string[], maxSeats: number) {
-  const box = el('div', 'lobby');
+export function mountTitle(root: HTMLElement, qr: HTMLElement) {
+  const box = el('div', 'screen title-screen');
+  const logo = el('h1', 'logo chunky');
+  const toy = ['#ff4d3d', '#ffc61a', '#2bb673', '#2a9df4', '#ffffff', '#ff7a1a', '#ffc61a', '#9b5de5', '#2bb673', '#ff5fa2'];
+  'TILT RALLY'.split('').forEach((c, i) => { const s = el('span', '', c === ' ' ? ' ' : c); s.style.setProperty('--i', String(i)); s.style.setProperty('--c', toy[i]); logo.append(s); });
+  const join = el('div', 'join');
+  join.append(qr, el('p', 'hint', 'Scan with your iPhone camera, open in Safari, tap Start.'));
+  const press = el('div', 'press chunky', 'Press Gas to start');
+  const seats = el('div', 'chips');
+  box.append(logo, el('p', 'tagline chunky', 'Wind-Up Isles Grand Prix'), join, press, seats, hints(['Gas', 'Start'], ['Tilt', 'Steer']));
+  root.append(box);
+  let shown = '';
+  return {
+    render(names: { name: string; color: string }[]) {
+      const key = names.map((n) => n.name).join();
+      if (key === shown) return;
+      shown = key;
+      seats.replaceChildren(...names.map((n) => { const c = el('span', 'chip', n.name); c.style.setProperty('--c', n.color); return c; }));
+    },
+    destroy: () => box.remove(),
+  };
+}
+
+export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[], maxSeats: number) {
+  const box = el('div', 'screen garage');
+  const head = el('div', 'head');
   const side = el('div', 'side');
-  side.append(el('h1', 'title', 'TILT RALLY'), qr, el('p', 'hint', 'Scan with your iPhone camera, open in Safari, tap Start.'),
-    el('p', 'hint', 'Tilt to pick a vehicle · Gas when ready · Brake to cancel'));
+  side.append(qr, el('p', 'hint', 'Scan to join'));
+  head.append(el('h2', 'title chunky', 'GARAGE'), side);
   const grid = el('div', 'seats');
-  const go = el('div', 'go');
-  box.append(side, grid, go);
+  const go = el('div', 'go chunky');
+  box.append(head, grid, go, hints(['Tilt', 'Pick kart'], ['Gas', 'Ready'], ['Brake', 'Not ready']));
   root.append(box);
   let shown: Lobby | null = null, goText = '';
+  const stages = new Map<number, HTMLElement>();
   return {
     /** Cheap to call every frame: rebuilds the cards only when the lobby object changed. */
     render(l: Lobby, now: number) {
-      const text = l.startAt === null ? '' : `Starting in ${Math.max(1, Math.ceil((l.startAt - now) / 1000))}`;
+      const text = l.startAt === null ? '' : `Everyone's ready! ${Math.max(1, Math.ceil((l.startAt - now) / 1000))}`;
       if (text !== goText) go.textContent = goText = text;
       if (l === shown) return;
       shown = l;
+      stages.clear();
       grid.replaceChildren(...Array.from({ length: maxSeats }, (_, i) => {
         const s = l.seats[i];
         const card = el('div', 'seat' + (s ? (s.connected ? (s.ready ? ' ready' : '') : ' away') : ' empty'));
         if (!s) { card.append(el('div', 'name', 'Scan to join')); return card; }
         const v = VEHICLES[s.vehicle];
         card.style.setProperty('--c', seatColor(s.slot, colors));
-        card.append(el('div', 'who', seatName(s.slot)), el('div', 'name', `◀ ${v.name} ▶`),
+        const stage = el('div', 'stage');
+        stages.set(s.slot, stage);
+        // The stage box stays see-through: the kart's turntable is drawn behind it, in the canvas.
+        const info = el('div', 'info');
+        info.append(el('div', 'name chunky', `◀ ${v.name} ▶`),
           bar('Speed', (v.top - 22) / 12), bar('Accel', v.accel / 16), bar('Handling', v.turn / 2.6), bar('Weight', v.weight / 1.3),
-          el('div', 'state', s.connected ? (s.ready ? 'READY' : 'press Gas') : 'reconnecting…'));
+          el('div', 'state chunky', s.connected ? (s.ready ? 'READY!' : 'press Gas') : 'reconnecting…'));
+        card.append(el('div', 'who chunky', seatName(s.slot)), stage, info);
+        return card;
+      }));
+    },
+    /** The turntable boxes, by seat slot (main draws each seat's kart into its box). */
+    stages: () => stages,
+    destroy: () => box.remove(),
+  };
+}
+
+export function mountTracks(root: HTMLElement) {
+  const box = el('div', 'screen tracks');
+  const panel = el('div', 'panel');
+  const name = el('h2', 'cname chunky'), blurb = el('p', 'blurb'), stats = el('div', 'cstats'), laps = el('div', 'laps chunky'), who = el('div', 'who chunky');
+  panel.append(who, name, blurb, stats, laps);
+  const row = el('div', 'courses');
+  box.append(el('h2', 'title chunky', 'CHOOSE A COURSE'), panel, row, hints(['Tilt', 'Course'], ['Item', 'Laps'], ['Gas', 'Race!'], ['Brake', 'Back']));
+  root.append(box);
+  let shown = '';
+  return {
+    render(m: Menu, picker: { name: string; color: string } | null) {
+      const key = `${m.track}:${m.laps}:${picker?.name}`;
+      if (key === shown) return;
+      shown = key;
+      const c = COURSES[m.track];
+      who.textContent = picker ? `${picker.name} picks` : '';
+      who.style.color = picker?.color ?? '#fff';
+      name.textContent = c.name;
+      blurb.textContent = c.blurb;
+      const length = c.def ? `${Math.round(lengthOf(c.def.points))} m` : '—';
+      stats.replaceChildren(...[['Length', length], ['Jumps', String(c.jumps)], ['Tricky', '★'.repeat(c.trick) + '☆'.repeat(5 - c.trick)]].map(([k, v]) => { const d = el('div', ''); d.append(el('span', '', k), el('b', '', v)); return d; }));
+      laps.replaceChildren(el('span', '', 'LAPS'), ...LAP_CHOICES.map((n) => el('b', n === m.laps ? 'on' : '', String(n))));
+      row.replaceChildren(...COURSES.map((x, i) => {
+        const card = el('div', 'course' + (i === m.track ? ' on' : '') + (x.def ? '' : ' soon'));
+        card.append(el('b', 'chunky', x.name), el('span', '', x.def ? '' : 'Coming soon'));
         return card;
       }));
     },
@@ -48,23 +123,42 @@ export function mountLobby(root: HTMLElement, qr: HTMLElement, colors: string[],
   };
 }
 
+/** Approximate lap length from the control points (the menu doesn't need the sampled track). */
+function lengthOf(points: [number, number, number][]): number {
+  let d = 0;
+  for (let i = 0; i < points.length; i++) { const a = points[i], b = points[(i + 1) % points.length]; d += Math.hypot(b[0] - a[0], b[2] - a[2]); }
+  return d * 1.04;
+}
+
 export function mountResults(root: HTMLElement, colors: string[]) {
-  const box = el('div', 'results');
+  const box = el('div', 'screen results');
+  const stage = el('div', 'stage podium');
+  const list = el('div', 'standings');
+  const hint = el('p', 'hint chunky');
+  box.append(el('h2', 'title chunky', 'RESULTS'), stage, list, hint);
+  const confetti = el('div', 'confetti');
+  for (let i = 0; i < 60; i++) {
+    const c = el('i', '');
+    c.style.cssText = `--x:${(i * 37) % 100}vw;--d:${(i % 7) * 0.35}s;--t:${3 + (i % 5) * 0.6}s;--c:${colors[i % colors.length]};--r:${(i * 53) % 360}deg`;
+    confetti.append(c);
+  }
+  box.append(confetti);
   root.append(box);
   let shown: boolean | null = null;
   return {
+    stage,
     /** Cheap to call every frame: the standings are final, so it only redraws when canLeave flips. */
     render(standings: Racer[], canLeave: boolean) {
       if (canLeave === shown) return;
       shown = canLeave;
-      const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
-      box.replaceChildren(el('h1', 'title', 'RESULTS'), ...standings.map((r, i) => {
+      list.replaceChildren(...standings.map((r, i) => {
         const row = el('div', 'row');
         row.style.setProperty('--c', seatColor(r.seat, colors));
-        const time = r.finish === null ? 'DNF' : `${((r.finish - COUNTDOWN) / 60).toFixed(2)} s`;
-        row.append(el('b', 'place', ord[i]), el('span', 'who', seatName(r.seat)), el('span', 'veh', VEHICLES[r.vehicle].name), el('span', 'time', time));
+        const time = r.finish === null ? 'DNF' : fmtTime(r.finish - COUNTDOWN);
+        row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(r.seat)), el('span', 'veh', VEHICLES[r.vehicle].name), el('span', 'time', time));
         return row;
-      }), el('p', 'hint', canLeave ? 'Press Gas to go back to the lobby' : ''));
+      }));
+      hint.textContent = canLeave ? 'Press Gas to go back to the garage' : '';
     },
     destroy: () => box.remove(),
   };
