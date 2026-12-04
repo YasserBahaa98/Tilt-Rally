@@ -1,0 +1,26 @@
+import type { TrackDef } from '../sim/track.ts';
+
+// Sunset Coast: the easy opener. A long seaside straight, a hairpin, an S-bend up on the cliff,
+// a crest that throws karts into the air, and a sweep back down to the beach.
+const S = 1.2; // layout drawn at 1/1.2 scale
+export const sunset: TrackDef = {
+  id: 'sunset',
+  name: 'Sunset Coast',
+  laps: 3,
+  width: 14,
+  shoulder: 6,
+  itemRows: [0.18, 0.52, 0.8],
+  props: [
+    { kind: 'palm', every: 18, offset: 17 },
+    { kind: 'rock', every: 31, offset: 21 },
+  ],
+  points: (
+    [
+      [0, 0, -100], [0, 0, 60], [5, 1, 150], [40, 3, 200], [95, 5, 205], // straight, into the hairpin
+      [130, 6, 170], [125, 7, 115], // hairpin
+      [95, 10, 70], [120, 12, 20], [90, 12, -30], [115, 10, -80], // S-bend on the cliff
+      [105, 6, -140], [92, 9, -168], [75, 3, -195], // crest
+      [35, 0, -205], [5, 0, -165], // back to the beach
+    ] as [number, number, number][]
+  ).map(([x, y, z]) => [x * S, y, z * S]),
+};

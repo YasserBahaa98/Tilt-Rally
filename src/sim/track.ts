@@ -1,0 +1,76 @@
+// A track is data: a closed centre line plus widths and features. This turns it into
+// 1 m samples the sim can project karts onto (distance along the lap, and offset from the centre).
+import { CatmullRomCurve3, Vector3 } from 'three';
+
+export interface TrackDef {
+  id: string;
+  name: string;
+  laps: number;
+  points: [x: number, y: number, z: number][]; // closed loop of control points, metres, y = height
+  width: number; // road width
+  shoulder: number; // drivable off-road strip beyond each road edge, before the wall
+  itemRows: number[]; // fractions of lap length (0..1) where a row of item cubes sits
+  props: { kind: 'palm' | 'rock' | 'hut'; every: number; offset: number }[]; // instanced along both sides
+}
+/** (tx, tz) is the unit tangent in the ground plane; s is the distance along the lap. */
+export interface Sample { x: number; y: number; z: number; tx: number; tz: number; s: number }
+/** lateral: + is right of travel. The right of travel is (-tz, tx) with y up, as in three.js. */
+export interface Projection { i: number; s: number; lateral: number; y: number }
+export interface Track {
+  def: TrackDef;
+  samples: Sample[];
+  length: number;
+  halfWidth: number;
+  wall: number;
+  project(x: number, z: number, hint?: number): Projection;
+  at(s: number): Sample;
+}
+
+const WINDOW = 40;
+
+export function buildTrack(def: TrackDef): Track {
+  const curve = new CatmullRomCurve3(def.points.map(([x, y, z]) => new Vector3(x, y, z)), true, 'centripetal');
+  const length = curve.getLength();
+  const n = Math.max(8, Math.round(length));
+  const step = length / n;
+  const pts = curve.getSpacedPoints(n).slice(0, n); // closed: the last point repeats the first
+  const samples: Sample[] = pts.map((p, i) => {
+    const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 1;
+    return { x: p.x, y: p.y, z: p.z, tx: dx / d, tz: dz / d, s: i * step };
+  });
+  const halfWidth = def.width / 2;
+
+  const dist2 = (i: number, x: number, z: number) => (samples[i].x - x) ** 2 + (samples[i].z - z) ** 2;
+
+  function project(x: number, z: number, hint?: number): Projection {
+    let best = 0, bestD = Infinity;
+    const from = hint === undefined ? 0 : hint - WINDOW;
+    const count = hint === undefined ? n : WINDOW * 2 + 1;
+    for (let k = 0; k < count; k++) {
+      const i = (((from + k) % n) + n) % n;
+      const d = dist2(i, x, z);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    // Refine on the segment towards the closer neighbour.
+    const prev = (best - 1 + n) % n, next = (best + 1) % n;
+    const [i0, i1] = dist2(next, x, z) < dist2(prev, x, z) ? [best, next] : [prev, best];
+    const a = samples[i0], b = samples[i1];
+    const sx = b.x - a.x, sz = b.z - a.z, len2 = sx * sx + sz * sz || 1;
+    const t = Math.min(1, Math.max(0, ((x - a.x) * sx + (z - a.z) * sz) / len2));
+    const px = a.x + sx * t, pz = a.z + sz * t;
+    const tx = a.tx + (b.tx - a.tx) * t, tz = a.tz + (b.tz - a.tz) * t, tl = Math.hypot(tx, tz) || 1;
+    const lateral = ((x - px) * -tz + (z - pz) * tx) / tl;
+    return { i: best, s: (i0 * step + step * t) % length, lateral, y: a.y + (b.y - a.y) * t };
+  }
+
+  function at(s: number): Sample {
+    const w = ((s % length) + length) % length;
+    const f = w / step, i0 = Math.floor(f) % n, i1 = (i0 + 1) % n, t = f - Math.floor(f);
+    const a = samples[i0], b = samples[i1];
+    const tx = a.tx + (b.tx - a.tx) * t, tz = a.tz + (b.tz - a.tz) * t, tl = Math.hypot(tx, tz) || 1;
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, tx: tx / tl, tz: tz / tl, s: w };
+  }
+
+  return { def, samples, length, halfWidth, wall: halfWidth + def.shoulder, project, at };
+}

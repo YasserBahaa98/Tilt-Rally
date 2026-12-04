@@ -13,3 +13,12 @@ Github Repos/
   Wii Remote/    git clone https://github.com/YasserBahaa98/Wii-Phone "Wii Remote"  (then npm install)
   Tilt-Rally/    this repo
 ```
+
+## Run it
+
+```sh
+npm install        # in Wii Remote first, then here
+npm run dev        # http://localhost:5175 (also run the Wii-Phone worker and controller dev servers)
+npm test
+npm run typecheck
+```
