@@ -1,6 +1,7 @@
 // The cartoon look: toon materials on one shared light ramp, and dark outlines made from
 // back-face hulls (the mesh again, pushed out along its normals and drawn inside-out).
 import * as THREE from 'three';
+import { shared } from './dispose.ts';
 
 let ramp: THREE.DataTexture | null = null;
 
@@ -25,7 +26,7 @@ export function toon(opts: { color?: THREE.ColorRepresentation; map?: THREE.Text
 }
 
 /** Shared material: colour lives in vertices, so most of the world draws with this one. */
-export const TOON = { solid: toon({ vertexColors: true }) };
+export const TOON = { solid: shared(toon({ vertexColors: true })) };
 
 export const INK = 0x1d1b2e;
 
@@ -42,7 +43,7 @@ function hullMaterial(thickness: number, color: number): THREE.MeshBasicMaterial
   const key = `${thickness}:${color}`;
   let m = hulls.get(key);
   if (m) return m;
-  m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
+  m = shared(new THREE.MeshBasicMaterial({ color, side: THREE.BackSide }));
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)};`);
   };

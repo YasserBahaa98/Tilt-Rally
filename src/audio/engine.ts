@@ -24,6 +24,12 @@ export class AudioEngine {
     this.onunlock?.();
   }
 
+  /** Page hidden (switched tab, minimised): pause all sound, so engines don't drone on a frozen race. */
+  hidden(on: boolean) {
+    if (!this.ctx) return;
+    if (on) void this.ctx.suspend(); else void this.ctx.resume();
+  }
+
   get running() { return this.ctx?.state === 'running'; }
 
   /** One second of white noise, shared by every noisy sound. */

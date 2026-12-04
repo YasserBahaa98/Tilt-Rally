@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { VehicleId } from '../../sim/vehicles.ts';
 import { at, merge, paint, rbox, shade, tyre } from '../geo.ts';
+import { shared } from '../dispose.ts';
 import { TOON, outline } from '../style.ts';
 
 export interface KartModel {
@@ -104,7 +105,7 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   const make = (side: number, f: Spec['front']) => {
     const k = `${key}:${f.r}:${side}`;
     let g = tyreGeos.get(k);
-    if (!g) tyreGeos.set(k, (g = wheelGeo(f.r, f.w, c, side)));
+    if (!g) tyreGeos.set(k, (g = shared(wheelGeo(f.r, f.w, c, side))));
     const m = new THREE.Mesh(g, TOON.solid);
     return m;
   };

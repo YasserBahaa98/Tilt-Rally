@@ -2,6 +2,7 @@
 // on first use, and tiles (RepeatWrapping) so a small image covers a whole track.
 import * as THREE from 'three';
 import { makeRng } from '../sim/rng.ts';
+import { shared } from './dispose.ts';
 import { FACE_CELL, type Expression } from './face.ts';
 
 type Paint = (g: CanvasRenderingContext2D, w: number, h: number, rnd: () => number) => void;
@@ -15,7 +16,7 @@ function canvasTexture(w: number, h: number, paint: Paint, repeat = true): THREE
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 4;
-  return t;
+  return shared(t);
 }
 
 /** Dots drawn at (x, y) and, near the edges, again on the opposite edge, so the tile has no seams. */
