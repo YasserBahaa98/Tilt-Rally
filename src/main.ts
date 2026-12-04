@@ -255,7 +255,7 @@ function frame(now: number) {
       cams[i].setAspect(r.w / r.h);
       cams[i].update(k, at, mode === 'race' && (inputs[i]?.back ?? false), dt);
       post.view(r.x, r.y, r.w, r.h);
-      karts!.lod(cams[i].camera);
+      karts!.lod(cams[i].camera, i);
       renderer.render(scene, cams[i].camera);
       const want = mode === 'race' ? speedAmount(k.speed, VEHICLES[race!.racers[i].vehicle].top, k.boost > 0) : 0;
       speedFx[i] += (want - speedFx[i]) * (1 - Math.exp(-dt * 6));
