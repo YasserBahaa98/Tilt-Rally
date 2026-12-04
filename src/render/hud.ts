@@ -48,7 +48,7 @@ interface View {
 export function mountHud(root: HTMLElement, track: Track) {
   const box = el('hud', root);
   const map = minimapPath(track, 100, 6);
-  const L = track.def.laps;
+  let L = track.def.laps;
   const views: View[] = [];
 
   function view(i: number, n: number): View {
@@ -91,6 +91,7 @@ export function mountHud(root: HTMLElement, track: Track) {
   return {
     update(race: Race, rects: Rect[], status: SeatStatus[], now = performance.now()) {
       const t = race.tick, big = rects.length <= 2;
+      L = race.laps;
       const standings = big ? race.standings() : [];
       rects.forEach((r, i) => {
         const v = view(i, race.racers.length), racer = race.racers[i], st = status[i], k = racer.k;

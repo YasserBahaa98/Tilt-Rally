@@ -37,6 +37,7 @@ const KART_GAP = 1.8;
 
 export class Race {
   readonly track: Track;
+  readonly laps: number;
   tick = 0;
   phase: Phase = 'countdown';
   racers: Racer[];
@@ -47,8 +48,9 @@ export class Race {
   private firstFinish: number | null = null;
   private finished = 0;
 
-  constructor(track: Track, entries: Entry[], seed: number) {
+  constructor(track: Track, entries: Entry[], seed: number, laps = track.def.laps) {
     this.track = track;
+    this.laps = laps;
     this.rng = makeRng(seed);
     this.boxes = placeBoxes(track);
     // Grid: two columns 3 m apart, rows 6 m apart, behind the line.
@@ -95,7 +97,7 @@ export class Race {
       if (moved < -L / 2) {
         r.lap++;
         if (r.lap > 0) this.events.push({ t: 'lap', seat: r.seat, lap: r.lap });
-        if (r.lap === this.track.def.laps && r.finish === null) {
+        if (r.lap === this.laps && r.finish === null) {
           r.finish = this.tick;
           this.firstFinish ??= this.tick;
           this.events.push({ t: 'finish', seat: r.seat, place: ++this.finished });
