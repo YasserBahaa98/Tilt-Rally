@@ -8,7 +8,8 @@ import { SLOT_COLORS, ThreeRemote, type Button, type Player } from 'remote-three
 import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
 import { chooser, menuReduce, type Menu, type Screen } from './menu.ts';
 import { mountGarage, mountResults, mountTitle, mountTracks, seatColor, seatName } from './screens.ts';
-import { NEUTRAL, SteerFilter, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
+import { NEUTRAL, SteerFilter, applyAssist, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
+import { addRace, cupOrder, type Totals } from './cup.ts';
 import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
 import { Race, type RaceEvent, type Racer } from './sim/race.ts';
@@ -74,7 +75,7 @@ applyStep(step);
 
 /** Show another (open) course: new track data and a new world. Only between races. */
 function setCourse(i: number) {
-  if (COURSES[i] === course || !COURSES[i].def) return;
+  if (!COURSES[i]?.def || COURSES[i] === course) return; // the cup card has no course of its own
   course = COURSES[i];
   track = buildTrack(course.def!);
   world.dispose();
@@ -174,22 +175,27 @@ function press(slot: number, b: Button | 'next' | 'prev') {
     if (b === 'gas' && !s.ready) { SFX.confirm(audio); act({ t: 'ready', slot }); }
     else if (b === 'brake' && s.ready) { SFX.back(audio); act({ t: 'unready', slot }); }
     else if ((b === 'next' || b === 'prev') && !s.ready) { SFX.move(audio); act({ t: b, slot }); }
+    else if (b === 'drift') { SFX.move(audio); act({ t: 'assist', slot }); }
   } else if (mode === 'tracks' && slot === chooser(lobby.seats)) {
-    if (b === 'next' || b === 'prev') { SFX.move(audio); menu = menuReduce(menu, { t: b }, openCourses()); setCourse(menu.track); }
-    else if (b === 'item') { SFX.move(audio); menu = menuReduce(menu, { t: 'laps' }, openCourses()); }
-    else if (b === 'gas') { SFX.confirm(audio); startRace(); }
+    if (b === 'next' || b === 'prev') { SFX.move(audio); menu = menuReduce(menu, { t: b }, menuOpen()); setCourse(menu.track); }
+    else if (b === 'item') { SFX.move(audio); menu = menuReduce(menu, { t: 'laps' }, menuOpen()); }
+    else if (b === 'gas') { SFX.confirm(audio); startPick(); }
     else if (b === 'brake') { SFX.back(audio); toGarage(); }
-  } else if (mode === 'results' && b === 'gas' && since > 3000) { SFX.confirm(audio); toGarage(); }
+  } else if (mode === 'results' && b === 'gas' && since > 3000) {
+    SFX.confirm(audio);
+    if (cup && cup.course < COURSES.length - 1) { cup.course++; setCourse(cup.course); startRace(); } // on to the next course of the cup
+    else { cup = null; toGarage(); }
+  }
 }
 remote.onpress = (p, b) => press(p.slot, b);
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.code === 'Escape' && (mode === 'race' || mode === 'results' || mode === 'tracks')) return toGarage(); // e.g. everyone's phone died
+  if (e.code === 'Escape' && (mode === 'race' || mode === 'results' || mode === 'tracks')) { cup = null; return toGarage(); } // e.g. everyone's phone died
   if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) return press(0, 'gas');
   KEYSETS.forEach((k, i) => {
     const slot = 101 + i;
     if (!lobby.seats.some((s) => s.slot === slot)) return;
-    const b = e.code === k.gas ? 'gas' : e.code === k.brake ? 'brake' : e.code === k.item ? 'item' : e.code === k.right ? 'next' : e.code === k.left ? 'prev' : null;
+    const b = e.code === k.gas ? 'gas' : e.code === k.brake ? 'brake' : e.code === k.item ? 'item' : e.code === k.drift ? 'drift' : e.code === k.right ? 'next' : e.code === k.left ? 'prev' : null;
     if (b) press(slot, b);
   });
 });
@@ -208,8 +214,18 @@ function menuTilt(now: number) {
   }
 }
 
+// ---- Cup: the four courses in a row, points for each place ----
+let cup: { course: number; totals: Totals; last: number[] } | null = null;
+/** Course select: every open course, then the cup card (always open). */
+const menuOpen = () => [...openCourses(), true];
+function startPick() {
+  if (menu.track === COURSES.length) { cup = { course: 0, totals: {}, last: [] }; setCourse(0); }
+  startRace();
+}
+
 // ---- Race ----
 let race: Race | null = null;
+let assisted: boolean[] = [];
 let layer: THREE.Group | null = null;
 let karts: ReturnType<typeof buildKarts> | null = null;
 let fx: ReturnType<typeof buildFx> | null = null;
@@ -230,6 +246,7 @@ function startRace() {
   governor.setInterval(menuInterval()); // judge the race against this screen's refresh rate
   go('race');
   race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0, menu.laps);
+  assisted = seats.map((s) => s.assist);
   layer = new THREE.Group();
   scene.add(layer);
   const colors = race.racers.map((r) => seatColor(r.seat, SLOT_COLORS));
@@ -259,27 +276,38 @@ function endRace() {
 
 function toResults() {
   finalStandings = race!.standings();
+  const vehicles = new Map(finalStandings.map((r) => [r.seat, r.vehicle]));
+  let top = finalStandings.slice(0, 3).map((r) => ({ seat: r.seat, vehicle: r.vehicle }));
+  let cupView: Parameters<typeof mountResults>[2];
+  if (cup) {
+    cup.last = finalStandings.map((r) => r.seat);
+    cup.totals = addRace(cup.totals, cup.last);
+    const final = cup.course === COURSES.length - 1, order = cupOrder(cup.totals, cup.last);
+    cupView = { race: cup.course + 1, of: COURSES.length, totals: cup.totals, order, final };
+    if (final) top = order.slice(0, 3).map((seat) => ({ seat, vehicle: vehicles.get(seat) ?? 'buggy' }));
+  }
   endRace();
   go('results');
-  resultsView = mountResults(ui, SLOT_COLORS);
+  resultsView = mountResults(ui, SLOT_COLORS, cupView);
   // The podium: top three on their blocks, cheering.
   const blocks = podiumBlocks();
   stage.scene.add(blocks);
   const spots = [[0, 1.6], [-2.75, 1.1], [2.75, 0.75]];
-  const top = finalStandings.slice(0, 3).map((r, i) => {
+  const podiumKarts = top.map((r, i) => {
     const d = displayKart(r.vehicle, seatColor(r.seat, SLOT_COLORS));
     d.root.position.set(spots[i][0], spots[i][1], 0);
     d.root.rotation.y = (spots[i][0] === 0 ? 0 : -Math.sign(spots[i][0]) * 0.35);
     stage.scene.add(d.root);
     return d;
   });
-  podium = { blocks, karts: top };
+  podium = { blocks, karts: podiumKarts };
 }
 
 function readInputs(r: Race): Input[] {
   return r.racers.map((x, i) => {
     const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track) : fromPlayer(player(x.seat));
-    return { ...raw, steer: filters[i].next(raw.steer) };
+    const input = { ...raw, steer: filters[i].next(raw.steer) };
+    return assisted[i] ? applyAssist(input, x.k, r.track, VEHICLES[x.vehicle]) : input;
   });
 }
 
@@ -357,9 +385,10 @@ function frame(now: number) {
   if (mode === 'tracks') {
     const c = chooser(lobby.seats);
     tracksView?.render(menu, c === null ? null : tag(c));
+    if (c === null) cup = null;
     if (c === null) toGarage();
     // Dev: only autopilot seats -> the course is picked for them.
-    else if (isDummy(c)) { autoAt ||= now + 1200; if (now > autoAt) { autoAt = 0; startRace(); } }
+    else if (isDummy(c)) { autoAt ||= now + 1200; if (now > autoAt) { autoAt = 0; startPick(); } }
   }
 
   world.update(race, time);
