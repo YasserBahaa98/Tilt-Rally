@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lobbyReduce, type Lobby, type LobbyAction } from '../src/lobby.ts';
+import { lobbyReduce, lobbySync, type Lobby, type LobbyAction } from '../src/lobby.ts';
 
 const empty: Lobby = { seats: [], startAt: null };
 const play = (...as: LobbyAction[]) => as.reduce(lobbyReduce, empty);
@@ -40,8 +40,25 @@ test('a solo player can start; nobody joined never starts', () => {
   assert.equal(play({ t: 'join', slot: 1 }, { t: 'leave', slot: 1 }, { t: 'tick', now: 10 }).startAt, null);
 });
 
-test('ready toggles, and actions for unknown seats change nothing', () => {
-  const l = play({ t: 'join', slot: 1 }, { t: 'ready', slot: 1 }, { t: 'ready', slot: 1 });
-  assert.equal(l.seats[0].ready, false);
-  assert.deepEqual(lobbyReduce(l, { t: 'next', slot: 5 }), l);
+test('pressing Gas again keeps you ready (no accidental un-ready); Brake un-readies', () => {
+  let l = play({ t: 'join', slot: 1 }, { t: 'join', slot: 2 }, { t: 'ready', slot: 1 }, { t: 'ready', slot: 2 }, { t: 'tick', now: 0 });
+  assert.equal(l.startAt, 3000);
+  l = lobbyReduce(lobbyReduce(l, { t: 'ready', slot: 1 }), { t: 'tick', now: 500 });
+  assert.deepEqual([l.seats[0].ready, l.startAt], [true, 3000], 'second Gas press changes nothing');
+  l = lobbyReduce(l, { t: 'unready', slot: 1 });
+  assert.deepEqual([l.seats[0].ready, l.startAt], [false, null]);
+  assert.deepEqual(lobbyReduce(l, { t: 'next', slot: 5 }), l, 'unknown seat: no change');
+});
+
+test('lobbySync seats latecomers and returning phones, and marks gone ones away', () => {
+  // P1 and P2 were seated; P2 dropped during the race and came back; P3 joined mid-race; P1 left.
+  let l = play({ t: 'join', slot: 1 }, { t: 'join', slot: 2 }, { t: 'leave', slot: 2 }, { t: 'join', slot: 101 });
+  l = lobbySync(l, [{ slot: 1, connected: false }, { slot: 2, connected: true }, { slot: 3, connected: true }]);
+  assert.deepEqual(l.seats.map((s) => `${s.slot}:${s.connected}`), ['1:false', '2:true', '3:true', '101:true']);
+  assert.deepEqual(lobbySync(l, [{ slot: 1, connected: false }, { slot: 2, connected: true }, { slot: 3, connected: true }]), l, 'already in sync: same object');
+});
+
+test('tick returns the same object when nothing changed (so screens can skip re-rendering)', () => {
+  const l = play({ t: 'join', slot: 1 }, { t: 'tick', now: 5 });
+  assert.equal(lobbyReduce(l, { t: 'tick', now: 6 }), l);
 });

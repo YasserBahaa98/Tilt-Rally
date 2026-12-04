@@ -44,3 +44,10 @@ test('autopilot keeps a kart between the walls', () => {
   }
   assert.ok(k.speed > 10, `speed ${k.speed}`);
 });
+
+test('autopilot never parks: a stopped kart facing well off the line gets going again', () => {
+  const t = circleTrack(), k = spawnKart(t, 50, 0);
+  k.heading += 1.5;
+  for (let i = 0; i < 5 * 60; i++) stepKart(k, autopilot(k, t), VEHICLES.buggy, t);
+  assert.ok(k.speed > 8, `speed ${k.speed}`);
+});

@@ -45,5 +45,6 @@ export function autopilot(k: KartState, track: Track): Input {
   const want = Math.atan2(p.x - k.x, p.z - k.z);
   const diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
   const raw = -diff * 2;
-  return { ...NEUTRAL, gas: Math.abs(raw) < 1.2, steer: Math.max(-1, Math.min(1, raw)) };
+  // Lift only when moving: at a standstill there's no grip to turn without gas.
+  return { ...NEUTRAL, gas: Math.abs(raw) < 1.2 || k.speed < 8, steer: Math.max(-1, Math.min(1, raw)) };
 }

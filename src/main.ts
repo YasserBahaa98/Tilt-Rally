@@ -4,7 +4,7 @@
 // Dev extras: ?keys=1|2 adds keyboard seats, ?dummies=N adds autopilot seats, ?aa turns on antialiasing.
 import * as THREE from 'three';
 import { SLOT_COLORS, ThreeRemote, type Player } from 'remote-three';
-import { lobbyAfterRace, lobbyReduce, type Lobby, type LobbyAction } from './lobby.ts';
+import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
 import { mountLobby, mountResults, seatColor, seatName } from './screens.ts';
 import { NEUTRAL, SteerFilter, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
 import type { KartState } from './sim/kart.ts';
@@ -57,21 +57,25 @@ let lobbyView = mountLobby(ui, remote.qr(), SLOT_COLORS, 6);
 let resultsView: ReturnType<typeof mountResults> | null = null;
 let resultsAt = 0;
 
-// Phones: join/leave the lobby; Gas = ready in the lobby, Gas = continue on the results.
-remote.onjoin = (p) => mode === 'lobby' && act({ t: 'join', slot: p.slot });
-remote.onleave = (p) => mode === 'lobby' && act({ t: 'leave', slot: p.slot });
+// Phones: join/leave updates the lobby seats at any time (a race reads them only at its start).
+// Lobby: Gas = ready, Brake = not ready. Results: Gas = back to the lobby.
+remote.onjoin = (p) => act({ t: 'join', slot: p.slot });
+remote.onleave = (p) => act({ t: 'leave', slot: p.slot });
 remote.onpress = (p, b) => {
-  if (b !== 'gas') return;
-  if (mode === 'lobby') act({ t: 'ready', slot: p.slot });
-  else if (mode === 'results' && performance.now() - resultsAt > 3000) toLobby();
+  if (mode === 'lobby' && b === 'gas') act({ t: 'ready', slot: p.slot });
+  else if (mode === 'lobby' && b === 'brake') act({ t: 'unready', slot: p.slot });
+  else if (mode === 'results' && b === 'gas' && performance.now() - resultsAt > 3000) toLobby();
 };
+addEventListener('blur', () => keys.clear()); // no stuck keys after alt-tab
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (e.code === 'Escape' && mode !== 'lobby') return toLobby(); // abandon the race (e.g. everyone's phone died)
   KEYSETS.forEach((k, i) => {
     const slot = 101 + i;
     if (!lobby.seats.some((s) => s.slot === slot)) return;
     if (mode === 'lobby') {
       if (e.code === k.gas) act({ t: 'ready', slot });
+      if (e.code === k.brake) act({ t: 'unready', slot });
       if (e.code === k.right) act({ t: 'next', slot });
       if (e.code === k.left) act({ t: 'prev', slot });
     } else if (mode === 'results' && e.code === k.gas && performance.now() - resultsAt > 3000) toLobby();
@@ -79,11 +83,12 @@ addEventListener('keydown', (e) => {
 });
 
 // Tilt to browse vehicles: past ±0.5 steps once, then repeats every 350 ms while held.
+// Ready players are left alone, so resting the phone at an angle can't un-ready them.
 const tiltAt = new Map<number, number>();
 function lobbyTilt(now: number) {
   for (const s of lobby.seats) {
     const p = player(s.slot);
-    if (!p?.connected) continue;
+    if (!p?.connected || s.ready) continue;
     const dir = p.steer > 0.5 ? 'next' : p.steer < -0.5 ? 'prev' : null;
     if (!dir) { tiltAt.delete(s.slot); continue; }
     if (now >= (tiltAt.get(s.slot) ?? 0)) { act({ t: dir, slot: s.slot }); tiltAt.set(s.slot, now + 350); }
@@ -130,17 +135,17 @@ function toResults() {
 function toLobby() {
   resultsView?.destroy();
   resultsView = null;
+  hud?.destroy();
+  hud = null;
   if (layer) {
     scene.remove(layer);
     layer.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
   }
   race = null; layer = null; karts = null; fx = null;
-  lobby = lobbyAfterRace(lobby);
-  // Phones that left during the race are marked away; dummies stay ready.
-  for (const s of lobby.seats) {
-    if (isDummy(s.slot)) act({ t: 'ready', slot: s.slot });
-    else if (!isKeys(s.slot) && !player(s.slot)?.connected) act({ t: 'leave', slot: s.slot });
-  }
+  // Seat whoever's connected now (latecomers, phones that came back); dummies stay ready.
+  const phones = remote.players.map((p, i) => ({ slot: i + 1, connected: !!p?.connected }));
+  lobby = lobbySync(lobbyAfterRace(lobby), phones);
+  for (const s of lobby.seats) if (isDummy(s.slot)) act({ t: 'ready', slot: s.slot });
   lobbyView = mountLobby(ui, remote.qr(), SLOT_COLORS, 6);
   mode = 'lobby';
 }
@@ -156,7 +161,7 @@ function status(r: Race): SeatStatus[] {
   return r.racers.map((x) => {
     const p = player(x.seat);
     const phone = x.seat <= 6;
-    return { name: seatName(x.seat), connected: !phone || !!p?.connected, relay: phone && p?.path === 'relay' };
+    return { name: seatName(x.seat), color: seatColor(x.seat, SLOT_COLORS), connected: !phone || !!p?.connected, relay: phone && p?.path === 'relay' };
   });
 }
 

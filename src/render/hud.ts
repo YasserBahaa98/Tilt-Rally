@@ -7,7 +7,7 @@ import { TIER_COLORS } from './fx.ts';
 
 const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 const ITEM = { nitro: 'NITRO', orb: 'ORB', mine: 'MINE' } as const;
-export interface SeatStatus { name: string; connected: boolean; relay: boolean }
+export interface SeatStatus { name: string; color: string; connected: boolean; relay: boolean }
 
 export function mountHud(root: HTMLElement) {
   const views: Record<string, HTMLElement>[] = [];
@@ -20,7 +20,7 @@ export function mountHud(root: HTMLElement) {
     const v: Record<string, HTMLElement> = {};
     v.root = document.createElement('div');
     v.root.className = 'view';
-    for (const k of ['lap', 'tag', 'item', 'place', 'drift', 'center', 'banner']) {
+    for (const k of ['who', 'lap', 'tag', 'item', 'place', 'drift', 'center', 'banner']) {
       v[k] = document.createElement('div');
       v[k].className = k;
       v.root.append(v[k]);
@@ -49,7 +49,9 @@ export function mountHud(root: HTMLElement) {
         put(v.root, 'display', 'block');
         put(v.root, 'left', `${r.x}px`); put(v.root, 'top', `${r.y}px`); put(v.root, 'width', `${r.w}px`); put(v.root, 'height', `${r.h}px`);
         put(v.root, 'font-size', `${Math.max(12, Math.round(r.h * 0.045))}px`);
-        put(v.lap, 'text', `LAP ${Math.min(race.track.def.laps, Math.max(1, racer.lap + 1))}/${race.track.def.laps}`);
+        put(v.who, 'text', st.name); // whose view this is, in their colour
+        put(v.root, '--c', st.color);
+        put(v.lap, 'text',`LAP ${Math.min(race.track.def.laps, Math.max(1, racer.lap + 1))}/${race.track.def.laps}`);
         put(v.tag, 'text', st.relay ? 'RELAY' : '');
         put(v.item, 'text', racer.item ? `${ITEM[racer.item.kind]}${racer.item.uses > 1 ? ` ×${racer.item.uses}` : ''}` : '');
         put(v.item, 'class', racer.item ? 'item on' : 'item');

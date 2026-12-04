@@ -11,13 +11,16 @@ export interface Lobby { seats: Seat[]; startAt: number | null } // startAt: per
 export type LobbyAction =
   | { t: 'join'; slot: number }
   | { t: 'leave'; slot: number }
-  | { t: 'next' | 'prev' | 'ready'; slot: number }
+  | { t: 'next' | 'prev' | 'ready' | 'unready'; slot: number } // ready: Gas (sets, never toggles); unready: Brake
   | { t: 'tick'; now: number };
 
 const allReady = (seats: Seat[]) => seats.some((s) => s.connected) && seats.every((s) => !s.connected || s.ready);
 
 export function lobbyReduce(l: Lobby, a: LobbyAction): Lobby {
-  if (a.t === 'tick') return { ...l, startAt: allReady(l.seats) ? (l.startAt ?? a.now + START_DELAY) : null };
+  if (a.t === 'tick') {
+    const startAt = allReady(l.seats) ? (l.startAt ?? a.now + START_DELAY) : null;
+    return startAt === l.startAt ? l : { ...l, startAt }; // unchanged: same object, so screens can skip a re-render
+  }
   const i = l.seats.findIndex((s) => s.slot === a.slot);
   if (a.t === 'join') {
     const seat: Seat = i < 0 ? { slot: a.slot, vehicle: VEHICLE_ORDER[0], ready: false, connected: true } : { ...l.seats[i], ready: false, connected: true };
@@ -28,13 +31,27 @@ export function lobbyReduce(l: Lobby, a: LobbyAction): Lobby {
   const s = l.seats[i];
   let next: Seat;
   if (a.t === 'leave') next = { ...s, connected: false, ready: false };
-  else if (a.t === 'ready') next = { ...s, ready: !s.ready };
-  else {
+  else if (a.t === 'ready' || a.t === 'unready') {
+    if (s.ready === (a.t === 'ready')) return l;
+    next = { ...s, ready: a.t === 'ready' };
+  } else {
     const j = VEHICLE_ORDER.indexOf(s.vehicle) + (a.t === 'next' ? 1 : -1);
     next = { ...s, vehicle: VEHICLE_ORDER[(j + VEHICLE_ORDER.length) % VEHICLE_ORDER.length], ready: false };
   }
   const seats = l.seats.map((x, k) => (k === i ? next : x));
   return { seats, startAt: a.t === 'ready' && next.ready && allReady(seats) ? l.startAt : null };
+}
+
+/** Match phone seats to who's actually connected now: seats phones that joined (or came back)
+ *  while a race was on, and marks gone ones away. Keyboard and dummy seats are left alone. */
+export function lobbySync(l: Lobby, phones: { slot: number; connected: boolean }[]): Lobby {
+  let out = l;
+  for (const p of phones) {
+    const seat = out.seats.find((s) => s.slot === p.slot);
+    if (p.connected && !seat?.connected) out = lobbyReduce(out, { t: 'join', slot: p.slot });
+    else if (!p.connected && seat?.connected) out = lobbyReduce(out, { t: 'leave', slot: p.slot });
+  }
+  return out;
 }
 
 /** Back from results: everyone stays seated with their vehicle, nobody is ready. */

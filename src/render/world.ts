@@ -156,6 +156,7 @@ export function buildWorld(track: Track, scene: THREE.Scene) {
   const boxMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, toneMapped: false });
   const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 1.3, 1.3), boxMat, 64);
   boxes.frustumCulled = false;
+  boxes.count = 0; // nothing until a race places them (else 64 cubes sit at the origin, on the start straight)
   scene.add(boxes);
   const tmp = new THREE.Object3D(), col = new THREE.Color();
 

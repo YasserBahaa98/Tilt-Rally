@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { KartState } from '../sim/kart.ts';
 
-const BACK = 6, UP = 2.5, AHEAD = 4, FOV = 70, BOOST_FOV = 12, SPEED_FOV = 6;
+const BACK = 6, UP = 2.5, AHEAD = 4, FOV = 70, BOOST_FOV = 12, SPEED_FOV = 6, WIDE_HFOV = 78;
 
 export class ChaseCam {
   camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 1200);
@@ -24,7 +24,11 @@ export class ChaseCam {
     else this.camera.position.lerp(target, 1 - Math.exp(-dt * 12));
     this.camera.lookAt(this.look.set(at.x + fx * AHEAD, at.y + 1, at.z + fz * AHEAD));
 
-    const want = FOV + (k.boost > 0 ? BOOST_FOV : 0) + SPEED_FOV * Math.min(1, Math.max(0, k.speed) / 30);
+    let want = FOV + (k.boost > 0 ? BOOST_FOV : 0) + SPEED_FOV * Math.min(1, Math.max(0, k.speed) / 30);
+    // Very wide views (2 players stacked, ~3.6:1): a fixed vertical FOV would be ~140° across and
+    // fish-eyed. Set the horizontal FOV instead (78° at rest, scaled by the same speed/boost kick).
+    const a = this.camera.aspect;
+    if (a > 16 / 9) want = (2 * Math.atan(Math.tan(((WIDE_HFOV * want) / FOV) * (Math.PI / 360)) / a) * 180) / Math.PI;
     this.fov += (want - this.fov) * (1 - Math.exp(-dt * 5));
     if (Math.abs(this.camera.fov - this.fov) > 0.01) { this.camera.fov = this.fov; this.camera.updateProjectionMatrix(); }
   }

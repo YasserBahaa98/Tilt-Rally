@@ -19,13 +19,19 @@ export function mountLobby(root: HTMLElement, qr: HTMLElement, colors: string[],
   const box = el('div', 'lobby');
   const side = el('div', 'side');
   side.append(el('h1', 'title', 'TILT RALLY'), qr, el('p', 'hint', 'Scan with your iPhone camera, open in Safari, tap Start.'),
-    el('p', 'hint', 'Tilt to pick a vehicle · Gas when ready'));
+    el('p', 'hint', 'Tilt to pick a vehicle · Gas when ready · Brake to cancel'));
   const grid = el('div', 'seats');
   const go = el('div', 'go');
   box.append(side, grid, go);
   root.append(box);
+  let shown: Lobby | null = null, goText = '';
   return {
+    /** Cheap to call every frame: rebuilds the cards only when the lobby object changed. */
     render(l: Lobby, now: number) {
+      const text = l.startAt === null ? '' : `Starting in ${Math.max(1, Math.ceil((l.startAt - now) / 1000))}`;
+      if (text !== goText) go.textContent = goText = text;
+      if (l === shown) return;
+      shown = l;
       grid.replaceChildren(...Array.from({ length: maxSeats }, (_, i) => {
         const s = l.seats[i];
         const card = el('div', 'seat' + (s ? (s.connected ? (s.ready ? ' ready' : '') : ' away') : ' empty'));
@@ -37,7 +43,6 @@ export function mountLobby(root: HTMLElement, qr: HTMLElement, colors: string[],
           el('div', 'state', s.connected ? (s.ready ? 'READY' : 'press Gas') : 'reconnecting…'));
         return card;
       }));
-      go.textContent = l.startAt === null ? '' : `Starting in ${Math.max(1, Math.ceil((l.startAt - now) / 1000))}`;
     },
     destroy: () => box.remove(),
   };
@@ -46,8 +51,12 @@ export function mountLobby(root: HTMLElement, qr: HTMLElement, colors: string[],
 export function mountResults(root: HTMLElement, colors: string[]) {
   const box = el('div', 'results');
   root.append(box);
+  let shown: boolean | null = null;
   return {
+    /** Cheap to call every frame: the standings are final, so it only redraws when canLeave flips. */
     render(standings: Racer[], canLeave: boolean) {
+      if (canLeave === shown) return;
+      shown = canLeave;
       const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
       box.replaceChildren(el('h1', 'title', 'RESULTS'), ...standings.map((r, i) => {
         const row = el('div', 'row');
