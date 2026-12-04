@@ -37,7 +37,7 @@ function kartGeometry(vehicle: VehicleId, color: string): THREE.BufferGeometry {
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const lerpAngle = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 
-export function buildKarts(race: Race, scene: THREE.Scene, colors: string[]) {
+export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) {
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false });
   const shadowGeo = at(new THREE.CircleGeometry(1.2, 16), 0, 0.04, 0, 0, -Math.PI / 2);
   const faceGeo = at(new THREE.PlaneGeometry(0.46, 0.3), 0, 1.4, 0.06);

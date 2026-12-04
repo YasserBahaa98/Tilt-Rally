@@ -9,7 +9,7 @@ const MAX_PARTS = 600;
 
 interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; color: THREE.Color }
 
-export function buildFx(scene: THREE.Scene, kartCount: number) {
+export function buildFx(scene: THREE.Object3D, kartCount: number) {
   const parts: Part[] = [];
   const sparkMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), MAX_PARTS);
   sparkMesh.frustumCulled = false;
