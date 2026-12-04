@@ -1,114 +1,251 @@
-// Effects: drift sparks (colour = mini-turbo tier), tyre smoke and off-road dust, boost flames,
-// and the item shots on the track. All instanced: a handful of draw calls however busy it gets.
+// Effects: star-shaped drift sparks (colour = mini-turbo tier), boost flames with a glow, dust
+// off-road, puffs on landing, stars circling a hit driver, confetti at the finish, and the item
+// shots on the track. Particles are camera-facing sprites in two fixed pools (glowing and plain),
+// emitted once per sim tick so the amount doesn't depend on the screen's refresh rate.
 import * as THREE from 'three';
 import { driftTier, type KartState } from '../sim/kart.ts';
-import type { Race } from '../sim/race.ts';
+import type { Race, RaceEvent } from '../sim/race.ts';
+import { exhaustsFor } from './models/kart.ts';
+import { TOON } from './style.ts';
+import { paint } from './geo.ts';
+import { shared } from './dispose.ts';
 
-export const TIER_COLORS = [0xdddddd, 0x4cc9f0, 0xff9f1c, 0xc77dff];
-const MAX_PARTS = 600;
+export const TIER_COLORS = [0xfff6d8, 0x4cc9f0, 0xff9f1c, 0xd77dff];
+const SHAPE = { soft: 0, star: 1, square: 2 } as const;
+type Shape = (typeof SHAPE)[keyof typeof SHAPE];
 
-interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; color: number }
+/** Sprite atlas: soft blob, five-point star, square (for confetti), 64 px each. */
+function atlas(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 192; c.height = 64;
+  const g = c.getContext('2d')!;
+  const soft = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  soft.addColorStop(0, '#ffffffff'); soft.addColorStop(0.5, '#ffffff99'); soft.addColorStop(1, '#ffffff00');
+  g.fillStyle = soft; g.fillRect(0, 0, 64, 64);
+  const glow = g.createRadialGradient(96, 32, 0, 96, 32, 32);
+  glow.addColorStop(0, '#ffffff88'); glow.addColorStop(1, '#ffffff00');
+  g.fillStyle = glow; g.fillRect(64, 0, 64, 64);
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 9 : 26; g.lineTo(96 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+  g.closePath(); g.fillStyle = '#ffffff'; g.fill();
+  g.fillRect(128 + 14, 14, 36, 36);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return shared(t);
+}
+let atlasTex: THREE.CanvasTexture | null = null;
+
+/** A pool of camera-facing sprites drawn in one call. */
+class Sprites {
+  readonly mesh: THREE.Mesh;
+  private n = 0;
+  private max: number;
+  private pos: Float32Array; private col: Float32Array; private data: Float32Array; // data: size, rotation, shape, alpha
+  private aPos: THREE.InstancedBufferAttribute; private aCol: THREE.InstancedBufferAttribute; private aData: THREE.InstancedBufferAttribute;
+
+  constructor(max: number, tex: THREE.Texture, additive: boolean) {
+    this.max = max;
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 3); this.data = new Float32Array(max * 4);
+    this.aPos = new THREE.InstancedBufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.aCol = new THREE.InstancedBufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage);
+    this.aData = new THREE.InstancedBufferAttribute(this.data, 4).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('offset', this.aPos); g.setAttribute('tint', this.aCol); g.setAttribute('data', this.aData);
+    g.instanceCount = 0;
+    const m = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: true,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null } }]),
+      vertexShader: `
+        #include <fog_pars_vertex>
+        attribute vec3 offset; attribute vec3 tint; attribute vec4 data;
+        varying vec3 vTint; varying vec2 vUv; varying float vAlpha;
+        void main() {
+          float c = cos(data.y), s = sin(data.y);
+          vec2 p = mat2(c, s, -s, c) * position.xy * data.x;
+          vec4 mvPosition = viewMatrix * vec4(offset, 1.0);
+          mvPosition.xy += p;
+          gl_Position = projectionMatrix * mvPosition;
+          vUv = vec2((position.x + 0.5 + data.z) / 3.0, position.y + 0.5);
+          vTint = tint; vAlpha = data.w;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: `
+        #include <common>
+        #include <fog_pars_fragment>
+        uniform sampler2D map; varying vec3 vTint; varying vec2 vUv; varying float vAlpha;
+        void main() {
+          vec4 t = texture2D(map, vUv);
+          gl_FragColor = vec4(vTint * t.rgb, t.a * vAlpha);
+          if (gl_FragColor.a < 0.01) discard;
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+        }`,
+    });
+    m.uniforms.map.value = tex;
+    this.mesh = new THREE.Mesh(g, m);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 5;
+  }
+
+  begin() { this.n = 0; }
+  add(x: number, y: number, z: number, size: number, rot: number, shape: Shape, color: THREE.Color, alpha: number) {
+    if (this.n >= this.max) return;
+    const i = this.n++;
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
+    this.col[i * 3] = color.r; this.col[i * 3 + 1] = color.g; this.col[i * 3 + 2] = color.b;
+    this.data[i * 4] = size; this.data[i * 4 + 1] = rot; this.data[i * 4 + 2] = shape; this.data[i * 4 + 3] = alpha;
+  }
+  end() {
+    (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.n;
+    for (const a of [this.aPos, this.aCol, this.aData]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
+  }
+}
+
+interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; grow: number; color: number; shape: Shape; glow: boolean; spin: number; drag: number; grav: number }
+const MAX_PARTS = 900;
 
 export function buildFx(scene: THREE.Object3D, kartCount: number) {
-  // A fixed pool reused round-robin: no allocations per spark, so no garbage-collection hitches.
-  const parts: Part[] = Array.from({ length: MAX_PARTS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 1, color: 0 }));
+  const tex = (atlasTex ??= atlas()); // made once, reused by every race
+  const glow = new Sprites(MAX_PARTS + 64, tex, true), plain = new Sprites(MAX_PARTS, tex, false);
+  scene.add(glow.mesh, plain.mesh);
+
+  // A fixed pool reused round-robin: no allocations per particle, so no garbage-collection hitches.
+  const parts: Part[] = Array.from({ length: MAX_PARTS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 1, grow: 0, color: 0, shape: 0, glow: false, spin: 0, drag: 0, grav: 0 }));
   let next = 0;
-  const sparkMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), MAX_PARTS);
-  sparkMesh.frustumCulled = false;
-  sparkMesh.count = 0;
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const flameGeo = new THREE.ConeGeometry(0.22, 1.2, 8);
-  flameGeo.rotateX(-Math.PI / 2);
-  flameGeo.translate(0, 0, -0.6);
-  const flames = new THREE.InstancedMesh(flameGeo, flameMat, kartCount * 2);
-  flames.frustumCulled = false;
-  const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 1), new THREE.MeshBasicMaterial({ color: 0x7df9ff, toneMapped: false }), 32);
-  const mines = new THREE.InstancedMesh(new THREE.SphereGeometry(0.6, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x30323d, emissive: 0x000000 }), 32);
-  const mineLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 6, 4), new THREE.MeshBasicMaterial({ toneMapped: false }), 32);
-  for (const m of [orbs, mines, mineLights]) { m.frustumCulled = false; m.count = 0; }
-  scene.add(sparkMesh, flames, orbs, mines, mineLights);
-
-  const tmp = new THREE.Object3D(), col = new THREE.Color(), red = new THREE.Color(0xff2a2a), dim = new THREE.Color(0x551111);
-
-  function emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, life: number, size: number) {
+  function emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, o: { color: number; life: number; size: number; shape: Shape; glow: boolean; grow?: number; drag?: number; grav?: number }) {
     const q = parts[next];
     next = (next + 1) % MAX_PARTS;
-    q.x = x; q.y = y; q.z = z; q.vx = vx; q.vy = vy; q.vz = vz; q.life = life; q.max = life; q.size = size; q.color = color;
+    q.x = x; q.y = y; q.z = z; q.vx = vx; q.vy = vy; q.vz = vz; q.life = q.max = o.life; q.size = o.size; q.color = o.color;
+    q.shape = o.shape; q.glow = o.glow; q.grow = o.grow ?? 0; q.drag = o.drag ?? 0; q.grav = o.grav ?? 9; q.spin = (Math.random() - 0.5) * 12;
+  }
+
+  // Boost flames: a cone of hot colour per exhaust with a paler core (instanced), plus glow sprites.
+  const flameGeo = new THREE.ConeGeometry(0.2, 1.1, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.55);
+  const flames = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), kartCount * 2);
+  const cores = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }), kartCount * 2);
+  // Shots: glowing orbs, and toon mines with a blinking light.
+  const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 2), new THREE.MeshBasicMaterial({ color: 0x7df9ff }), 32);
+  const mines = new THREE.InstancedMesh(paint(new THREE.SphereGeometry(0.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x3a3550), TOON.solid, 32);
+  const mineLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial(), 32);
+  for (const m of [flames, cores, orbs, mines, mineLights]) { m.frustumCulled = false; m.count = 0; }
+  scene.add(flames, cores, orbs, mines, mineLights);
+
+  const tmp = new THREE.Object3D(), col = new THREE.Color(), red = new THREE.Color(0xff2a2a), dim = new THREE.Color(0x551111), grey = new THREE.Color(0x888888);
+  const CONFETTI = [0xe63946, 0x2a9df4, 0x2bb673, 0xf4b400, 0x9b5de5, 0xff5fa2, 0xffffff];
+  let lastTick = -1;
+  const wasAir: boolean[] = [];
+
+  /** Particles for one sim tick of one kart. */
+  function emitKart(race: Race, i: number) {
+    const r = race.racers[i], k = r.k;
+    const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
+    if (k.driftDir !== 0 && !k.air) {
+      const tier = driftTier(k.driftCharge);
+      for (const side of [-1, 1]) {
+        const wx = k.x - fx * 0.8 + rx * side * 0.7, wz = k.z - fz * 0.8 + rz * side * 0.7, out = -k.driftDir;
+        for (let n = 0; n < (tier === 3 ? 2 : 1); n++)
+          emit(wx, k.y + 0.15, wz, rx * out * 3 + (Math.random() - 0.5) * 2 - fx * 3, 2 + Math.random() * 2.5, rz * out * 3 + (Math.random() - 0.5) * 2 - fz * 3,
+            { color: TIER_COLORS[tier], life: 0.25 + Math.random() * 0.2, size: tier ? 0.55 : 0.35, shape: SHAPE.star, glow: true, grav: 12 });
+      }
+    }
+    if (k.offroad && !k.air && Math.abs(k.speed) > 6 && Math.random() < 0.3)
+      emit(k.x - fx * 1.1 + (Math.random() - 0.5), k.y + 0.3, k.z - fz * 1.1 + (Math.random() - 0.5), (Math.random() - 0.5) * 2 - fx * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2 - fz * 2,
+        { color: 0xe8cf98, life: 0.6, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 2, grav: -0.5 });
+    if (wasAir[i] && !k.air)
+      for (let n = 0; n < 6; n++) {
+        const a = (n / 6) * Math.PI * 2;
+        emit(k.x + Math.cos(a) * 0.8, k.y + 0.2, k.z + Math.sin(a) * 0.8, Math.cos(a) * 4, 0.6, Math.sin(a) * 4, { color: 0xdedbe6, life: 0.45, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 4, grav: 0 });
+      }
+    wasAir[i] = k.air;
+    if (k.boost > 0)
+      for (const e of exhaustsFor(r.vehicle)) {
+        const ex = k.x + fx * e.z + rx * e.x, ez = k.z + fz * e.z + rz * e.x;
+        emit(ex - fx * 0.6, k.y + e.y, ez - fz * 0.6, -fx * 6 + (Math.random() - 0.5), 0.5, -fz * 6 + (Math.random() - 0.5), { color: 0xff8a2a, life: 0.18, size: 0.9, grow: -2, shape: SHAPE.soft, glow: true, grav: 0 });
+      }
   }
 
   return {
-    update(race: Race, prev: KartState[], alpha: number, dt: number, time: number) {
-      race.racers.forEach((r, i) => {
-        const k = r.k, p = prev[i] ?? k;
-        const x = p.x + (k.x - p.x) * alpha, y = p.y + (k.y - p.y) * alpha, z = p.z + (k.z - p.z) * alpha;
-        const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
-        // Drift sparks from both rear wheels, flying outwards.
-        if (k.driftDir !== 0 && !k.air) {
-          const tier = driftTier(k.driftCharge);
-          for (const side of [-1, 1]) {
-            const wx = x - fx * 0.8 + rx * side * 0.65, wz = z - fz * 0.8 + rz * side * 0.65;
-            const out = -k.driftDir;
-            emit(wx, y + 0.15, wz, rx * out * 3 + (Math.random() - 0.5) * 2 - fx * 2, 2 + Math.random() * 2, rz * out * 3 + (Math.random() - 0.5) * 2 - fz * 2,
-              TIER_COLORS[tier], 0.25 + Math.random() * 0.15, tier ? 1 : 1.8);
-          }
-        }
-        // Dust when off-road at speed.
-        if (k.offroad && !k.air && Math.abs(k.speed) > 6 && Math.random() < 0.6)
-          emit(x - fx, y + 0.2, z - fz, (Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2, 0xd9b77e, 0.6, 2.5);
-        // Boost flames out of the back.
-        for (const side of [-1, 1]) {
-          tmp.position.set(x - fx * 1.05 + rx * side * 0.3, y + 0.5, z - fz * 1.05 + rz * side * 0.3);
-          tmp.rotation.set(0, k.heading, 0);
-          tmp.scale.setScalar(k.boost > 0 ? 0.8 + Math.random() * 0.6 : 0);
-          tmp.updateMatrix();
-          flames.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), tmp.matrix);
-        }
-      });
-      flames.instanceMatrix.needsUpdate = true;
+    update(race: Race, prev: KartState[], alpha: number, dt: number, time: number, events: RaceEvent[] = race.events) {
+      // New ticks since the last frame (capped, so a stalled tab doesn't release a burst).
+      if (lastTick < 0) lastTick = race.tick;
+      const ticks = Math.min(5, race.tick - lastTick);
+      lastTick = race.tick;
+      if (race.phase !== 'done') for (let t = 0; t < ticks; t++) for (let i = 0; i < race.racers.length; i++) emitKart(race, i);
+      for (const e of events) if (e.t === 'finish') {
+        const k = race.racers.find((r) => r.seat === e.seat)!.k;
+        for (let n = 0; n < 70; n++)
+          emit(k.x, k.y + 2.2, k.z, (Math.random() - 0.5) * 9, 5 + Math.random() * 6, (Math.random() - 0.5) * 9,
+            { color: CONFETTI[n % CONFETTI.length], life: 1.6 + Math.random(), size: 0.32, shape: SHAPE.square, glow: false, drag: 1.5, grav: 6 });
+      }
 
-      // Particles: simple ballistic motion, shrink as they die.
-      let n = 0;
+      glow.begin(); plain.begin();
       for (let j = 0; j < MAX_PARTS; j++) {
         const q = parts[j];
         if (q.life <= 0) continue;
         q.life -= dt;
         if (q.life <= 0) continue;
-        q.vy -= 9 * dt;
+        const d = Math.exp(-q.drag * dt);
+        q.vx *= d; q.vy = q.vy * d - q.grav * dt; q.vz *= d;
         q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
-        tmp.position.set(q.x, q.y, q.z);
-        tmp.rotation.set(q.life * 9, q.life * 7, 0);
-        tmp.scale.setScalar(q.size * (q.life / q.max));
-        tmp.updateMatrix();
-        sparkMesh.setMatrixAt(n, tmp.matrix);
-        sparkMesh.setColorAt(n, col.setHex(q.color));
-        n++;
+        const age = 1 - q.life / q.max;
+        const size = Math.max(0.01, q.size * (1 + q.grow * age) * (q.shape === SHAPE.star ? 1 - age * 0.6 : 1));
+        const a = q.shape === SHAPE.soft ? (1 - age) * (q.glow ? 1 : 0.55) : 1 - age * age;
+        (q.glow ? glow : plain).add(q.x, q.y, q.z, size, q.spin * age, q.shape, col.setHex(q.color), a);
       }
-      sparkMesh.count = n;
-      sparkMesh.instanceMatrix.needsUpdate = true;
-      if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
+
+      // Per-frame things that follow a kart: flames and hit stars.
+      race.racers.forEach((r, i) => {
+        const k = r.k, p = prev[i] ?? k;
+        const x = p.x + (k.x - p.x) * alpha, y = p.y + (k.y - p.y) * alpha, z = p.z + (k.z - p.z) * alpha;
+        const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
+        exhaustsFor(r.vehicle).forEach((e, n) => {
+          tmp.position.set(x + fx * e.z + rx * e.x, y + e.y, z + fz * e.z + rz * e.x);
+          tmp.rotation.set(0, k.heading, 0);
+          const s = k.boost > 0 ? 0.9 + Math.random() * 0.5 : 0;
+          tmp.scale.set(s, s, s * (1 + Math.random() * 0.4));
+          tmp.updateMatrix();
+          flames.setMatrixAt(i * 2 + n, tmp.matrix);
+          tmp.scale.multiplyScalar(0.55);
+          tmp.updateMatrix();
+          cores.setMatrixAt(i * 2 + n, tmp.matrix);
+        });
+        if (k.spin > 0)
+          for (let n = 0; n < 3; n++) {
+            const a = time * 7 + (n * Math.PI * 2) / 3;
+            glow.add(x + Math.cos(a) * 0.8, y + 2.35 + Math.sin(a * 2) * 0.1, z + Math.sin(a) * 0.8, 0.5, time * 4, SHAPE.star, col.setHex(0xffe14d), 1);
+          }
+      });
+      flames.count = cores.count = race.racers.length * 2;
+      flames.instanceMatrix.needsUpdate = cores.instanceMatrix.needsUpdate = true;
 
       // Shots.
       let o = 0, m = 0;
       for (const s of race.shots) {
-        tmp.rotation.set(time * 4, time * 3, 0);
-        tmp.scale.setScalar(1);
         if (s.kind === 'orb' && o < 32) {
           tmp.position.set(s.x, s.y + 0.1, s.z);
+          tmp.rotation.set(time * 4, time * 3, 0);
+          tmp.scale.setScalar(1 + Math.sin(time * 20) * 0.08);
           tmp.updateMatrix();
           orbs.setMatrixAt(o++, tmp.matrix);
+          glow.add(s.x, s.y + 0.1, s.z, 2.6, 0, SHAPE.soft, col.setHex(0x5ff2ff), 0.6);
         } else if (s.kind === 'mine' && m < 32) {
           tmp.rotation.set(0, 0, 0);
+          tmp.scale.setScalar(1);
           tmp.position.set(s.x, s.y - 0.5, s.z);
           tmp.updateMatrix();
           mines.setMatrixAt(m, tmp.matrix);
-          tmp.position.y += 0.55;
+          tmp.position.y += 0.6;
           tmp.updateMatrix();
           mineLights.setMatrixAt(m, tmp.matrix);
           const armed = s.age >= 30;
-          mineLights.setColorAt(m, armed && Math.floor(time * 4) % 2 ? red : armed ? dim : col.setHex(0x888888));
+          mineLights.setColorAt(m, armed && Math.floor(time * 4) % 2 ? red : armed ? dim : grey);
           m++;
         }
       }
+      glow.end(); plain.end();
       orbs.count = o; mines.count = m; mineLights.count = m;
       orbs.instanceMatrix.needsUpdate = mines.instanceMatrix.needsUpdate = mineLights.instanceMatrix.needsUpdate = true;
       if (mineLights.instanceColor) mineLights.instanceColor.needsUpdate = true;

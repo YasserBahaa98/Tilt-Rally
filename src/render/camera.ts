@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { KartState } from '../sim/kart.ts';
 
-const BACK = 6, UP = 2.5, AHEAD = 4, FOV = 70, BOOST_FOV = 12, SPEED_FOV = 6, WIDE_HFOV = 78;
+const BACK = 5, UP = 2.1, AHEAD = 4, FOV = 64, BOOST_FOV = 10, SPEED_FOV = 6, WIDE_HFOV = 76;
 
 export class ChaseCam {
   camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 1200);
@@ -11,6 +11,11 @@ export class ChaseCam {
   private fov = FOV;
   private pos = new THREE.Vector3();
   private look = new THREE.Vector3();
+  private shakeAmt = 0;
+  private shakeT = 0;
+
+  /** Kick the camera: landing 0.25, hit 0.5, wall 0.2. Decays over about a quarter of a second. */
+  shake(amount: number) { this.shakeAmt = Math.max(this.shakeAmt, amount); }
 
   update(k: KartState, at: { x: number; y: number; z: number; heading: number }, back: boolean, dt: number) {
     const follow = 1 - Math.exp(-dt * 6);
@@ -23,6 +28,14 @@ export class ChaseCam {
     if (back || first) this.camera.position.copy(target); // no swoop on the first frame or when flipping to look back
     else this.camera.position.lerp(target, 1 - Math.exp(-dt * 12));
     this.camera.lookAt(this.look.set(at.x + fx * AHEAD, at.y + 1, at.z + fz * AHEAD));
+    if (this.shakeAmt > 0.005) {
+      this.shakeT += dt;
+      const s = this.shakeAmt, t = this.shakeT * 40;
+      this.camera.position.x += Math.sin(t * 1.3) * s * 0.35;
+      this.camera.position.y += Math.sin(t * 1.7 + 1) * s * 0.3;
+      this.camera.rotation.z += Math.sin(t * 2.1 + 2) * s * 0.04;
+      this.shakeAmt *= Math.exp(-dt * 12);
+    }
 
     let want = FOV + (k.boost > 0 ? BOOST_FOV : 0) + SPEED_FOV * Math.min(1, Math.max(0, k.speed) / 30);
     // Very wide views (2 players stacked, ~3.6:1): a fixed vertical FOV would be ~140° across and

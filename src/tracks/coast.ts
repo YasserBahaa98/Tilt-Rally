@@ -1,11 +1,11 @@
 import type { TrackDef } from '../sim/track.ts';
 
-// Sunset Coast: the easy opener. A long seaside straight, a hairpin, an S-bend up on the cliff,
+// Clockwork Coast (was Sunset Coast): the easy opener. A long seaside straight, a hairpin, an S-bend up on the cliff,
 // a crest that throws karts into the air, and a sweep back down to the beach.
 const S = 1.2; // layout drawn at 1/1.2 scale
-export const sunset: TrackDef = {
-  id: 'sunset',
-  name: 'Sunset Coast',
+export const coast: TrackDef = {
+  id: 'coast',
+  name: 'Clockwork Coast',
   laps: 3,
   width: 14,
   shoulder: 6,
@@ -23,4 +23,13 @@ export const sunset: TrackDef = {
       [35, 0, -205], [5, 0, -165], // back to the beach
     ] as [number, number, number][]
   ).map(([x, y, z]) => [x * S, y, z * S]),
+};
+
+/** Render-only dressing (the sim never reads it). Positions are [lap fraction, lateral m] (+ lateral = right of travel). */
+export const coastScenery = {
+  seaX: -42, // the shoreline runs north-south here: sea to the west, beach up to the road, grass inland
+  lighthouse: [0.6, 40] as [number, number], // on the cliff, outside the S-bend
+  pier: [0.12, 30] as [number, number], // off the beach straight, out to sea
+  crabs: [0.03, 0.17, 0.95], // giant wind-up crabs scuttling on the sand beside the road
+  kites: [0.08, 0.2, 0.88],
 };

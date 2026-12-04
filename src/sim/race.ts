@@ -18,6 +18,7 @@ export interface Racer {
   finish: number | null; // tick
   item: { kind: ItemKind; uses: number } | null;
   itemHeld: boolean;
+  itemIn: number; // ticks until a fresh item can be used (the HUD roulette spins meanwhile)
 }
 export type RaceEvent =
   | { t: 'go' }
@@ -31,6 +32,7 @@ export type RaceEvent =
 
 export const COUNTDOWN = 180; // ticks
 export const FINISH_GRACE = 30 * 60; // ticks after the first finisher
+export const ROULETTE = 60; // ticks a fresh item spins before it can be used
 const KART_GAP = 1.8;
 
 export class Race {
@@ -53,7 +55,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0 };
     });
   }
 
@@ -72,7 +74,8 @@ export class Race {
       // Finished karts take a lap of honour on autopilot.
       const input = r.finish !== null ? autopilot(k, this.track) : inputs[n] ?? NEUTRAL;
 
-      if (input.item && !r.itemHeld && r.item) {
+      if (r.itemIn > 0) r.itemIn--;
+      if (input.item && !r.itemHeld && r.item && r.itemIn === 0) {
         const shot = fire(r.item.kind, k, n, input.back, this.track);
         if (shot) this.shots.push(shot);
         this.events.push({ t: 'fire', seat: r.seat, kind: r.item.kind });
@@ -111,6 +114,7 @@ export class Race {
       b.hidden = BOX_RESPAWN;
       if (!r.item && r.finish === null) {
         r.item = rollItem(r.place, this.racers.length, this.rng);
+        r.itemIn = ROULETTE;
         this.events.push({ t: 'pickup', seat: r.seat });
       }
     }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autopilot, NEUTRAL, type Input } from '../src/sim/input.ts';
 import { spawnKart } from '../src/sim/kart.ts';
-import { COUNTDOWN, Race, type RaceEvent } from '../src/sim/race.ts';
+import { COUNTDOWN, ROULETTE, Race, type RaceEvent } from '../src/sim/race.ts';
 import { circleTrack } from './helpers.ts';
 
 const two = () => [{ seat: 1, vehicle: 'buggy' as const }, { seat: 2, vehicle: 'hotrod' as const }];
@@ -85,8 +85,8 @@ test('same seed + same inputs = same race (needed for online play and tests)', (
 
 test('a respawn after driving the shoulder over the line gives no free lap', async () => {
   const { buildTrack } = await import('../src/sim/track.ts');
-  const { sunset } = await import('../src/tracks/sunset.ts');
-  const t = buildTrack(sunset);
+  const { coast } = await import('../src/tracks/coast.ts');
+  const t = buildTrack(coast);
   const r = new Race(t, [{ seat: 1, vehicle: 'buggy' }], 6);
   toGo(r);
   const me = r.racers[0];
@@ -123,4 +123,22 @@ test('a phone dropping mid-drift: that kart never speeds up afterwards', () => {
   let max = 0;
   for (let i = 0; i < 120; i++) { r.step([auto(r)[0], undefined]); max = Math.max(max, r.racers[1].k.speed); }
   assert.ok(max <= s0 + 1e-9, `surged ${s0} -> ${max}`);
+});
+
+test('item roulette: a fresh item spins for 1 s; pressing Item meanwhile does nothing and keeps it', () => {
+  const r = new Race(circleTrack(), two(), 9);
+  toGo(r);
+  const k = r.racers[0].k;
+  r.boxes = [{ x: k.x, z: k.z, y: k.y + 1, hidden: 0 }];
+  r.step([NEUTRAL, NEUTRAL]);
+  assert.ok(r.events.some((e) => e.t === 'pickup'));
+  assert.equal(r.racers[0].itemIn, ROULETTE);
+  const held = r.racers[0].item;
+  const press = { ...NEUTRAL, item: true };
+  for (let i = 0; i < 20; i++) { r.step([i === 10 ? press : NEUTRAL, NEUTRAL]); assert.ok(!r.events.some((e) => e.t === 'fire')); }
+  assert.deepEqual(r.racers[0].item, held, 'still holding it');
+  for (let i = 0; i < ROULETTE; i++) r.step([NEUTRAL, NEUTRAL]);
+  assert.equal(r.racers[0].itemIn, 0);
+  r.step([press, NEUTRAL]);
+  assert.ok(r.events.some((e) => e.t === 'fire' && e.seat === 1));
 });

@@ -4,7 +4,7 @@ import { HIT_SPIN, bucket, fire, placeBoxes, rollItem, stepShots, type Shot } fr
 import { spawnKart } from '../src/sim/kart.ts';
 import { makeRng } from '../src/sim/rng.ts';
 import { buildTrack } from '../src/sim/track.ts';
-import { sunset } from '../src/tracks/sunset.ts';
+import { coast } from '../src/tracks/coast.ts';
 import { straightTrack } from './helpers.ts';
 
 test('bucket: leader is front, last third is back, solo is mid', () => {
@@ -34,7 +34,7 @@ test('last place gets nitro x3', () => {
 });
 
 test('Sunset has 3 rows of 5 item cubes', () => {
-  assert.equal(placeBoxes(buildTrack(sunset)).length, 15);
+  assert.equal(placeBoxes(buildTrack(coast)).length, 15);
 });
 
 test('an orb hits the kart ahead within 1 s', () => {

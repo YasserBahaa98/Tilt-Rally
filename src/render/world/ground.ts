@@ -1,0 +1,221 @@
+// The ground: textured road, kerbs, a verge of sand or grass out past the walls, rolling terrain
+// (sand by the sea, grass and hills inland, sea bed under the water) and the animated sea.
+import * as THREE from 'three';
+import type { Track } from '../../sim/track.ts';
+import { TOON, toon } from '../style.ts';
+import { TEX } from '../textures.ts';
+
+export const SEA_Y = -1.2;
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+export interface Ground { group: THREE.Group; height(x: number, z: number): number; surface(x: number, z: number): number; sand(x: number, z: number): number; update(time: number): void }
+
+/** Distance to the centre line and the road height there, from every 2nd sample (good to ~1 m). */
+function nearest(track: Track, x: number, z: number): { d: number; y: number } {
+  let best = Infinity, y = 0;
+  const s = track.samples;
+  for (let i = 0; i < s.length; i += 2) {
+    const d = (s[i].x - x) ** 2 + (s[i].z - z) ** 2;
+    if (d < best) { best = d; y = s[i].y; }
+  }
+  return { d: Math.sqrt(best), y };
+}
+
+/** Terrain material: toon shading, sand and grass mixed by a per-vertex weight, world-space tiling, wet sand and foam at the waterline. */
+function terrainMaterial(): THREE.MeshToonMaterial & { userData: { time: { value: number } } } {
+  const m = toon({ color: 0xffffff }) as THREE.MeshToonMaterial & { userData: { time: { value: number } } };
+  const time = { value: 0 };
+  m.userData.time = time;
+  m.onBeforeCompile = (s) => {
+    s.uniforms.sandMap = { value: TEX.sand() };
+    s.uniforms.grassMap = { value: TEX.grass() };
+    s.uniforms.time = time;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float blend; varying float vBlend; varying vec3 vW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlend = blend; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D sandMap; uniform sampler2D grassMap; uniform float time; varying float vBlend; varying vec3 vW;')
+      .replace('#include <map_fragment>', `
+        vec3 sa = texture2D(sandMap, vW.xz / 7.0).rgb;
+        vec3 gr = texture2D(grassMap, vW.xz / 6.0).rgb;
+        vec3 c = mix(sa, gr, vBlend);
+        float wet = smoothstep(${(SEA_Y + 0.9).toFixed(2)}, ${(SEA_Y + 0.1).toFixed(2)}, vW.y);
+        c *= mix(1.0, 0.82, wet);
+        c = mix(c, vec3(0.16, 0.62, 0.66), smoothstep(${(SEA_Y - 0.1).toFixed(2)}, ${(SEA_Y - 2.5).toFixed(2)}, vW.y) * 0.8);
+        float line = ${SEA_Y.toFixed(2)} + 0.1 + 0.12 * sin(time * 1.4 + vW.x * 0.13 + vW.z * 0.07);
+        float foam = smoothstep(0.22, 0.02, abs(vW.y - line)) * (0.7 + 0.3 * sin(vW.z * 0.9 + time * 2.0));
+        c = mix(c, vec3(1.0), clamp(foam, 0.0, 1.0) * 0.9);
+        diffuseColor.rgb *= c;`);
+  };
+  m.customProgramCacheKey = () => 'terrain';
+  return m;
+}
+
+function seaMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    fog: true, transparent: true, depthWrite: false,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      varying vec3 vW;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        vec4 mvPosition = viewMatrix * w;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      #include <common>
+      #include <fog_pars_fragment>
+      uniform float time; varying vec3 vW;
+      void main() {
+        vec2 p = vW.xz;
+        float w1 = sin(p.x * 0.09 + p.y * 0.04 + time * 1.1) + sin(p.x * 0.05 - p.y * 0.08 - time * 0.8);
+        float band = smoothstep(1.25, 1.45, w1);
+        float glint = step(0.985, fract(sin(dot(floor(p * 0.5), vec2(12.9898, 78.233))) * 43758.5453)) * (0.5 + 0.5 * sin(time * 3.0 + p.x));
+        vec3 deep = vec3(0.05, 0.47, 0.72), light = vec3(0.24, 0.78, 0.86);
+        vec3 col = mix(deep, light, 0.35 + 0.25 * sin(p.x * 0.02 + p.y * 0.015));
+        col = mix(col, vec3(0.85, 0.97, 1.0), band * 0.55 + glint * 0.6);
+        gl_FragColor = vec4(col, 0.82);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+}
+
+type Strip = { from: number; to: number; dy0: number; dy1?: number; uvScale?: number };
+
+/** A ribbon along the track between two lateral offsets. u runs across (0..1), v along (metres / uvScale). */
+function ribbon(track: Track, st: Strip, extra?: (x: number, z: number) => number): THREE.BufferGeometry {
+  const s = track.samples, n = s.length, pos: number[] = [], uv: number[] = [], bl: number[] = [], idx: number[] = [];
+  const vScale = st.uvScale ?? 8;
+  for (let i = 0; i <= n; i++) {
+    const p = s[i % n], v = (i === n ? track.length : p.s) / vScale;
+    for (const [l, dy, u] of [[st.from, st.dy0, 0], [st.to, st.dy1 ?? st.dy0, 1]]) {
+      const x = p.x - p.tz * l, z = p.z + p.tx * l;
+      pos.push(x, p.y + dy, z); uv.push(u, v);
+      if (extra) bl.push(extra(x, z));
+    }
+  }
+  for (let i = 0; i < n; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (extra) g.setAttribute('blend', new THREE.Float32BufferAttribute(bl, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+export function buildGround(track: Track, seaX: number): Ground {
+  const group = new THREE.Group();
+  const hw = track.halfWidth, wall = track.wall;
+  const VERGE = wall + 3, SKIRT = wall + 6;
+
+  // Sand by the sea, grass inland.
+  const sand = (x: number, _z: number) => smooth(seaX + 46, seaX + 70, x);
+  function base(x: number, z: number, d: number): number {
+    const sx = x - seaX;
+    if (sx < 0) return SEA_Y - 0.6 - Math.min(5, -sx * 0.12);           // sea bed
+    if (sx < 40) return SEA_Y - 0.6 + sx * 0.05;                         // beach
+    const hills = 2.5 * (Math.sin(x * 0.045) * Math.cos(z * 0.038) + 0.6 * Math.sin(x * 0.11 + z * 0.07)) + 2.5;
+    return 0.2 + smooth(40, 70, sx) * hills + Math.min(28, Math.max(0, d - 70) * 0.14); // inland: rolling, rising away from the road
+  }
+  function height(x: number, z: number): number {
+    const { d, y } = nearest(track, x, z);
+    return y - 0.5 + (base(x, z, d) - (y - 0.5)) * smooth(wall + 4, wall + 34, d);
+  }
+  /** The ground you see: the verge by the road (the terrain sits a little lower, hidden under it), the terrain further out. */
+  function surface(x: number, z: number): number {
+    const { d, y } = nearest(track, x, z);
+    if (d < VERGE) return y - 0.03;
+    const skirt = y - 0.03 - 1.27 * Math.min(1, (d - VERGE) / (SKIRT - VERGE));
+    return Math.max(skirt, height(x, z));
+  }
+
+  // Terrain grid out to ~400 m beyond the track: 5 m spacing near the track, 20 m further out.
+  const box = new THREE.Box3().setFromPoints(track.samples.map((p) => new THREE.Vector3(p.x, 0, p.z)));
+  const lines = (lo: number, hi: number) => {
+    const v: number[] = [];
+    for (let x = lo - 400; x < lo - 60; x += 20) v.push(x);
+    for (let x = lo - 60; x < hi + 60; x += 5) v.push(x);
+    for (let x = hi + 60; x <= hi + 400; x += 20) v.push(x);
+    return v;
+  };
+  const xs = lines(box.min.x, box.max.x), zs = lines(box.min.z, box.max.z);
+  const nx = xs.length - 1, nz = zs.length - 1;
+  const pos = new Float32Array((nx + 1) * (nz + 1) * 3), blend = new Float32Array((nx + 1) * (nz + 1));
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+    const k = j * (nx + 1) + i, x = xs[i], z = zs[j];
+    pos.set([x, height(x, z), z], k * 3);
+    blend[k] = sand(x, z);
+  }
+  const idx: number[] = [];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const tg = new THREE.BufferGeometry();
+  tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  tg.setAttribute('blend', new THREE.BufferAttribute(blend, 1));
+  tg.setIndex(idx);
+  tg.computeVertexNormals();
+  const terrainMat = terrainMaterial();
+  group.add(new THREE.Mesh(tg, terrainMat));
+
+  // Verge and skirt: hug the road out past the walls, then slope down into the terrain.
+  for (const side of [-1, 1]) {
+    const from = side * (hw + 1.1);
+    group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: -VERGE, to: from, dy0: -0.03 } : { from, to: VERGE, dy0: -0.03 }, sand), terrainMat));
+    group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: -SKIRT, to: -VERGE, dy0: -1.3, dy1: -0.03 } : { from: VERGE, to: SKIRT, dy0: -0.03, dy1: -1.3 }, sand), terrainMat));
+  }
+
+  // Road: tiled asphalt. Kerbs: red and white, with a raised outer lip.
+  group.add(new THREE.Mesh(ribbon(track, { from: -hw, to: hw, dy0: 0, uvScale: 9 }), toon({ map: TEX.asphalt() })));
+  const kerbTex = TEX.kerb();
+  const kerbMat = toon({ map: kerbTex });
+  for (const side of [-1, 1]) {
+    const g = ribbon(track, side < 0 ? { from: -hw - 1.2, to: -hw, dy0: 0.07, dy1: 0.01, uvScale: 4 } : { from: hw, to: hw + 1.2, dy0: 0.01, dy1: 0.07, uvScale: 4 });
+    // The kerb texture's stripes run along u: swap so they run across the kerb, repeating along the track.
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); uv.setXY(i, v, side < 0 ? u : 1 - u); }
+    group.add(new THREE.Mesh(g, kerbMat));
+  }
+
+  // Road paint: dashed centre line and a checkered start line (vertex colours, one mesh).
+  const paintPos: number[] = [], paintCol: number[] = [], c = new THREE.Color();
+  const quad = (s0: number, s1: number, l0: number, l1: number, color: number) => {
+    const a = track.at(s0), b = track.at(s1);
+    const P = (p: typeof a, l: number) => [p.x - p.tz * l, p.y + 0.025, p.z + p.tx * l];
+    paintPos.push(...P(a, l0), ...P(a, l1), ...P(b, l0), ...P(a, l1), ...P(b, l1), ...P(b, l0));
+    c.setHex(color);
+    for (let q = 0; q < 6; q++) paintCol.push(c.r, c.g, c.b);
+  };
+  for (let s = 6; s < track.length - 4; s += 8) quad(s, s + 4, -0.18, 0.18, 0xf7f3e8);
+  const cols = 10, cw = (2 * hw) / cols;
+  for (let r = 0; r < 3; r++) for (let k = 0; k < cols; k++) quad(r * 1.0, r * 1.0 + 1.0, -hw + k * cw, -hw + (k + 1) * cw, (r + k) % 2 ? 0x1d1b2e : 0xffffff);
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute('position', new THREE.Float32BufferAttribute(paintPos, 3));
+  pg.setAttribute('color', new THREE.Float32BufferAttribute(paintCol, 3));
+  pg.computeVertexNormals();
+  const paintMesh = new THREE.Mesh(pg, TOON.solid);
+  paintMesh.renderOrder = 1;
+  group.add(paintMesh);
+
+  // Sea: a big plane to the horizon on the sea side.
+  const sea = seaMaterial();
+  const seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), sea);
+  seaMesh.position.set(seaX + 20 - 3000, SEA_Y, (box.min.z + box.max.z) / 2);
+  seaMesh.renderOrder = 2;
+  group.add(seaMesh);
+  // The far shallows under the transparent sea: a flat sea floor beyond the terrain grid.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0f5d86 }));
+  floor.position.set(seaX - 2950 - 200, SEA_Y - 6, (box.min.z + box.max.z) / 2);
+  group.add(floor);
+
+  return {
+    group, height, surface, sand,
+    update(time: number) { terrainMat.userData.time.value = time; sea.uniforms.time.value = time; },
+  };
+}

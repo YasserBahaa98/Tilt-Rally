@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeRng } from '../src/sim/rng.ts';
 import { buildTrack } from '../src/sim/track.ts';
-import { sunset } from '../src/tracks/sunset.ts';
+import { coast } from '../src/tracks/coast.ts';
 import { circleTrack } from './helpers.ts';
 
 const near = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} not within ${tol} of ${b}`);
@@ -50,7 +50,7 @@ test('at() wraps around the lap', () => {
 });
 
 test('Sunset Coast builds, ~1.1 km', () => {
-  const t = buildTrack(sunset);
+  const t = buildTrack(coast);
   assert.ok(t.length > 900 && t.length < 1400, `length ${t.length}`);
   assert.equal(t.halfWidth, 7);
   assert.equal(t.wall, 13);

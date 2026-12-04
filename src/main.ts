@@ -1,7 +1,7 @@
 // Tilt Rally: lobby -> race -> results, with phones (via the Wii-Phone package) as the controllers.
 // One renderer, one scene; a scissored viewport and chase camera per player; the sim on a fixed
 // 60 Hz tick, drawn interpolated between ticks.
-// Dev extras: ?keys=1|2 adds keyboard seats, ?dummies=N adds autopilot seats, ?aa turns on antialiasing.
+// Dev extras: ?keys=1|2 adds keyboard seats, ?dummies=N adds autopilot seats, ?quality=low|high, ?scale=0.5..1 (render scale).
 import * as THREE from 'three';
 import { SLOT_COLORS, ThreeRemote, type Player } from 'remote-three';
 import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
@@ -9,33 +9,51 @@ import { mountLobby, mountResults, seatColor, seatName } from './screens.ts';
 import { NEUTRAL, SteerFilter, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
 import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
-import { Race } from './sim/race.ts';
+import { Race, type RaceEvent } from './sim/race.ts';
 import { buildTrack } from './sim/track.ts';
 import { ChaseCam } from './render/camera.ts';
 import { buildFx } from './render/fx.ts';
 import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts } from './render/karts.ts';
 import { layout } from './render/layout.ts';
-import { buildWorld } from './render/world.ts';
-import { sunset } from './tracks/sunset.ts';
+import { Post } from './render/post.ts';
+import { speedAmount } from './render/speed.ts';
+import { VEHICLES } from './sim/vehicles.ts';
+import { buildWorld } from './render/world/index.ts';
+import { coast } from './tracks/coast.ts';
 import { makeStats } from './stats.ts';
+import { AudioEngine } from './audio/engine.ts';
+import { makeRaceAudio } from './audio/race-audio.ts';
+import { disposeTree } from './render/dispose.ts';
 
 const params = new URLSearchParams(location.search);
 const ui = document.getElementById('ui')!;
-const track = buildTrack(sunset);
+const track = buildTrack(coast);
 
 const remote = new ThreeRemote({
   server: import.meta.env.VITE_SERVER ?? 'ws://localhost:8787',
   controller: import.meta.env.VITE_CONTROLLER ?? 'http://localhost:5174/',
 });
 
-const renderer = new THREE.WebGLRenderer({ antialias: params.has('aa'), powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
 renderer.setScissorTest(true);
 renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const world = buildWorld(track, scene);
+const quality = params.get('quality') === 'low' ? 'low' : 'high';
+const world = buildWorld(track, scene, quality);
+const post = new Post(renderer, quality);
+const renderScale = Math.min(1, Math.max(0.5, Number(params.get('scale') ?? 1)));
+
+// Sound starts on the first click or key press on the laptop (browsers block it until then).
+const audio = new AudioEngine();
+const soundHint = Object.assign(document.createElement('div'), { className: 'soundhint chunky', textContent: 'Click or press any key for sound' });
+ui.append(soundHint);
+const unlock = () => { audio.unlock(); if (audio.ctx) soundHint.remove(); };
+addEventListener('pointerdown', unlock);
+addEventListener('keydown', unlock);
+document.addEventListener('visibilitychange', () => audio.hidden(document.hidden)); // no droning engines on a frozen race
 
 const keys = new Set<string>();
 addEventListener('keydown', (e) => keys.add(e.code));
@@ -100,11 +118,14 @@ let race: Race | null = null;
 let layer: THREE.Group | null = null;
 let karts: ReturnType<typeof buildKarts> | null = null;
 let fx: ReturnType<typeof buildFx> | null = null;
+let raceAudio: ReturnType<typeof makeRaceAudio> | null = null;
 let hud: ReturnType<typeof mountHud> | null = null;
 let cams: ChaseCam[] = [];
 let filters: SteerFilter[] = [];
 let inputs: Input[] = [];
 let prev: KartState[] = [];
+let speedFx: number[] = [];
+const frameEvents: RaceEvent[] = []; // every tick's events this frame (a frame can run several ticks)
 const snap = (k: KartState) => ({ ...k });
 
 function startRace() {
@@ -119,7 +140,13 @@ function startRace() {
   filters = race.racers.map(() => new SteerFilter());
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
-  hud = mountHud(ui);
+  speedFx = race.racers.map(() => 0);
+  // Compile every shader now (orbs, mines, flames, sparks...), not mid-race the first time one shows up.
+  renderer.compile(scene, cams[0].camera);
+  hud = mountHud(ui, track);
+  // Each engine is panned by its view's screen column.
+  const rects = layout(race.racers.length, innerWidth, innerHeight);
+  raceAudio = makeRaceAudio(audio, race.racers.length, (i) => (rects[i] ? ((rects[i].x + rects[i].w / 2) / innerWidth * 2 - 1) * 0.7 : 0));
   lobbyView.destroy();
   mode = 'race';
 }
@@ -139,9 +166,10 @@ function toLobby() {
   hud = null;
   if (layer) {
     scene.remove(layer);
-    layer.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    disposeTree(layer); // geometries, materials, textures made for this race (shared ones are kept)
   }
-  race = null; layer = null; karts = null; fx = null;
+  raceAudio?.stop();
+  race = null; layer = null; karts = null; fx = null; raceAudio = null;
   // Seat whoever's connected now (latecomers, phones that came back); dummies stay ready.
   const phones = remote.players.map((p, i) => ({ slot: i + 1, connected: !!p?.connected }));
   lobby = lobbySync(lobbyAfterRace(lobby), phones);
@@ -184,6 +212,8 @@ function frame(now: number) {
   last = now;
   const w = innerWidth, h = innerHeight, time = now / 1000;
   if (size !== `${w}x${h}`) { renderer.setSize(w, h); size = `${w}x${h}`; }
+  post.setSize(w, h, renderScale);
+  post.begin();
   renderer.info.reset();
 
   if (mode === 'lobby') {
@@ -193,34 +223,46 @@ function frame(now: number) {
     if (lobby.startAt !== null && now >= lobby.startAt) startRace();
   }
 
+  world.update(race, time);
   if (race && karts && fx) {
     const run = ticksToRun(acc + dt * 1000);
     acc = run.accMs;
+    frameEvents.length = 0;
     for (let t = 0; t < run.ticks; t++) {
       prev = race.racers.map((r) => snap(r.k));
       inputs = readInputs(race);
       race.step(inputs);
+      frameEvents.push(...race.events);
+      // Camera shake: walls, hits, and hard landings.
+      for (const e of race.events) {
+        const i = race.racers.findIndex((r) => r.seat === (e as { seat?: number }).seat);
+        if (i >= 0 && e.t === 'wall') cams[i].shake(0.2);
+        if (i >= 0 && e.t === 'hit') cams[i].shake(0.5);
+      }
+      race.racers.forEach((r, i) => { if (prev[i].air && !r.k.air && prev[i].vy < -6) cams[i].shake(0.25); });
     }
     if (mode === 'race' && race.phase === 'done') toResults();
     if (mode === 'results') resultsView?.render(race.standings(), now - resultsAt > 3000);
     const alpha = acc / STEP_MS;
-    world.update(race, time);
-    karts.update(race, prev, alpha);
-    fx.update(race, prev, alpha, dt, time);
+
+    karts.update(race, prev, alpha, dt);
+    fx.update(race, prev, alpha, dt, time, frameEvents);
+    raceAudio?.update(race, frameEvents, dt);
     const rects = layout(race.racers.length, w, h);
     rects.forEach((r, i) => {
       const k = race!.racers[i].k, p = prev[i];
       const at = { x: p.x + (k.x - p.x) * alpha, y: p.y + (k.y - p.y) * alpha, z: p.z + (k.z - p.z) * alpha, heading: p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha };
       cams[i].setAspect(r.w / r.h);
       cams[i].update(k, at, mode === 'race' && (inputs[i]?.back ?? false), dt);
-      renderer.setViewport(r.x, h - r.y - r.h, r.w, r.h);
-      renderer.setScissor(r.x, h - r.y - r.h, r.w, r.h);
+      post.view(r.x, r.y, r.w, r.h);
+      karts!.lod(cams[i].camera, i);
       renderer.render(scene, cams[i].camera);
+      const want = mode === 'race' ? speedAmount(k.speed, VEHICLES[race!.racers[i].vehicle].top, k.boost > 0) : 0;
+      speedFx[i] += (want - speedFx[i]) * (1 - Math.exp(-dt * 6));
     });
     if (rects.length === 3) {
       // 3 players leave a spare quarter: show the whole track from above.
-      renderer.setViewport(w / 2, 0, w / 2, h / 2);
-      renderer.setScissor(w / 2, 0, w / 2, h / 2);
+      post.view(w / 2, h / 2, w / 2, h / 2);
       mapCam.left = -mapSize * (w / h); mapCam.right = mapSize * (w / h); mapCam.top = mapSize; mapCam.bottom = -mapSize;
       mapCam.updateProjectionMatrix();
       const fog = scene.fog;
@@ -228,6 +270,7 @@ function frame(now: number) {
       renderer.render(scene, mapCam);
       scene.fog = fog;
     }
+    post.end(rects.map((rect, i) => ({ rect, speed: speedFx[i] ?? 0 })), time);
     hud?.update(race, rects, status(race));
     return;
   }
@@ -238,11 +281,11 @@ function frame(now: number) {
   lobbyCam.lookAt(p.x, p.y, p.z);
   lobbyCam.aspect = w / h;
   lobbyCam.updateProjectionMatrix();
-  renderer.setViewport(0, 0, w, h);
-  renderer.setScissor(0, 0, w, h);
+  post.view(0, 0, w, h);
   renderer.render(scene, lobbyCam);
+  post.end([{ rect: { x: 0, y: 0, w, h }, speed: 0 }], time);
 }
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
-Object.assign(window, { remote, frame, keys, renderer });
-Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode } });
+Object.assign(window, { remote, frame, keys, renderer, scene, audio });
+Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams } });

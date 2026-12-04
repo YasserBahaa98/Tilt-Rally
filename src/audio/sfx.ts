@@ -1,0 +1,101 @@
+// Every sound effect, synthesised: short recipes of oscillators, noise and envelopes. Each takes
+// the AudioEngine and does nothing until sound is unlocked. pan: -1 left .. 1 right.
+import type { AudioEngine } from './engine.ts';
+
+type Wave = OscillatorType;
+interface Tone { type?: Wave; f: number; f2?: number; dur: number; gain?: number; at?: number; attack?: number; pan?: number; q?: number; cutoff?: number }
+interface Noise { dur: number; f: number; f2?: number; q?: number; gain?: number; at?: number; filter?: BiquadFilterType; pan?: number; attack?: number }
+
+function out(a: AudioEngine, pan = 0): AudioNode | null {
+  if (!a.ctx || !a.sfx) return null;
+  if (!pan) return a.sfx;
+  const p = a.ctx.createStereoPanner();
+  p.pan.value = pan;
+  p.connect(a.sfx);
+  return p;
+}
+
+export function tone(a: AudioEngine, t: Tone) {
+  const ctx = a.ctx, dest = out(a, t.pan);
+  if (!ctx || !dest) return;
+  const at = ctx.currentTime + (t.at ?? 0), g = ctx.createGain(), o = ctx.createOscillator();
+  o.type = t.type ?? 'square';
+  o.frequency.setValueAtTime(t.f, at);
+  if (t.f2) o.frequency.exponentialRampToValueAtTime(t.f2, at + t.dur);
+  const peak = t.gain ?? 0.2, atk = t.attack ?? 0.005;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(peak, at + atk);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + t.dur);
+  let node: AudioNode = o;
+  if (t.cutoff) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = t.cutoff; f.Q.value = t.q ?? 1; o.connect(f); node = f; }
+  node.connect(g); g.connect(dest);
+  o.start(at); o.stop(at + t.dur + 0.05);
+}
+
+export function noise(a: AudioEngine, n: Noise) {
+  const ctx = a.ctx, dest = out(a, n.pan), buf = a.noise();
+  if (!ctx || !dest || !buf) return;
+  const at = ctx.currentTime + (n.at ?? 0), src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = buf; src.loop = true;
+  f.type = n.filter ?? 'bandpass'; f.Q.value = n.q ?? 1;
+  f.frequency.setValueAtTime(n.f, at);
+  if (n.f2) f.frequency.exponentialRampToValueAtTime(n.f2, at + n.dur);
+  const peak = n.gain ?? 0.3;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(peak, at + (n.attack ?? 0.01));
+  g.gain.exponentialRampToValueAtTime(0.0001, at + n.dur);
+  src.connect(f); f.connect(g); g.connect(dest);
+  src.start(at, Math.random() * 0.5); src.stop(at + n.dur + 0.05);
+}
+
+const notes = (a: AudioEngine, seq: [f: number, at: number, dur: number][], type: Wave = 'square', gain = 0.14) =>
+  seq.forEach(([f, at, dur]) => tone(a, { type, f, at, dur, gain, cutoff: 4000 }));
+
+export const SFX = {
+  countBeep: (a: AudioEngine) => tone(a, { type: 'square', f: 440, dur: 0.22, gain: 0.18, cutoff: 3000 }),
+  go: (a: AudioEngine) => { notes(a, [[880, 0, 0.5], [1108.7, 0, 0.5], [1318.5, 0, 0.5]], 'square', 0.12); SFX.ratchet(a); },
+  ratchet: (a: AudioEngine) => { for (let i = 0; i < 6; i++) noise(a, { at: i * 0.045, dur: 0.03, f: 3200, q: 6, gain: 0.25, filter: 'bandpass' }); },
+  pickup: (a: AudioEngine, pan = 0) => { tone(a, { type: 'triangle', f: 1046, dur: 0.12, gain: 0.25, pan }); tone(a, { type: 'triangle', f: 1568, at: 0.07, dur: 0.22, gain: 0.22, pan }); },
+  rouletteTick: (a: AudioEngine, pan = 0) => tone(a, { type: 'square', f: 1400, dur: 0.03, gain: 0.05, pan, cutoff: 5000 }),
+  itemReady: (a: AudioEngine, pan = 0) => tone(a, { type: 'triangle', f: 1318, f2: 1760, dur: 0.15, gain: 0.2, pan }),
+  nitro: (a: AudioEngine, pan = 0) => noise(a, { dur: 0.7, f: 400, f2: 3500, q: 2, gain: 0.35, pan, attack: 0.05 }),
+  orb: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 300, f2: 1400, dur: 0.25, gain: 0.25, pan }); tone(a, { type: 'square', f: 600, f2: 2400, dur: 0.18, gain: 0.07, pan, cutoff: 3000 }); },
+  mine: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 140, f2: 60, dur: 0.25, gain: 0.4, pan }); noise(a, { dur: 0.08, f: 900, q: 1, gain: 0.2, pan }); },
+  hit: (a: AudioEngine, pan = 0) => {
+    noise(a, { dur: 0.45, f: 1800, f2: 300, q: 0.8, gain: 0.5, pan, filter: 'lowpass' });
+    tone(a, { type: 'sine', f: 120, f2: 45, dur: 0.3, gain: 0.45, pan });
+    for (let i = 0; i < 4; i++) tone(a, { type: 'triangle', f: 900 - i * 120, f2: 700 - i * 120, at: 0.15 + i * 0.12, dur: 0.12, gain: 0.08, pan }); // spin warble
+  },
+  tierPing: (a: AudioEngine, tier: number, pan = 0) => tone(a, { type: 'triangle', f: [660, 880, 1175][Math.max(0, Math.min(2, tier - 1))], dur: 0.18, gain: 0.18, pan }),
+  boost: (a: AudioEngine, pan = 0) => noise(a, { dur: 0.5, f: 600, f2: 2600, q: 1.5, gain: 0.3, pan, attack: 0.02 }),
+  thud: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 110, f2: 55, dur: 0.18, gain: 0.35, pan }); noise(a, { dur: 0.08, f: 500, q: 1, gain: 0.15, pan, filter: 'lowpass' }); },
+  boing: (a: AudioEngine, pan = 0) => tone(a, { type: 'sine', f: 180, f2: 520, dur: 0.22, gain: 0.2, pan }),
+  land: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 90, f2: 45, dur: 0.16, gain: 0.35, pan }); noise(a, { dur: 0.12, f: 700, q: 0.7, gain: 0.15, pan, filter: 'lowpass' }); },
+  lap: (a: AudioEngine) => notes(a, [[988, 0, 0.12], [1319, 0.1, 0.3]], 'triangle', 0.18),
+  finalLap: (a: AudioEngine) => notes(a, [[784, 0, 0.12], [988, 0.12, 0.12], [1175, 0.24, 0.12], [1568, 0.36, 0.45]], 'square', 0.1),
+  finish: (a: AudioEngine) => notes(a, [[523, 0, 0.15], [659, 0.15, 0.15], [784, 0.3, 0.15], [1047, 0.45, 0.6], [784, 0.45, 0.6], [659, 0.45, 0.6]], 'square', 0.1),
+  // Menus (Stage B screens use these too).
+  move: (a: AudioEngine) => tone(a, { type: 'triangle', f: 700, dur: 0.05, gain: 0.12 }),
+  confirm: (a: AudioEngine) => notes(a, [[784, 0, 0.08], [1175, 0.07, 0.18]], 'triangle', 0.18),
+  back: (a: AudioEngine) => notes(a, [[600, 0, 0.08], [400, 0.07, 0.15]], 'triangle', 0.16),
+};
+
+/** A held drift screech per kart: band-passed noise, faded in and out. */
+export function screechVoice(a: AudioEngine, pan: number): { set(on: boolean, tier: number): void; stop(): void } | null {
+  const ctx = a.ctx, dest = out(a, pan), buf = a.noise();
+  if (!ctx || !dest || !buf) return null;
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = buf; src.loop = true;
+  f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 4;
+  g.gain.value = 0;
+  src.connect(f); f.connect(g); g.connect(dest);
+  src.start();
+  return {
+    set(on, tier) {
+      const t = ctx.currentTime;
+      g.gain.setTargetAtTime(on ? 0.06 : 0, t, on ? 0.03 : 0.08);
+      f.frequency.setTargetAtTime(2000 + tier * 350, t, 0.05);
+    },
+    stop() { g.gain.setTargetAtTime(0, ctx.currentTime, 0.05); src.stop(ctx.currentTime + 0.3); },
+  };
+}

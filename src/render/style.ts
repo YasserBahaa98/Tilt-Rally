@@ -1,0 +1,74 @@
+// The cartoon look: toon materials on one shared light ramp, and dark outlines made from
+// back-face hulls (the mesh again, pushed out along its normals and drawn inside-out).
+import * as THREE from 'three';
+import { shared } from './dispose.ts';
+
+let ramp: THREE.DataTexture | null = null;
+
+/** A soft 4-band light ramp for MeshToonMaterial (shadow, mid, lit, highlight). */
+export function toonRamp(): THREE.DataTexture {
+  if (ramp) return ramp;
+  const bands = [105, 165, 225, 255];
+  const data = new Uint8Array(bands.length * 4);
+  bands.forEach((v, i) => data.set([v, v, v, 255], i * 4));
+  ramp = new THREE.DataTexture(data, bands.length, 1, THREE.RGBAFormat);
+  ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
+  ramp.generateMipmaps = false;
+  ramp.needsUpdate = true;
+  return ramp;
+}
+
+export function toon(opts: { color?: THREE.ColorRepresentation; map?: THREE.Texture; vertexColors?: boolean; emissive?: THREE.ColorRepresentation }): THREE.MeshToonMaterial {
+  return new THREE.MeshToonMaterial({
+    color: opts.color ?? 0xffffff, map: opts.map ?? null, vertexColors: !!opts.vertexColors,
+    gradientMap: toonRamp(), emissive: opts.emissive ?? 0x000000,
+  });
+}
+
+/** Shared material: colour lives in vertices, so most of the world draws with this one. */
+export const TOON = { solid: shared(toon({ vertexColors: true })) };
+
+export const INK = 0x1d1b2e;
+
+/** Low quality keeps outlines on karts and drivers only. The world builder sets this before building props. */
+export const LOOK = { propOutlines: true };
+
+/** outline() for scenery: skipped on Low. */
+export function outlineProp<T extends THREE.Mesh | THREE.InstancedMesh>(target: T, thickness = 0.04): void {
+  if (LOOK.propOutlines) outline(target, thickness);
+}
+const hulls = new Map<string, THREE.MeshBasicMaterial>();
+
+function hullMaterial(thickness: number, color: number): THREE.MeshBasicMaterial {
+  const key = `${thickness}:${color}`;
+  let m = hulls.get(key);
+  if (m) return m;
+  m = shared(new THREE.MeshBasicMaterial({ color, side: THREE.BackSide }));
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)};`);
+  };
+  m.customProgramCacheKey = () => `hull${key}`;
+  hulls.set(key, m);
+  return m;
+}
+
+/**
+ * Give a mesh a dark outline: a child hull sharing its geometry (and instance matrices), pushed
+ * out by `thickness` metres in object space and drawn back faces only. Returns the hull.
+ */
+export function outline<T extends THREE.Mesh | THREE.InstancedMesh>(target: T, thickness = 0.04, color = INK): T {
+  const mat = hullMaterial(thickness, color);
+  let hull: THREE.Mesh | THREE.InstancedMesh;
+  if ((target as THREE.InstancedMesh).isInstancedMesh) {
+    const src = target as THREE.InstancedMesh;
+    const h = new THREE.InstancedMesh(src.geometry, mat, src.instanceMatrix.count);
+    h.instanceMatrix = src.instanceMatrix;
+    h.count = src.count;
+    h.frustumCulled = src.frustumCulled;
+    h.onBeforeRender = () => { h.count = src.count; };
+    hull = h;
+  } else hull = new THREE.Mesh(target.geometry, mat);
+  hull.name = 'outline';
+  target.add(hull);
+  return hull as T;
+}
