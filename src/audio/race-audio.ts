@@ -11,12 +11,12 @@ import { engineParams, engineVoice, type EngineVoice } from './voices.ts';
 export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: number) => number) {
   let engines: (EngineVoice | null)[] = [];
   let screeches: (ReturnType<typeof screechVoice>)[] = [];
-  let lastTick = -1;
+  let lastDigit = 0;
   const wasAir: boolean[] = [], rolling: number[] = [];
 
   return {
     update(race: Race, events: RaceEvent[], _dt: number) {
-      if (!a.ctx) { lastTick = race.tick; return; }
+      if (!a.ctx) return;
       if (engines.length === 0) {
         engines = race.racers.map((_, i) => engineVoice(a, panFor(i)));
         screeches = race.racers.map((_, i) => screechVoice(a, panFor(i)));
@@ -25,9 +25,9 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
       const pan = (seat: number) => panFor(Math.max(0, seatIdx(seat)));
 
       // Countdown beeps on 3, 2, 1 (GO comes as an event).
-      for (let t = lastTick + 1; t <= race.tick && lastTick >= 0; t++)
-        if (t < COUNTDOWN && t % (COUNTDOWN / 3) === 0) SFX.countBeep(a);
-      lastTick = race.tick;
+      const digit = race.tick < COUNTDOWN ? 3 - Math.floor((race.tick / COUNTDOWN) * 3) : 0;
+      if (digit !== lastDigit && digit > 0) SFX.countBeep(a); // a beep as each of 3, 2, 1 shows
+      lastDigit = digit;
 
       race.racers.forEach((r, i) => {
         const k = r.k;

@@ -72,9 +72,14 @@ export function fire(kind: ItemKind, k: KartState, owner: number, backward: bool
   const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
   const dir = kind === 'mine' || (backward && kind === 'orb') ? -1 : 1;
   const off = kind === 'mine' ? 3 : 2.5;
-  const x = k.x + fx * off * dir, z = k.z + fz * off * dir;
+  let x = k.x + fx * off * dir, z = k.z + fz * off * dir;
   const speed = kind === 'mine' ? 0 : kind === 'drone' ? DRONE_SPEED : backward ? ORB_SPEED : Math.max(0, k.speed) + ORB_SPEED;
   const p = track.project(x, z, k.i);
+  if (Math.abs(p.lateral) > track.wall - 0.5) {
+    // Never drop or launch it outside the walls: pull it back onto the track side.
+    const t = track.samples[p.i], side = Math.sign(p.lateral), over = Math.abs(p.lateral) - (track.wall - 0.5);
+    x += t.tz * side * over; z -= t.tx * side * over;
+  }
   return { kind, owner, x, z, y: p.y + (kind === 'drone' ? 1.5 : 0.5), dx: fx * speed * dir, dz: fz * speed * dir, age: 0, i: p.i, target: kind === 'drone' ? target : -1 };
 }
 
