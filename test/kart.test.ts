@@ -83,3 +83,20 @@ test('a kart flung far off the track, or with NaN state, is put back on the road
     for (const val of Object.values(k)) if (typeof val === 'number') assert.ok(Number.isFinite(val), JSON.stringify(k));
   }
 });
+
+test("flat out over Sunset Coast's crest, the kart leaves the ground and lands again", async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { sunset } = await import('../src/tracks/sunset.ts');
+  const { autopilot } = await import('../src/sim/input.ts');
+  const t = buildTrack(sunset), k = spawnKart(t, 0, 0);
+  let air = 0, flights = 0, wasAir = false;
+  for (let i = 0; i < ticks(70); i++) {
+    stepKart(k, autopilot(k, t), v, t);
+    if (k.air) air++;
+    if (k.air && !wasAir) flights++;
+    wasAir = k.air;
+  }
+  assert.ok(air >= 10, `air ticks ${air}`);
+  assert.ok(!k.air, 'landed');
+  assert.equal(flights, 1, 'one clean jump, no bouncing after the landing');
+});

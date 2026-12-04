@@ -135,7 +135,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   // Height: follow the ground; leave it when it falls away faster than gravity would pull us down.
   if (!k.air) {
     const free = k.y + k.vy * DT - 0.5 * GRAVITY * DT * DT;
-    if (p.y < free - 0.05) {
+    if (p.y < free - 0.01) {
       k.air = true;
       k.y = free;
       k.vy -= GRAVITY * DT;
@@ -146,7 +146,12 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   } else {
     k.vy -= GRAVITY * DT;
     k.y += k.vy * DT;
-    if (k.y <= p.y) { k.y = p.y; k.vy = 0; k.air = false; }
+    if (k.y <= p.y) {
+      // Land moving with the road, or a still-falling slope throws us straight back up.
+      k.y = p.y;
+      k.vy = (track.at(k.s + 0.5).y - track.at(k.s - 0.5).y) * k.speed;
+      k.air = false;
+    }
   }
   if (k.y < p.y - 10) return respawn(k, track);
 
