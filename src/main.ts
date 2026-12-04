@@ -24,6 +24,7 @@ import { coast } from './tracks/coast.ts';
 import { makeStats } from './stats.ts';
 import { AudioEngine } from './audio/engine.ts';
 import { makeRaceAudio } from './audio/race-audio.ts';
+import { disposeTree } from './render/dispose.ts';
 
 const params = new URLSearchParams(location.search);
 const ui = document.getElementById('ui')!;
@@ -52,6 +53,7 @@ ui.append(soundHint);
 const unlock = () => { audio.unlock(); if (audio.ctx) soundHint.remove(); };
 addEventListener('pointerdown', unlock);
 addEventListener('keydown', unlock);
+document.addEventListener('visibilitychange', () => audio.hidden(document.hidden)); // no droning engines on a frozen race
 
 const keys = new Set<string>();
 addEventListener('keydown', (e) => keys.add(e.code));
@@ -164,7 +166,7 @@ function toLobby() {
   hud = null;
   if (layer) {
     scene.remove(layer);
-    layer.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    disposeTree(layer); // geometries, materials, textures made for this race (shared ones are kept)
   }
   raceAudio?.stop();
   race = null; layer = null; karts = null; fx = null; raceAudio = null;
@@ -253,7 +255,7 @@ function frame(now: number) {
       cams[i].setAspect(r.w / r.h);
       cams[i].update(k, at, mode === 'race' && (inputs[i]?.back ?? false), dt);
       post.view(r.x, r.y, r.w, r.h);
-      karts!.lod(cams[i].camera);
+      karts!.lod(cams[i].camera, i);
       renderer.render(scene, cams[i].camera);
       const want = mode === 'race' ? speedAmount(k.speed, VEHICLES[race!.racers[i].vehicle].top, k.boost > 0) : 0;
       speedFx[i] += (want - speedFx[i]) * (1 - Math.exp(-dt * 6));

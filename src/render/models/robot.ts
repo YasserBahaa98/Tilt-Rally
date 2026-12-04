@@ -54,6 +54,7 @@ export function buildRobot(color: string): Robot {
 
   // The screen: its own little material whose texture window shows one cell of the face sheet.
   const tex = TEX.faces().clone();
+  tex.userData = {}; // this window onto the shared sheet is per robot: freed with the race
   tex.repeat.set(1 / 4, 1 / 2);
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.42), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
   screen.position.z = 0.325;

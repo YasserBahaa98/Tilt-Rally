@@ -8,6 +8,7 @@ import type { Race, RaceEvent } from '../sim/race.ts';
 import { exhaustsFor } from './models/kart.ts';
 import { TOON } from './style.ts';
 import { paint } from './geo.ts';
+import { shared } from './dispose.ts';
 
 export const TIER_COLORS = [0xfff6d8, 0x4cc9f0, 0xff9f1c, 0xd77dff];
 const SHAPE = { soft: 0, star: 1, square: 2 } as const;
@@ -30,8 +31,9 @@ function atlas(): THREE.CanvasTexture {
   g.fillRect(128 + 14, 14, 36, 36);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return shared(t);
 }
+let atlasTex: THREE.CanvasTexture | null = null;
 
 /** A pool of camera-facing sprites drawn in one call. */
 class Sprites {
@@ -106,7 +108,7 @@ interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: nu
 const MAX_PARTS = 900;
 
 export function buildFx(scene: THREE.Object3D, kartCount: number) {
-  const tex = atlas();
+  const tex = (atlasTex ??= atlas()); // made once, reused by every race
   const glow = new Sprites(MAX_PARTS + 64, tex, true), plain = new Sprites(MAX_PARTS, tex, false);
   scene.add(glow.mesh, plain.mesh);
 

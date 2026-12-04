@@ -33,12 +33,14 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
   });
 
   return {
-    /** Per view, before rendering it: far karts drop their outlines (a thin line nobody sees costs a full draw). */
-    lod(camera: THREE.Camera) {
-      for (const v of views) {
-        const near = v.m.root.position.distanceToSquared(camera.position) < 45 * 45;
-        for (const h of v.hulls) h.visible = near;
-      }
+    /** Per view, before rendering it: far karts drop their outlines (a thin line nobody sees costs a full draw),
+     *  and another kart right on top of this view's camera is hidden so it can't fill the whole view. */
+    lod(camera: THREE.Camera, own: number) {
+      views.forEach((v, i) => {
+        const d2 = v.m.root.position.distanceToSquared(camera.position);
+        for (const h of v.hulls) h.visible = d2 < 45 * 45;
+        v.m.root.visible = i === own || d2 > 3.2 * 3.2;
+      });
     },
     /** Draw each kart between its previous tick (prev) and the current one. dt is the frame time. */
     update(race: Race, prev: KartState[], alpha: number, dt: number) {
