@@ -16,8 +16,8 @@ export const sunset: TrackDef = {
   ],
   points: (
     [
-      [0, 0, -100], [0, 0, 60], [5, 1, 150], [40, 3, 200], [95, 5, 205], // straight, into the hairpin
-      [130, 6, 170], [125, 7, 115], // hairpin
+      [0, 0, -100], [0, 0, 60], [5, 1, 150], [40, 3, 200], [92, 5, 206], // straight, into the hairpin
+      [112, 6, 199], [118, 6, 184], [110, 7, 168], [97, 8, 140], // tight hairpin: fast karts must lift or drift
       [95, 10, 70], [120, 12, 20], [90, 12, -30], [115, 10, -80], // S-bend on the cliff
       [106, 6, -138], [100, 8.5, -156], [97, 10, -163], [94, 7, -169], [85, 3, -185], [72, 1, -198], // kicker crest: up, then the road drops away
       [35, 0, -205], [5, 0, -165], // back to the beach

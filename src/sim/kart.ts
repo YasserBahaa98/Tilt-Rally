@@ -32,6 +32,8 @@ const REVERSE_MAX = 8;
 const DRAG = 6;
 const OFFROAD = 0.45;
 const BOOST = 1.35;
+const WALL_LOSS = 0.6; // fraction of speed lost hitting a wall head-on
+const SPEED_UNDERSTEER = 0.35; // fraction of turn rate lost at top speed
 
 export function driftTier(charge: number): 0 | 1 | 2 | 3 {
   return charge >= DRIFT_TIERS[2] ? 3 : charge >= DRIFT_TIERS[1] ? 2 : charge >= DRIFT_TIERS[0] ? 1 : 0;
@@ -72,7 +74,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   // Speed
   const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1);
-  if (k.boost > 0) { k.boost = Math.max(0, k.boost - DT); gas = gas || k.spin === 0; }
+  if (k.boost > 0) k.boost = Math.max(0, k.boost - DT); // boost lifts top speed and grip on gas; it doesn't press gas for you
   if (gas) {
     if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
     else k.speed = Math.max(topNow, k.speed - 15 * DT); // e.g. just left the road at speed
@@ -88,7 +90,8 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       k.driftDir = steer > 0 ? 1 : -1;
       k.driftCharge = 0;
     } else if (k.driftDir !== 0) {
-      if (!input.drift) { k.boost = Math.max(k.boost, TIER_BOOST[driftTier(k.driftCharge)]); endDrift(k); }
+      // Released on the gas: fire the mini-turbo. Released with no gas (or a dropped phone): it fizzles.
+      if (!input.drift) { if (input.gas) k.boost = Math.max(k.boost, TIER_BOOST[driftTier(k.driftCharge)]); endDrift(k); }
       else if (k.speed < 6) endDrift(k);
       else k.driftCharge += DT * (1 + 0.5 * Math.abs(steer));
     }
@@ -102,7 +105,9 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       mult = 1.25 * v.drift;
       k.slip += (-k.driftDir * k.speed * 0.15 - k.slip) * 0.2; // the back steps out
     }
-    k.heading -= v.turn * eff * mult * Math.min(1, Math.abs(k.speed) / 8) * Math.sign(k.speed) * DT;
+    // Less grip at speed: fast karts must lift or drift through tight corners.
+    const grip = Math.min(1, Math.abs(k.speed) / 8) * (1 - SPEED_UNDERSTEER * Math.min(1, Math.abs(k.speed) / v.top));
+    k.heading -= v.turn * eff * mult * grip * Math.sign(k.speed) * DT;
   }
 
   // Move
@@ -116,19 +121,22 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   if (Math.abs(p.lateral) > track.wall + 5) return respawn(k, track);
   k.i = p.i; k.s = p.s; k.lateral = p.lateral;
 
-  // Walls push back along the track's right vector, scrub speed, and kill the drift.
+  // Walls push back along the track's right vector and kill the drift. Speed lost scales with the
+  // impact angle (a graze costs almost nothing, head-on costs a lot), and the kart is turned to
+  // slide along the wall, so it doesn't stick there losing speed every tick.
   if (Math.abs(p.lateral) > track.wall) {
     const t = track.samples[p.i], side = Math.sign(p.lateral), over = Math.abs(p.lateral) - track.wall;
     k.x -= -t.tz * side * over;
     k.z -= t.tx * side * over;
     k.lateral = side * track.wall;
-    k.speed *= 0.7;
+    const tangent = Math.atan2(t.tx, t.tz);
+    const backwards = Math.cos(k.heading - tangent) < 0;
+    const along = tangent + (backwards ? Math.PI : 0); // parallel to the wall, the way we were facing
+    const d = Math.atan2(Math.sin(along - k.heading), Math.cos(along - k.heading));
+    k.speed *= 1 - WALL_LOSS * Math.abs(Math.sin(d));
+    k.heading = along + side * (backwards ? -0.02 : 0.02); // nose just off the wall (left turns raise heading)
     k.slip = 0;
     endDrift(k);
-    // Glance off: turn the nose partly back along the track.
-    const along = Math.atan2(t.tx, t.tz);
-    const d = Math.atan2(Math.sin(along - k.heading), Math.cos(along - k.heading));
-    if (Math.abs(d) < Math.PI / 2) k.heading += d * 0.3;
   }
   k.offroad = Math.abs(k.lateral) > track.halfWidth;
 
@@ -155,5 +163,5 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   }
   if (k.y < p.y - 10) return respawn(k, track);
 
-  if (!k.air && !k.offroad) k.safeS = k.s;
+  if (!k.air) k.safeS = k.s; // anywhere drivable (the shoulder too), so a respawn never sends you far back
 }

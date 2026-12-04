@@ -42,7 +42,6 @@ test('reversing over the start line and driving forward again is no free lap', (
   const me = r.racers[0];
   Object.assign(me.k, spawnKart(r.track, 4, 0));
   me.lap = 0;
-  me.lapMax = 4;
   for (let i = 0; i < 90; i++) r.step([{ ...NEUTRAL, brake: true }]); // reverse back over the line
   assert.ok(me.k.s > r.track.length * 0.9, `reversed to ${me.k.s}`);
   for (let i = 0; i < 150; i++) r.step([{ ...NEUTRAL, gas: true, steer: 0 }]);
@@ -82,4 +81,46 @@ test('same seed + same inputs = same race (needed for online play and tests)', (
     return JSON.stringify(r.racers);
   };
   assert.equal(run(), run());
+});
+
+test('a respawn after driving the shoulder over the line gives no free lap', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { sunset } = await import('../src/tracks/sunset.ts');
+  const t = buildTrack(sunset);
+  const r = new Race(t, [{ seat: 1, vehicle: 'buggy' }], 6);
+  toGo(r);
+  const me = r.racers[0];
+  Object.assign(me.k, spawnKart(t, t.length * 0.8, t.halfWidth + 3), { speed: 25 }); // on the shoulder
+  me.lap = 0;
+  let guard = 0;
+  while (me.k.s > t.length * 0.5 || me.k.s < 0.15 * t.length) { // over the line to 0.15L, staying on the shoulder
+    if (guard++ > 4000) break;
+    const p = t.at(me.k.s + 10), l = t.halfWidth + 3;
+    const want = Math.atan2(p.x - p.tz * l - me.k.x, p.z + p.tx * l - me.k.z);
+    const diff = Math.atan2(Math.sin(want - me.k.heading), Math.cos(want - me.k.heading));
+    r.step([{ ...NEUTRAL, gas: true, steer: Math.max(-1, Math.min(1, -diff * 2)) }]);
+  }
+  assert.equal(me.lap, 1, 'one real lap');
+  me.k.x = 1e4; // force a respawn
+  r.step([NEUTRAL]);
+  // Drive on until we're past 0.3L again, crossing the line if the respawn put us behind it.
+  let prevS = me.k.s, crossed = me.k.s < 0.3 * t.length;
+  for (let i = 0; i < 60 * 60 && !(crossed && me.k.s >= 0.3 * t.length); i++) {
+    r.step([autopilot(me.k, t)]);
+    if (me.k.s < prevS - t.length / 2) crossed = true;
+    prevS = me.k.s;
+  }
+  assert.ok(crossed && me.k.s >= 0.3 * t.length, `ended at ${me.k.s}`);
+  assert.equal(me.lap, 1, 'no free lap after the respawn');
+});
+
+test('a phone dropping mid-drift: that kart never speeds up afterwards', () => {
+  const r = new Race(circleTrack(), two(), 8);
+  toGo(r);
+  for (let i = 0; i < 120; i++) r.step(auto(r));
+  for (let i = 0; i < 90; i++) { const a = auto(r); r.step([a[0], { ...a[1], drift: true, steer: a[1].steer || 0.5 }]); }
+  const s0 = r.racers[1].k.speed;
+  let max = 0;
+  for (let i = 0; i < 120; i++) { r.step([auto(r)[0], undefined]); max = Math.max(max, r.racers[1].k.speed); }
+  assert.ok(max <= s0 + 1e-9, `surged ${s0} -> ${max}`);
 });

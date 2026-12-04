@@ -14,7 +14,6 @@ export interface Racer {
   vehicle: VehicleId;
   k: KartState;
   lap: number; // -1 on the grid (behind the line); the race is won at lap === laps
-  lapMax: number; // furthest s reached on this lap: a lap only counts after passing half way
   place: number;
   finish: number | null; // tick
   item: { kind: ItemKind; uses: number } | null;
@@ -54,7 +53,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, lapMax: s, place: n + 1, finish: null, item: null, itemHeld: false };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false };
     });
   }
 
@@ -86,22 +85,19 @@ export class Race {
       if (wasDrifting && k.driftDir === 0 && k.boost > prevBoost) this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
       if (Math.abs(k.lateral) >= this.track.wall - 1e-9 && prevSpeed - k.speed > 2) this.events.push({ t: 'wall', seat: r.seat });
 
-      // Laps: forward over the line counts only after passing half way; backward over it takes a lap off.
-      if (prevS > 0.9 * L && k.s < 0.1 * L) {
-        if (r.lapMax > 0.5 * L) {
-          r.lap++;
-          if (r.lap > 0) this.events.push({ t: 'lap', seat: r.seat, lap: r.lap });
-          if (r.lap === this.track.def.laps && r.finish === null) {
-            r.finish = this.tick;
-            this.firstFinish ??= this.tick;
-            this.events.push({ t: 'finish', seat: r.seat, place: ++this.finished });
-          }
+      // Laps from the wrapped distance moved this tick: a jump of more than half a lap means we
+      // crossed the line (forward: +1, backward or respawned behind it: -1). Respawns are always
+      // to a recent spot, so they never cover half a lap.
+      const moved = k.s - prevS;
+      if (moved < -L / 2) {
+        r.lap++;
+        if (r.lap > 0) this.events.push({ t: 'lap', seat: r.seat, lap: r.lap });
+        if (r.lap === this.track.def.laps && r.finish === null) {
+          r.finish = this.tick;
+          this.firstFinish ??= this.tick;
+          this.events.push({ t: 'finish', seat: r.seat, place: ++this.finished });
         }
-        r.lapMax = k.s;
-      } else if (prevS < 0.1 * L && k.s > 0.9 * L) {
-        r.lap--;
-        r.lapMax = k.s;
-      } else r.lapMax = Math.max(r.lapMax, k.s);
+      } else if (moved > L / 2) r.lap--;
     });
 
     this.bump();

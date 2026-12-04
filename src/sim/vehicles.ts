@@ -5,6 +5,6 @@ export interface VehicleStats { name: string; top: number; accel: number; turn: 
 
 // Starting values; tune by feel on the phone.
 export const VEHICLES: Record<VehicleId, VehicleStats> = {
-  buggy: { name: 'Buggy', top: 28, accel: 14, turn: 2.2, weight: 1, drift: 1 },
-  hotrod: { name: 'Hot Rod', top: 31, accel: 11, turn: 1.8, weight: 1.1, drift: 0.9 },
+  buggy: { name: 'Buggy', top: 28.5, accel: 14, turn: 2.3, weight: 1, drift: 1 },
+  hotrod: { name: 'Hot Rod', top: 30, accel: 11, turn: 1.6, weight: 1.1, drift: 0.9 },
 };

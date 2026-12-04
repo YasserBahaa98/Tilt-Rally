@@ -38,10 +38,12 @@ export function fromKeys(down: ReadonlySet<string>, set: number): Input {
   };
 }
 
-/** Dev only (?dummies=N): steer at a point 12 m ahead on the centre line, flat out. */
+/** Dev only (?dummies=N): steer at a point 12 m ahead on the centre line; lift off when the corner
+ *  needs more than full lock. */
 export function autopilot(k: KartState, track: Track): Input {
   const p = track.at(k.s + 12);
   const want = Math.atan2(p.x - k.x, p.z - k.z);
   const diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
-  return { ...NEUTRAL, gas: true, steer: Math.max(-1, Math.min(1, -diff * 2)) };
+  const raw = -diff * 2;
+  return { ...NEUTRAL, gas: Math.abs(raw) < 1.2, steer: Math.max(-1, Math.min(1, raw)) };
 }

@@ -100,3 +100,55 @@ test("flat out over Sunset Coast's crest, the kart leaves the ground and lands a
   assert.ok(!k.air, 'landed');
   assert.equal(flights, 1, 'one clean jump, no bouncing after the landing');
 });
+
+test('a 2° graze along the wall at top speed keeps most of the speed (walls are not glue)', () => {
+  const t = straightTrack(14, 0), k = spawnKart(t, 150, t.wall - 0.5); // no shoulder: road right up to the wall
+  for (let i = 0; i < ticks(6); i++) stepKart(k, drive({ gas: true }), v, t); // up to speed, straight along the wall
+  const before = k.speed;
+  k.heading -= (2 * Math.PI) / 180; // 2° into the right-hand wall
+  let touched = false;
+  for (let i = 0; i < ticks(1.5); i++) { stepKart(k, drive({ gas: true }), v, t); touched ||= Math.abs(k.lateral) >= t.wall - 1e-6; }
+  assert.ok(touched, 'reached the wall');
+  assert.ok(k.speed > before * 0.8, `${k.speed.toFixed(1)} of ${before.toFixed(1)}`);
+});
+
+test('a head-on hit still costs real speed', () => {
+  const t = straightTrack(), k = spawnKart(t, 150, 0);
+  for (let i = 0; i < ticks(6); i++) stepKart(k, drive({ gas: true }), v, t);
+  k.heading -= Math.PI / 3; // 60° at the wall
+  let min = k.speed;
+  for (let i = 0; i < ticks(1); i++) { stepKart(k, drive({ gas: true }), v, t); min = Math.min(min, k.speed); }
+  assert.ok(min < v.top * 0.7, `min ${min}`);
+});
+
+test('releasing a drift without gas (e.g. a dropped phone) gives no mini-turbo', () => {
+  const t = straightTrack(120), k = spawnKart(t, 200, 0);
+  for (let i = 0; i < ticks(3); i++) stepKart(k, drive({ gas: true }), v, t);
+  for (let i = 0; i < ticks(2.5); i++) stepKart(k, drive({ gas: true, drift: true, steer: 1 }), v, t);
+  const s0 = k.speed;
+  let max = 0;
+  for (let i = 0; i < ticks(2); i++) { stepKart(k, NEUTRAL, v, t); max = Math.max(max, k.speed); }
+  assert.equal(k.boost, 0);
+  assert.ok(max <= s0 + 1e-9, `surged from ${s0} to ${max}`);
+});
+
+test('Buggy and Hot Rod lap Sunset Coast within 5% of each other (wide turns cost the Hot Rod)', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { sunset } = await import('../src/tracks/sunset.ts');
+  const { autopilot } = await import('../src/sim/input.ts');
+  const t = buildTrack(sunset);
+  const lap = (id: 'buggy' | 'hotrod') => {
+    const k = spawnKart(t, 0, 0);
+    let dist = 0, prev = k.s;
+    for (let i = 0; i < ticks(200); i++) {
+      stepKart(k, autopilot(k, t), VEHICLES[id], t);
+      let d = k.s - prev;
+      if (d < -t.length / 2) d += t.length;
+      dist += d; prev = k.s;
+      if (dist >= t.length * 2) return i / 60; // two laps from a standing start
+    }
+    return Infinity;
+  };
+  const b = lap('buggy'), h = lap('hotrod');
+  assert.ok(Math.abs(b - h) / Math.min(b, h) < 0.05, `buggy ${b.toFixed(1)} s, hot rod ${h.toFixed(1)} s`);
+});
