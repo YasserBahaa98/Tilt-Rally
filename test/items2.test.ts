@@ -94,3 +94,14 @@ test('same seed + same inputs = same race, with every item in play', () => {
   };
   assert.equal(run(), run());
 });
+
+test('a magnet still pulls you up when both karts are at top speed', () => {
+  const gain = (magnet: boolean) => {
+    const r = line(300, 330);
+    r.racers.forEach((x) => (x.k.speed = 28.5));
+    if (magnet) { give(r, 0, 'magnet'); use(r, 0, go); }
+    for (let t = 0; t < 120; t++) r.step([go, go]);
+    return r.racers[0].k.s - r.racers[1].k.s;
+  };
+  assert.ok(gain(true) > gain(false) + 3);
+});

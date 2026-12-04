@@ -70,3 +70,32 @@ test('flying over lava is fine: no respawn while airborne', () => {
   stepKart(k, gas, v, t);
   assert.ok(k.s > 305);
 });
+
+test('falling in the Gearworks lava never traps you: you come back fast enough to clear the jump (every vehicle, even shrunk)', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { gearworks } = await import('../src/tracks/gearworks.ts');
+  const { autopilot } = await import('../src/sim/input.ts');
+  const t = buildTrack(gearworks);
+  const lavaEnd = (gearworks.zones!.find((z) => z.kind === 'lava')!.to) * t.length;
+  for (const id of Object.keys(VEHICLES) as (keyof typeof VEHICLES)[]) {
+    const k = spawnKart(t, lavaEnd - 60, 0);
+    k.speed = 12; k.shrink = 10; // crawling up to the jump in low-power mode: it will fall in
+    let past = false;
+    for (let i = 0; i < 60 * 20 && !past; i++) {
+      stepKart(k, autopilot(k, t), VEHICLES[id], t);
+      past = k.s > lavaEnd + 5 && k.s < lavaEnd + 100;
+    }
+    assert.ok(past, `${id} stuck at the lava`);
+  }
+});
+
+test('a conveyor belt speeds you up even at top speed', () => {
+  const run = (belt: boolean) => {
+    const t = belt ? withZone('belt', 100, 900) : straightTrack();
+    const k = spawnKart(t, 150, 0);
+    k.speed = v.top;
+    for (let i = 0; i < 120; i++) stepKart(k, gas, v, t);
+    return k.speed;
+  };
+  assert.ok(run(true) > run(false) + 2);
+});

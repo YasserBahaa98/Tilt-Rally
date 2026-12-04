@@ -21,6 +21,7 @@ export interface KartState {
   shield: number; // seconds of shield left (blocks one hit)
   slow: number; // seconds of EMP slowdown left
   shrink: number; // seconds of Power Surge low-power mode left (small and slower)
+  pull: number; // seconds of Magnet pull left (a higher top speed)
   i: number; s: number; lateral: number; // track projection
   offroad: boolean;
   safeS: number; // last on-road, on-ground distance: where a lost kart respawns
@@ -42,6 +43,7 @@ const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
 const ICE_GRIP = 0.45;
 const LAVA_BACK = 25; // metres before the last safe spot
 const EMP_TOP = 0.6, SHRINK_TOP = 0.8; // top speed while EMP'd / shrunk by a Power Surge
+const BELT_TOP = 1.15, MAGNET_TOP = 1.15, LAVA_BOOST = 0.6;
 
 export function driftTier(charge: number): 0 | 1 | 2 | 3 {
   return charge >= DRIFT_TIERS[2] ? 3 : charge >= DRIFT_TIERS[1] ? 2 : charge >= DRIFT_TIERS[0] ? 1 : 0;
@@ -52,7 +54,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
   const k: KartState = {
     x: p.x - p.tz * lateral, y: p.y, z: p.z + p.tx * lateral,
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
-    driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0,
+    driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0, pull: 0,
     i: 0, s: p.s, lateral, offroad: Math.abs(lateral) > track.halfWidth, safeS: p.s,
   };
   k.i = track.project(k.x, k.z).i;
@@ -73,7 +75,6 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   // The surface under us (from last tick's position): boost pads, ice, conveyor belts.
   const zone = k.air ? null : track.zoneAt(k.s, k.lateral);
   if (zone === 'boost') k.boost = Math.max(k.boost, BOOST_PAD);
-  if (zone === 'belt') k.speed = Math.min(v.top * 1.25, k.speed + BELT * DT);
   steer = Math.max(-1, Math.min(1, Number.isFinite(steer) ? steer : 0));
 
   if (k.spin > 0) {
@@ -88,12 +89,15 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   k.shield = Math.max(0, k.shield - DT);
   k.slow = Math.max(0, k.slow - DT);
   k.shrink = Math.max(0, k.shrink - DT);
+  k.pull = Math.max(0, k.pull - DT);
 
   // Speed
-  const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1) * (k.slow > 0 ? EMP_TOP : 1) * (k.shrink > 0 ? SHRINK_TOP : 1);
+  const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1) * (k.slow > 0 ? EMP_TOP : 1) * (k.shrink > 0 ? SHRINK_TOP : 1)
+    * (zone === 'belt' ? BELT_TOP : 1) * (k.pull > 0 ? MAGNET_TOP : 1); // belts and magnets raise the ceiling, so they work at full speed too
+  if (zone === 'belt' && k.speed < topNow) k.speed = Math.min(topNow, k.speed + BELT * DT);
   if (k.boost > 0) k.boost = Math.max(0, k.boost - DT); // boost lifts top speed and grip on gas; it doesn't press gas for you
   if (gas) {
-    if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
+    if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * (k.pull > 0 ? 1.6 : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
     else k.speed = Math.max(topNow, k.speed - 15 * DT); // e.g. just left the road at speed
   } else if (brake) {
     k.speed = k.speed > 0 ? k.speed - BRAKE * DT : Math.max(-REVERSE_MAX, k.speed - v.accel * 0.5 * DT);
@@ -182,6 +186,12 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   // Lava: touch it on the ground and you're put back at the last safe spot.
   const under = track.zoneAt(k.s, k.lateral);
-  if (!k.air && under === 'lava') return respawn(k, track, LAVA_BACK); // well back, for a run-up at the jump
+  if (!k.air && under === 'lava') {
+    // Put back well before the jump, already at full speed with a little boost: always enough to clear it, so you can't get stuck.
+    respawn(k, track, LAVA_BACK);
+    k.speed = v.top;
+    k.boost = LAVA_BOOST;
+    return;
+  }
   if (!k.air) k.safeS = k.s; // anywhere drivable (the shoulder too), so a respawn never sends you far back
 }

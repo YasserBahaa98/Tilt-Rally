@@ -61,6 +61,6 @@ export function applyAssist(input: Input, k: KartState, track: Track, v: { top: 
     const want = -side * Math.min(1, 0.4 + Math.abs(rel) * 2);
     steer = steer + (want - steer) * 0.6;
   }
-  if (k.speed > v.top * 0.94) gas = false;
+  if (k.boost === 0 && k.speed > v.top * 0.94) gas = false; // boosts (nitro, mini-turbos, pads) still work
   return { ...input, steer, gas };
 }

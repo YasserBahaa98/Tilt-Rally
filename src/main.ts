@@ -14,7 +14,7 @@ import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
 import { Race, type RaceEvent, type Racer } from './sim/race.ts';
 import { buildTrack, type Track } from './sim/track.ts';
-import { VEHICLES } from './sim/vehicles.ts';
+import { VEHICLES, type VehicleId } from './sim/vehicles.ts';
 import { ChaseCam } from './render/camera.ts';
 import { disposeTree } from './render/dispose.ts';
 import { buildFx } from './render/fx.ts';
@@ -177,13 +177,13 @@ function press(slot: number, b: Button | 'next' | 'prev') {
     else if ((b === 'next' || b === 'prev') && !s.ready) { SFX.move(audio); act({ t: b, slot }); }
     else if (b === 'drift') { SFX.move(audio); act({ t: 'assist', slot }); }
   } else if (mode === 'tracks' && slot === chooser(lobby.seats)) {
-    if (b === 'next' || b === 'prev') { SFX.move(audio); menu = menuReduce(menu, { t: b }, menuOpen()); setCourse(menu.track); }
+    if (b === 'next' || b === 'prev') { SFX.move(audio); menu = menuReduce(menu, { t: b }, menuOpen()); courseAt = now + 350; } // build the course once browsing pauses
     else if (b === 'item') { SFX.move(audio); menu = menuReduce(menu, { t: 'laps' }, menuOpen()); }
     else if (b === 'gas') { SFX.confirm(audio); startPick(); }
     else if (b === 'brake') { SFX.back(audio); toGarage(); }
   } else if (mode === 'results' && b === 'gas' && since > 3000) {
     SFX.confirm(audio);
-    if (cup && cup.course < COURSES.length - 1) { cup.course++; setCourse(cup.course); startRace(); } // on to the next course of the cup
+    if (cup && cup.course < COURSES.length - 1 && lobby.seats.some((s) => s.connected)) { cup.course++; setCourse(cup.course); startRace(); } // on to the next course of the cup
     else { cup = null; toGarage(); }
   }
 }
@@ -215,11 +215,13 @@ function menuTilt(now: number) {
 }
 
 // ---- Cup: the four courses in a row, points for each place ----
-let cup: { course: number; totals: Totals; last: number[] } | null = null;
+let cup: { course: number; totals: Totals; last: number[]; vehicles: Map<number, VehicleId> } | null = null;
 /** Course select: every open course, then the cup card (always open). */
 const menuOpen = () => [...openCourses(), true];
 function startPick() {
-  if (menu.track === COURSES.length) { cup = { course: 0, totals: {}, last: [] }; setCourse(0); }
+  courseAt = 0;
+  setCourse(menu.track);
+  if (menu.track === COURSES.length) { cup = { course: 0, totals: {}, last: [], vehicles: new Map() }; setCourse(0); }
   startRace();
 }
 
@@ -281,10 +283,11 @@ function toResults() {
   let cupView: Parameters<typeof mountResults>[2];
   if (cup) {
     cup.last = finalStandings.map((r) => r.seat);
+    for (const r of finalStandings) cup.vehicles.set(r.seat, r.vehicle); // the podium shows what they last raced
     cup.totals = addRace(cup.totals, cup.last);
     const final = cup.course === COURSES.length - 1, order = cupOrder(cup.totals, cup.last);
     cupView = { race: cup.course + 1, of: COURSES.length, totals: cup.totals, order, final };
-    if (final) top = order.slice(0, 3).map((seat) => ({ seat, vehicle: vehicles.get(seat) ?? 'buggy' }));
+    if (final) top = order.slice(0, 3).map((seat) => ({ seat, vehicle: cup!.vehicles.get(seat) ?? vehicles.get(seat) ?? 'buggy' }));
   }
   endRace();
   go('results');
@@ -358,7 +361,7 @@ function placeMenuCam(time: number, aspect: number) {
 }
 
 // ---- Frame loop ----
-let acc = 0, last = performance.now(), size = '', autoAt = 0;
+let acc = 0, last = performance.now(), size = '', autoAt = 0, courseAt = 0;
 // The screen's frame interval, from recent menu frames (median, so hitches don't count).
 const menuDeltas: number[] = [];
 const menuInterval = () => { const s = [...menuDeltas].sort((a, b) => a - b); return s[s.length >> 1] ?? 1000 / 60; };
@@ -385,6 +388,7 @@ function frame(now: number) {
   if (mode === 'tracks') {
     const c = chooser(lobby.seats);
     tracksView?.render(menu, c === null ? null : tag(c));
+    if (courseAt && now >= courseAt) { courseAt = 0; setCourse(menu.track); }
     if (c === null) cup = null;
     if (c === null) toGarage();
     // Dev: only autopilot seats -> the course is picked for them.

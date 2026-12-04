@@ -53,3 +53,14 @@ test('assist cannot win on pace: an assisted autopilot lap is slower', () => {
   };
   assert.ok(lap(true) > lap(false));
 });
+
+test('assist never takes away a boost (nitro, mini-turbo, pads still work)', () => {
+  const t = straightTrack(), v = VEHICLES.buggy;
+  const run = (boost: boolean) => {
+    const k = spawnKart(t, 200, 0);
+    k.speed = v.top; if (boost) k.boost = 1.2;
+    for (let i = 0; i < 72; i++) stepKart(k, applyAssist({ ...NEUTRAL, gas: true }, k, t, v), v, t);
+    return k.s;
+  };
+  assert.ok(run(true) > run(false) + 2);
+});

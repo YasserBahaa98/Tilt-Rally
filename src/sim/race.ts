@@ -143,19 +143,25 @@ export class Race {
       });
       return;
     }
-    if (kind === 'magnet') { me.magnet = MAGNET; return; }
-    const ahead = this.racers.findIndex((o) => o.place === me.place - 1);
+    if (kind === 'magnet') { me.magnet = MAGNET; k.pull = MAGNET / 60; return; }
+    const ahead = this.ahead(me);
     const shot = fire(kind, k, n, back, this.track, ahead);
     if (shot) this.shots.push(shot);
   }
 
-  /** Magnet: speed up and steer a little toward the kart just ahead. */
+  /** The nearest kart ahead of me that's still racing (index), or -1. Finished karts on their lap of honour don't count. */
+  private ahead(me: Racer): number {
+    let best = -1;
+    this.racers.forEach((o, j) => { if (o.finish === null && o.place < me.place && (best < 0 || o.place > this.racers[best].place)) best = j; });
+    return best;
+  }
+
+  /** Magnet: steer a little toward the kart just ahead (the speed comes from k.pull, in stepKart). */
   private pull(n: number) {
-    const me = this.racers[n], k = me.k, ahead = this.racers.find((o) => o.place === me.place - 1);
+    const me = this.racers[n], k = me.k, ahead = this.racers[this.ahead(me)];
     if (!ahead || k.air || k.spin > 0) return;
     const dx = ahead.k.x - k.x, dz = ahead.k.z - k.z, d = Math.hypot(dx, dz);
     if (d < 3 || d > 120) return;
-    k.speed = Math.min(VEHICLES[me.vehicle].top * 1.15, k.speed + 12 / 60);
     const want = Math.atan2(dx, dz), diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
     k.heading += Math.max(-0.02, Math.min(0.02, diff));
   }
