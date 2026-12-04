@@ -1,0 +1,85 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DT, NEUTRAL, TIER_BOOST, driftTier, spawnKart, stepKart, type Input } from '../src/sim/kart.ts';
+import { VEHICLES } from '../src/sim/vehicles.ts';
+import { straightTrack } from './helpers.ts';
+
+const v = VEHICLES.buggy;
+const ticks = (sec: number) => Math.round(sec / DT);
+const drive = (inp: Partial<Input>): Input => ({ ...NEUTRAL, ...inp });
+
+test('gas reaches top speed and never overshoots it', () => {
+  const t = straightTrack(), k = spawnKart(t, 150, 0);
+  let max = 0;
+  for (let i = 0; i < ticks(10); i++) { stepKart(k, drive({ gas: true }), v, t); max = Math.max(max, k.speed); }
+  assert.ok(k.speed > v.top * 0.97, `speed ${k.speed}`);
+  assert.ok(max <= v.top * 1.01, `max ${max}`);
+});
+
+test('brake stops the kart within 2 s, then reverses slowly', () => {
+  const t = straightTrack(), k = spawnKart(t, 150, 0);
+  for (let i = 0; i < ticks(6); i++) stepKart(k, drive({ gas: true }), v, t);
+  for (let i = 0; i < ticks(2); i++) stepKart(k, drive({ brake: true }), v, t);
+  assert.ok(k.speed <= 0, `speed ${k.speed}`);
+  for (let i = 0; i < ticks(5); i++) stepKart(k, drive({ brake: true }), v, t);
+  assert.ok(k.speed >= -8 - 1e-9 && k.speed < -5, `reverse ${k.speed}`);
+});
+
+test('steering right lowers the heading (three.js: +y rotation turns left), left raises it', () => {
+  const t = straightTrack(40);
+  for (const [steer, sign] of [[1, -1], [-1, 1]] as const) {
+    const k = spawnKart(t, 150, 0);
+    for (let i = 0; i < ticks(3); i++) stepKart(k, drive({ gas: true }), v, t);
+    const h0 = k.heading;
+    for (let i = 0; i < 20; i++) stepKart(k, drive({ gas: true, steer }), v, t);
+    assert.ok(Math.sign(k.heading - h0) === sign, `steer ${steer}: ${k.heading - h0}`);
+  }
+});
+
+test('a long drift releases a tier-3 mini-turbo; a short one gives nothing', () => {
+  const t = straightTrack(120);
+  const run = (holdSec: number) => {
+    const k = spawnKart(t, 200, 0);
+    for (let i = 0; i < ticks(3); i++) stepKart(k, drive({ gas: true }), v, t);
+    for (let i = 0; i < ticks(holdSec); i++) stepKart(k, drive({ gas: true, drift: true, steer: 1 }), v, t);
+    stepKart(k, drive({ gas: true }), v, t);
+    return k.boost;
+  };
+  assert.ok(run(2.5) >= TIER_BOOST[3] - DT, `long ${run(2.5)}`);
+  assert.equal(run(0.3), 0);
+});
+
+test('driftTier thresholds', () => {
+  assert.equal(driftTier(0.59), 0);
+  assert.equal(driftTier(0.6), 1);
+  assert.equal(driftTier(1.3), 2);
+  assert.equal(driftTier(2.2), 3);
+});
+
+test('off-road top speed is under half of top', () => {
+  const t = straightTrack(), k = spawnKart(t, 150, t.halfWidth + 3);
+  for (let i = 0; i < ticks(10); i++) stepKart(k, drive({ gas: true }), v, t);
+  assert.ok(k.offroad, 'still off-road');
+  assert.ok(k.speed < v.top * 0.5, `speed ${k.speed}`);
+});
+
+test('the wall holds: driving into it never ends a tick past it', () => {
+  const t = straightTrack(), k = spawnKart(t, 150, 0);
+  k.heading -= 0.6; // angled to the right, into the right-hand wall
+  let worst = 0;
+  for (let i = 0; i < ticks(5); i++) { stepKart(k, drive({ gas: true }), v, t); worst = Math.max(worst, Math.abs(k.lateral)); }
+  assert.ok(worst <= t.wall + 0.01, `worst ${worst}`);
+});
+
+test('a kart flung far off the track, or with NaN state, is put back on the road', () => {
+  const t = straightTrack();
+  const far = spawnKart(t, 180, 0);
+  far.x = 1e4;
+  const nan = spawnKart(t, 180, 0);
+  nan.speed = NaN;
+  for (const k of [far, nan]) {
+    stepKart(k, drive({ gas: true }), v, t);
+    assert.ok(Math.abs(k.lateral) <= t.halfWidth, `lateral ${k.lateral}`);
+    for (const val of Object.values(k)) if (typeof val === 'number') assert.ok(Number.isFinite(val), JSON.stringify(k));
+  }
+});
