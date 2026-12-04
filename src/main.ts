@@ -129,7 +129,7 @@ function startRace() {
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
   speedFx = race.racers.map(() => 0);
-  hud = mountHud(ui);
+  hud = mountHud(ui, track);
   lobbyView.destroy();
   mode = 'race';
 }

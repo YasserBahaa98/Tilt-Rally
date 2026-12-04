@@ -1,68 +1,165 @@
-// Per-view HUD: place, lap, item, drift charge, connection state, countdown. DOM over the canvas,
-// sized from each view's height so it reads from a sofa on 1 view or 6.
+// Per-view race HUD, DOM over the canvas, sized from each view's height so it reads from a sofa:
+// item slot with roulette (top left), lap and timer (top right), place badge with the robot's face
+// (bottom right), minimap (bottom left), and in 1-2 player views a speedometer and standings strip.
 import { DRIFT_TIERS, driftTier } from '../sim/kart.ts';
-import { COUNTDOWN, type Race } from '../sim/race.ts';
-import type { Rect } from './layout.ts';
+import type { ItemKind } from '../sim/items.ts';
+import { COUNTDOWN, ROULETTE, type Race } from '../sim/race.ts';
+import type { Track } from '../sim/track.ts';
+import { VEHICLES } from '../sim/vehicles.ts';
+import { FACE_CELL, faceFor } from './face.ts';
 import { TIER_COLORS } from './fx.ts';
+import type { Rect } from './layout.ts';
+import { minimapPath } from './minimap.ts';
+import { TEX } from './textures.ts';
 
 const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
-const ITEM = { nitro: 'NITRO', orb: 'ORB', mine: 'MINE' } as const;
+const PLACE_COLORS = ['#ffd84d', '#e6ecf5', '#ff9f5a', '#ffffff', '#ffffff', '#ffffff'];
 export interface SeatStatus { name: string; color: string; connected: boolean; relay: boolean }
 
-export function mountHud(root: HTMLElement) {
-  const views: Record<string, HTMLElement>[] = [];
-  const box = document.createElement('div');
-  box.className = 'hud';
-  root.append(box);
+/** Item icons as small inline SVGs (viewBox 0 0 64 64). */
+export const ITEM_ICON: Record<ItemKind, string> = {
+  nitro: '<svg viewBox="0 0 64 64"><path d="M32 4c10 12 16 22 16 34a16 16 0 0 1-32 0c0-6 3-11 6-15 1 6 4 9 7 10-2-11 0-20 3-29z" fill="#ff7a1a" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/><path d="M32 30c5 6 8 10 8 15a8 8 0 0 1-16 0c0-5 4-9 8-15z" fill="#ffe14d"/></svg>',
+  orb: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="#2ad8ff" stroke="#1d1b2e" stroke-width="4"/><circle cx="32" cy="32" r="12" fill="#c8f7ff"/><circle cx="25" cy="24" r="5" fill="#fff"/></svg>',
+  mine: '<svg viewBox="0 0 64 64"><path d="M10 46a22 22 0 0 1 44 0z" fill="#3a3550" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/><rect x="6" y="44" width="52" height="8" rx="4" fill="#5a5370" stroke="#1d1b2e" stroke-width="4"/><circle cx="32" cy="22" r="6" fill="#ff2a2a" stroke="#1d1b2e" stroke-width="3"/></svg>',
+};
+const KINDS = Object.keys(ITEM_ICON) as ItemKind[];
 
-  function view(i: number) {
+export const fmtTime = (ticks: number) => {
+  const cs = Math.max(0, Math.round((ticks / 60) * 100));
+  return `${Math.floor(cs / 6000)}:${String(Math.floor(cs / 100) % 60).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+};
+
+let facesUrl = '';
+/** The face sheet as an image URL, for CSS sprites of the robots' faces. */
+export const faceUrl = () => (facesUrl ||= (TEX.faces().image as HTMLCanvasElement).toDataURL());
+
+const el = (cls: string, parent: HTMLElement, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.append(e); return e; };
+
+/** Restart a CSS animation on an element (used when a value changes: place, countdown, banner). */
+function bump(e: Element) { e.classList.remove('bump'); void (e as HTMLElement).offsetWidth; e.classList.add('bump'); }
+
+interface View {
+  root: HTMLElement; item: HTMLElement; icon: HTMLElement; uses: HTMLElement; who: HTMLElement; lap: HTMLElement; timer: HTMLElement;
+  place: HTMLElement; face: HTMLElement; ord: HTMLElement; dots: SVGCircleElement[]; speedFg: Element; speedNum: Element; strip: HTMLElement;
+  drift: HTMLElement; center: HTMLElement; banner: HTMLElement; tag: HTMLElement; lost: HTMLElement;
+  lastLap: number; bannerUntil: number; lastCount: string; finished: boolean;
+}
+
+export function mountHud(root: HTMLElement, track: Track) {
+  const box = el('hud', root);
+  const map = minimapPath(track, 100, 6);
+  const L = track.def.laps;
+  const views: View[] = [];
+
+  function view(i: number, n: number): View {
     if (views[i]) return views[i];
-    const v: Record<string, HTMLElement> = {};
-    v.root = document.createElement('div');
-    v.root.className = 'view';
-    for (const k of ['who', 'lap', 'tag', 'item', 'place', 'drift', 'center', 'banner']) {
-      v[k] = document.createElement('div');
-      v[k].className = k;
-      v.root.append(v[k]);
-    }
-    box.append(v.root);
-    return (views[i] = v);
+    const r = el('view', box);
+    const item = el('item', r), icon = el('icon', item), uses = el('uses chunky', item);
+    const who = el('who chunky', r);
+    const lapBox = el('lapbox', r), lap = el('lap chunky', lapBox), timer = el('timer chunky', lapBox);
+    const place = el('place', r), face = el('face', place), ord = el('ord chunky', place);
+    const mm = el('minimap', r);
+    mm.innerHTML = `<svg viewBox="0 0 100 100"><path d="${map.d}" class="edge"/><path d="${map.d}" class="road"/>${Array.from({ length: n }, () => '<circle r="3.2"/>').join('')}</svg>`;
+    const speedo = el('speedo', r);
+    speedo.innerHTML = '<svg viewBox="0 0 100 60"><path d="M10 55 A40 40 0 0 1 90 55" class="bg" pathLength="100"/><path d="M10 55 A40 40 0 0 1 90 55" class="fg" pathLength="100"/></svg><b class="chunky"></b>';
+    const strip = el('standings', r);
+    const drift = el('drift', r), center = el('center chunky', r), banner = el('banner chunky', r), tag = el('tag', r), lost = el('lost chunky', r);
+    return (views[i] = {
+      root: r, item, icon, uses, who, lap, timer, place, face, ord, dots: Array.from(mm.querySelectorAll('circle')),
+      speedFg: speedo.querySelector('.fg')!, speedNum: speedo.querySelector('b')!, strip, drift, center, banner, tag, lost,
+      lastLap: -1, bannerUntil: 0, lastCount: '', finished: false,
+    });
   }
 
   // Only touch the DOM when a value changes: rewriting text and styles every frame costs layout
   // work six times over and shows up as stutter on integrated graphics.
-  const last = new Map<HTMLElement, Record<string, string>>();
-  const put = (el: HTMLElement, key: string, value: string) => {
-    let seen = last.get(el);
-    if (!seen) last.set(el, (seen = {}));
-    if (seen[key] === value) return;
+  const last = new Map<Element, Record<string, string>>();
+  const put = (e: Element, key: string, value: string) => {
+    let seen = last.get(e);
+    if (!seen) last.set(e, (seen = {}));
+    if (seen[key] === value) return false;
     seen[key] = value;
-    if (key === 'text') el.textContent = value;
-    else if (key === 'class') el.className = value;
-    else el.style.setProperty(key, value);
+    if (key === 'text') e.textContent = value;
+    else if (key === 'html') e.innerHTML = value;
+    else if (key === 'class') e.setAttribute('class', value);
+    else if (key.startsWith('@')) e.setAttribute(key.slice(1), value);
+    else (e as HTMLElement).style.setProperty(key, value);
+    return true;
   };
 
   return {
-    update(race: Race, rects: Rect[], status: SeatStatus[]) {
+    update(race: Race, rects: Rect[], status: SeatStatus[], now = performance.now()) {
+      const t = race.tick, big = rects.length <= 2;
+      const standings = big ? race.standings() : [];
       rects.forEach((r, i) => {
-        const v = view(i), racer = race.racers[i], st = status[i];
+        const v = view(i, race.racers.length), racer = race.racers[i], st = status[i], k = racer.k;
         put(v.root, 'display', 'block');
         put(v.root, 'left', `${r.x}px`); put(v.root, 'top', `${r.y}px`); put(v.root, 'width', `${r.w}px`); put(v.root, 'height', `${r.h}px`);
-        put(v.root, 'font-size', `${Math.max(12, Math.round(r.h * 0.045))}px`);
-        put(v.who, 'text', st.name); // whose view this is, in their colour
+        put(v.root, 'font-size', `${Math.max(11, Math.round(Math.min(r.h * 0.042, r.w * 0.03)))}px`);
         put(v.root, '--c', st.color);
-        put(v.lap, 'text',`LAP ${Math.min(race.track.def.laps, Math.max(1, racer.lap + 1))}/${race.track.def.laps}`);
-        put(v.tag, 'text', st.relay ? 'RELAY' : '');
-        put(v.item, 'text', racer.item ? `${ITEM[racer.item.kind]}${racer.item.uses > 1 ? ` ×${racer.item.uses}` : ''}` : '');
-        put(v.item, 'class', racer.item ? 'item on' : 'item');
-        put(v.place, 'text', racer.finish !== null ? 'FINISH' : ORD[racer.place - 1]);
-        const k = racer.k, tier = driftTier(k.driftCharge);
+        put(v.root, 'class', big ? 'view big' : 'view');
+        put(v.who, 'text', st.name);
+
+        // Item slot: spins through the icons during the roulette, then lands with a pop.
+        const kind = !racer.item ? '' : racer.itemIn > 0 ? KINDS[Math.floor((ROULETTE - racer.itemIn) / 4) % KINDS.length] : racer.item.kind;
+        if (put(v.icon, 'html', kind ? ITEM_ICON[kind as ItemKind] : '') && racer.item && racer.itemIn === 0) bump(v.item);
+        put(v.item, 'class', racer.item ? (racer.itemIn > 0 ? 'item on rolling' : 'item on') : 'item');
+        put(v.uses, 'text', racer.item && racer.itemIn === 0 && racer.item.uses > 1 ? `×${racer.item.uses}` : '');
+
+        // Lap and time.
+        put(v.lap, 'html', `<small>LAP</small> ${Math.min(L, Math.max(1, racer.lap + 1))}<small>/${L}</small>`);
+        put(v.timer, 'text', fmtTime(racer.finish !== null ? racer.finish - COUNTDOWN : Math.max(0, t - COUNTDOWN)));
+
+        // Place badge, with the robot's face; bounces when the place changes.
+        const done = racer.finish !== null;
+        if (put(v.ord, 'text', ORD[racer.place - 1]) && t > COUNTDOWN) bump(v.place);
+        put(v.ord, 'color', PLACE_COLORS[racer.place - 1]);
+        const [fc, fr] = FACE_CELL[faceFor(k, done, racer.place)];
+        put(v.face, 'background-image', `url(${faceUrl()})`);
+        put(v.face, 'background-position', `${(fc / 3) * 100}% ${fr * 100}%`);
+
+        // Minimap dots: everyone in their colour, you bigger and on top.
+        race.racers.forEach((o, j) => {
+          const [x, y] = map.project(o.k.x, o.k.z), dot = v.dots[j];
+          dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1));
+          put(dot, '@r', j === i ? '5.5' : '3.4');
+          put(dot, 'fill', status[j]?.color ?? '#fff');
+        });
+        if (v.dots[i].nextSibling) v.dots[i].parentNode!.appendChild(v.dots[i]);
+
+        // Speedometer and standings: 1-2 player views only.
+        if (big) {
+          const top = VEHICLES[racer.vehicle].top * 1.35;
+          put(v.speedFg, '@stroke-dasharray', `${Math.round(Math.min(1, Math.max(0, k.speed) / top) * 100)} 100`);
+          put(v.speedNum, 'text', String(Math.round(Math.max(0, k.speed) * 3.6)));
+          put(v.strip, 'html', standings.map((o) => {
+            const j = race.racers.indexOf(o);
+            return `<div class="${j === i ? 'me' : ''}" style="--c:${status[j]?.color ?? '#fff'}"><b>${o.place}</b>${status[j]?.name ?? ''}</div>`;
+          }).join(''));
+        }
+
+        // Drift charge: a thin bar under the kart in the spark colour.
+        const tier = driftTier(k.driftCharge);
         put(v.drift, 'opacity', k.driftDir !== 0 ? '1' : '0');
         put(v.drift, 'background', `#${TIER_COLORS[tier].toString(16).padStart(6, '0')}`);
-        put(v.drift, 'width', `${Math.round(Math.min(1, k.driftCharge / DRIFT_TIERS[2]) * 30)}%`);
-        const t = race.tick;
-        put(v.center, 'text', t < COUNTDOWN ? String(3 - Math.floor((t / COUNTDOWN) * 3)) : t < COUNTDOWN + 60 ? 'GO!' : '');
-        put(v.banner, 'text', st.connected ? '' : `${st.name} reconnecting…`);
+        put(v.drift, 'width', `${Math.round(Math.min(1, k.driftCharge / DRIFT_TIERS[2]) * 22)}%`);
+
+        // Countdown 3-2-1-GO!, then banners for the final lap and the finish.
+        const count = t < COUNTDOWN ? String(3 - Math.floor((t / COUNTDOWN) * 3)) : t < COUNTDOWN + 60 ? 'GO!' : '';
+        if (count !== v.lastCount) {
+          v.lastCount = count;
+          put(v.center, 'text', count);
+          put(v.center, 'class', `center chunky ${count === 'GO!' ? 'go' : ''}`);
+          if (count) bump(v.center);
+        }
+        if (racer.lap !== v.lastLap) {
+          if (racer.lap === L - 1 && L > 1 && v.lastLap >= 0 && !done) { put(v.banner, 'text', 'FINAL LAP!'); v.bannerUntil = now + 2200; bump(v.banner); }
+          v.lastLap = racer.lap;
+        }
+        if (done && !v.finished) { v.finished = true; put(v.banner, 'text', 'FINISH!'); v.bannerUntil = now + 4000; bump(v.banner); }
+        if (now > v.bannerUntil) put(v.banner, 'text', '');
+        put(v.tag, 'text', st.relay ? 'RELAY' : '');
+        put(v.lost, 'text', st.connected ? '' : `${st.name} reconnecting…`);
       });
       for (let i = rects.length; i < views.length; i++) put(views[i].root, 'display', 'none');
     },
