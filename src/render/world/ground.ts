@@ -54,7 +54,7 @@ function terrainMaterial(): THREE.MeshToonMaterial & { userData: { time: { value
 function seaMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     fog: true, transparent: true, depthWrite: false,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 }, flat: { value: 0 } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 }, flatSea: { value: 0 } }]),
     vertexShader: `
       #include <fog_pars_vertex>
       varying vec3 vW;
@@ -68,7 +68,7 @@ function seaMaterial(): THREE.ShaderMaterial {
     fragmentShader: `
       #include <common>
       #include <fog_pars_fragment>
-      uniform float time; uniform float flat; varying vec3 vW;
+      uniform float time; uniform float flatSea; varying vec3 vW;
       void main() {
         vec2 p = vW.xz;
         float w1 = sin(p.x * 0.09 + p.y * 0.04 + time * 1.1) + sin(p.x * 0.05 - p.y * 0.08 - time * 0.8);
@@ -76,7 +76,7 @@ function seaMaterial(): THREE.ShaderMaterial {
         float glint = step(0.985, fract(sin(dot(floor(p * 0.5), vec2(12.9898, 78.233))) * 43758.5453)) * (0.5 + 0.5 * sin(time * 3.0 + p.x));
         vec3 deep = vec3(0.05, 0.47, 0.72), light = vec3(0.24, 0.78, 0.86);
         vec3 col = mix(deep, light, 0.35 + 0.25 * sin(p.x * 0.02 + p.y * 0.015));
-        col = mix(col, vec3(0.85, 0.97, 1.0), (band * 0.55 + glint * 0.6) * (1.0 - flat));
+        col = mix(col, vec3(0.85, 0.97, 1.0), (band * 0.55 + glint * 0.6) * (1.0 - flatSea));
         gl_FragColor = vec4(col, 0.82);
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -216,6 +216,6 @@ export function buildGround(track: Track, seaX: number): Ground {
 
   return {
     group, height, surface, sand,
-    update(time: number) { terrainMat.userData.time.value = time; sea.uniforms.time.value = time; sea.uniforms.flat.value = LOOK.flatSea ? 1 : 0; },
+    update(time: number) { terrainMat.userData.time.value = time; sea.uniforms.time.value = time; sea.uniforms.flatSea.value = LOOK.flatSea ? 1 : 0; },
   };
 }

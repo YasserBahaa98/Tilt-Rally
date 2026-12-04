@@ -456,5 +456,5 @@ function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
 go(dummies > 0 ? 'garage' : 'title');
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
-Object.assign(window, { remote, frame, keys, renderer, scene, audio });
+Object.assign(window, { remote, frame, keys, renderer, scene, audio, music });
 Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams }, qualityStep: { get: () => governor.step } });
