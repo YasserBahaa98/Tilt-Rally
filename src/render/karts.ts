@@ -5,7 +5,7 @@ import { DT, type KartState } from '../sim/kart.ts';
 import type { Race } from '../sim/race.ts';
 import { faceFor } from './face.ts';
 import { buildKartModel, type KartModel } from './models/kart.ts';
-import { buildRobot, type Robot } from './models/robot.ts';
+import { buildRobot, robotBody, type Robot } from './models/robot.ts';
 import { TEX } from './textures.ts';
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -20,7 +20,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
   const shadowGeo = new THREE.PlaneGeometry(2.6, 3.0).rotateX(-Math.PI / 2).translate(0, 0.05, 0);
 
   const views: View[] = race.racers.map((r, i) => {
-    const m = buildKartModel(r.vehicle, colors[i]);
+    const m = buildKartModel(r.vehicle, colors[i], [robotBody(colors[i])]);
     const robot = buildRobot(colors[i]);
     m.seat.add(robot.root);
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
@@ -42,7 +42,6 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         const turn = k.spin > 0 ? 0 : clamp(-angleDiff(p.heading, k.heading) / DT / 2, -1, 1);
         v.steer += (turn - v.steer) * (1 - Math.exp(-dt * 12));
         for (const f of m.frontPivots) f.rotation.y = -v.steer * 0.45;
-        m.steering.rotation.z = v.steer * 1.4;
 
         // Wheels roll with speed.
         v.wheel += (k.speed * dt) / 0.4;
@@ -59,7 +58,6 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
 
         // Driver: leans into the turn, head bobs on landings and turns to look.
         const rb = v.robot;
-        rb.root.rotation.z = v.steer * 0.18;
         rb.head.position.y = 1.1 - sq * 0.1;
         rb.head.rotation.set(0, -v.steer * 0.25, v.steer * 0.1);
         // Key: ticks along when cruising, whirs on boost, unwinds backwards when hit.

@@ -16,7 +16,7 @@ import { buildFx } from './render/fx.ts';
 import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts } from './render/karts.ts';
 import { layout } from './render/layout.ts';
-import { buildWorld } from './render/world.ts';
+import { buildWorld } from './render/world/index.ts';
 import { coast } from './tracks/coast.ts';
 import { makeStats } from './stats.ts';
 
@@ -35,7 +35,8 @@ renderer.setScissorTest(true);
 renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const world = buildWorld(track, scene);
+const quality = params.get('quality') === 'low' ? 'low' : 'high';
+const world = buildWorld(track, scene, quality);
 
 const keys = new Set<string>();
 addEventListener('keydown', (e) => keys.add(e.code));
@@ -193,6 +194,7 @@ function frame(now: number) {
     if (lobby.startAt !== null && now >= lobby.startAt) startRace();
   }
 
+  world.update(race, time);
   if (race && karts && fx) {
     const run = ticksToRun(acc + dt * 1000);
     acc = run.accMs;
@@ -204,7 +206,7 @@ function frame(now: number) {
     if (mode === 'race' && race.phase === 'done') toResults();
     if (mode === 'results') resultsView?.render(race.standings(), now - resultsAt > 3000);
     const alpha = acc / STEP_MS;
-    world.update(race, time);
+
     karts.update(race, prev, alpha, dt);
     fx.update(race, prev, alpha, dt, time);
     const rects = layout(race.racers.length, w, h);

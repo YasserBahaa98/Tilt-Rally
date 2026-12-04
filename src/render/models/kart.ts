@@ -10,7 +10,6 @@ export interface KartModel {
   body: THREE.Group;            // leans and squashes; holds everything but the shadow
   wheels: THREE.Object3D[];     // spin around x: [front left, front right, rear axle]
   frontPivots: THREE.Object3D[]; // turn around y with the steering
-  steering: THREE.Object3D;     // the steering wheel, turns around its column
   seat: THREE.Object3D;         // where the driver sits
   exhausts: THREE.Vector3[];    // pipe ends, in kart space, for boost flames
 }
@@ -90,11 +89,14 @@ function wheelGeo(r: number, w: number, color: THREE.Color, side: number): THREE
   ]);
 }
 
-export function buildKartModel(vehicle: VehicleId, color: string): KartModel {
+/** extra: parts in seat space (the driver's body), merged into the kart's shell to save draw calls. */
+export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.BufferGeometry[] = []): KartModel {
   const spec = SPECS[vehicle], c = new THREE.Color(color);
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
-  const shell = new THREE.Mesh(merge(spec.parts(c)), TOON.solid);
+  // The steering wheel is part of the shell too: tilted on its column.
+  const wheel = merge([paint(new THREE.TorusGeometry(0.17, 0.035, 6, 16), DARK), paint(rbox(0.3, 0.05, 0.04, 0.02), DARK)]).rotateX(-0.9).translate(0, spec.steer[0], spec.steer[1]);
+  const shell = new THREE.Mesh(merge([...spec.parts(c), wheel, ...extra.map((g) => g.translate(0, spec.seat[0], spec.seat[1]))]), TOON.solid);
   outline(shell, 0.035);
   body.add(shell);
 
@@ -124,19 +126,9 @@ export function buildKartModel(vehicle: VehicleId, color: string): KartModel {
   body.add(rear);
   wheels.push(rear);
 
-  const steering = new THREE.Mesh(merge([
-    paint(new THREE.TorusGeometry(0.17, 0.035, 6, 16), DARK),
-    paint(at(rbox(0.3, 0.05, 0.04, 0.02), 0, 0, 0), DARK),
-  ]), TOON.solid);
-  const column = new THREE.Group();
-  column.position.set(0, spec.steer[0], spec.steer[1]);
-  column.rotation.x = -0.9;
-  column.add(steering);
-  body.add(column);
-
   const seat = new THREE.Object3D();
   seat.position.set(0, spec.seat[0], spec.seat[1]);
   body.add(seat);
-  return { root, body, wheels, frontPivots, steering, seat, exhausts: spec.exhausts };
+  return { root, body, wheels, frontPivots, seat, exhausts: spec.exhausts };
 }
 

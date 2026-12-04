@@ -15,11 +15,10 @@ export interface Robot {
 
 const SHELL = 0xeef1f6, DARK = 0x2a2b36, BRASS = 0xe0a92a;
 
-export function buildRobot(color: string): Robot {
+/** The robot's body and arms, in seat space. The kart merges it into its own shell (one draw call). */
+export function robotBody(color: string): THREE.BufferGeometry {
   const c = new THREE.Color(color);
-  const root = new THREE.Group();
-
-  const torso = new THREE.Mesh(merge([
+  return merge([
     paint(at(new THREE.CapsuleGeometry(0.27, 0.28, 6, 14), 0, 0.42, 0), SHELL),
     paint(at(rbox(0.32, 0.26, 0.08, 0.04), 0, 0.46, 0.25), c),                     // chest panel
     paint(at(new THREE.SphereGeometry(0.05, 8, 6), 0.07, 0.48, 0.3), 0xffd84d),    // chest lights
@@ -30,15 +29,21 @@ export function buildRobot(color: string): Robot {
     paint(at(new THREE.SphereGeometry(0.09, 8, 6), 0.17, 0.48, 0.52), c),          // mitts
     paint(at(new THREE.SphereGeometry(0.09, 8, 6), -0.17, 0.48, 0.52), c),
     paint(at(new THREE.CylinderGeometry(0.11, 0.13, 0.1, 10), 0, 0.78, 0), DARK),  // neck
-  ]), TOON.solid);
-  outline(torso, 0.025);
-  root.add(torso);
+  ]);
+}
 
+/** The head (with its screen face) and the wind-up key: the parts that move on their own. */
+export function buildRobot(color: string): Robot {
+  const c = new THREE.Color(color);
+  const root = new THREE.Group();
   const head = new THREE.Group();
   head.position.set(0, 1.1, 0.02);
   const skull = new THREE.Mesh(merge([
     paint(rbox(0.78, 0.6, 0.62, 0.2, 4), SHELL),
     paint(at(rbox(0.64, 0.48, 0.06, 0.08), 0, 0, 0.29), DARK),                    // screen bezel
+    paint(at(rbox(0.5, 0.34, 0.06, 0.08), 0, 0.02, -0.3), c),                     // back panel
+    paint(at(rbox(0.3, 0.04, 0.03, 0.015), 0, 0.08, -0.34), DARK),               // speaker slots
+    paint(at(rbox(0.3, 0.04, 0.03, 0.015), 0, -0.02, -0.34), DARK),
     paint(at(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 12), 0.42, 0, 0, 0, 0, Math.PI / 2), c), // ear bolts
     paint(at(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 12), -0.42, 0, 0, 0, 0, Math.PI / 2), c),
     paint(at(new THREE.CylinderGeometry(0.02, 0.025, 0.3, 6), 0.12, 0.43, -0.05), DARK), // antenna
@@ -64,7 +69,6 @@ export function buildRobot(color: string): Robot {
     paint(at(new THREE.TorusGeometry(0.12, 0.04, 8, 16), -0.15, 0, -0.3), BRASS),
     paint(at(new THREE.SphereGeometry(0.06, 8, 6), 0, 0, -0.3), shade(BRASS, -0.1)),
   ]), TOON.solid);
-  outline(keyMesh, 0.02);
   key.add(keyMesh);
   root.add(key);
 
