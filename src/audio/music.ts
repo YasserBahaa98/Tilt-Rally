@@ -69,6 +69,9 @@ export class Music {
   private fadeOut() {
     const c = this.current, ctx = this.a.ctx;
     if (!c?.src || !c.gain || !ctx) return;
+    // Drop any fade-in still scheduled, or it would win and swell the old track back up before the cut.
+    c.gain.gain.cancelScheduledValues(ctx.currentTime);
+    c.gain.gain.setValueAtTime(c.gain.gain.value, ctx.currentTime);
     c.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, FADE / 4);
     c.src.stop(ctx.currentTime + FADE + 0.1);
   }
