@@ -24,6 +24,7 @@ interface Spec {
   steer: [y: number, z: number];
   seat: [y: number, z: number];
   exhausts: THREE.Vector3[];
+  pads?: boolean; // Hover: glowing pads instead of tyres
 }
 
 const pipe = (x: number, y: number, z: number, len: number, r: number) => [
@@ -31,7 +32,7 @@ const pipe = (x: number, y: number, z: number, len: number, r: number) => [
   paint(at(new THREE.TorusGeometry(r * 1.05, r * 0.3, 6, 12), x, y, z - len / 2), DARK),
 ];
 
-const SPECS: Partial<Record<VehicleId, Spec>> = { // TEMP: new vehicles fall back to the Buggy until their models land (content Task 5)
+const SPECS: Record<VehicleId, Spec> = {
   // Buggy: a short rounded tub, chunky bumpers, side pods, roll hoop and a little wing. Nimble.
   buggy: {
     front: { r: 0.36, w: 0.32, x: 0.74, z: 0.74 },
@@ -77,12 +78,90 @@ const SPECS: Partial<Record<VehicleId, Spec>> = { // TEMP: new vehicles fall bac
       ...pipe(0.62, 0.5, 0.05, 0.55, 0.07), ...pipe(-0.62, 0.5, 0.05, 0.55, 0.07), // side pipes
     ],
   },
+  // Zip: a tiny bubble car on big wheels, round headlights, no wing. Quick off the line.
+  zip: {
+    front: { r: 0.38, w: 0.3, x: 0.7, z: 0.58 },
+    rear: { r: 0.4, w: 0.32, x: 0.7, z: -0.55 },
+    steer: [0.95, 0.28], seat: [0.5, -0.18],
+    exhausts: [new THREE.Vector3(0, 0.4, -0.95)],
+    parts: (c) => [
+      paint(at(rbox(1.2, 0.55, 1.55, 0.27), 0, 0.6, 0), c),
+      paint(at(rbox(1.05, 0.3, 0.45, 0.14), 0, 0.62, 0.75), shade(c, 0.08)),
+      paint(at(new THREE.SphereGeometry(0.14, 12, 8), 0.34, 0.68, 0.98), 0xfff6c8),
+      paint(at(new THREE.SphereGeometry(0.14, 12, 8), -0.34, 0.68, 0.98), 0xfff6c8),
+      paint(at(rbox(1.3, 0.2, 0.22, 0.1), 0, 0.36, 0.92), WHITE),
+      paint(at(rbox(1.25, 0.2, 0.22, 0.1), 0, 0.36, -0.85), WHITE),
+      paint(at(rbox(0.75, 0.55, 0.18, 0.09), 0, 0.98, -0.5), DARK),
+      paint(at(new THREE.CylinderGeometry(0.035, 0.035, 0.45, 6), 0, 0.85, 0.42, 0, -0.9), DARK),
+      ...pipe(0, 0.4, -0.8, 0.3, 0.07),
+    ],
+  },
+  // Hover: a sleek hull floating on four glowing pads, a fan at the back. Long smooth drifts.
+  hover: {
+    front: { r: 0.2, w: 0.2, x: 0.72, z: 0.75 },
+    rear: { r: 0.2, w: 0.2, x: 0.72, z: -0.75 },
+    steer: [1.0, 0.25], seat: [0.62, -0.3], pads: true,
+    exhausts: [new THREE.Vector3(0, 0.75, -1.35)],
+    parts: (c) => [
+      paint(at(rbox(1.4, 0.38, 2.2, 0.18), 0, 0.62, 0), c),
+      paint(at(rbox(1.0, 0.25, 0.8, 0.12), 0, 0.66, 0.95), shade(c, 0.1)),
+      paint(at(rbox(0.25, 0.5, 0.9, 0.1), 0.78, 0.7, -0.35), shade(c, -0.12)),
+      paint(at(rbox(0.25, 0.5, 0.9, 0.1), -0.78, 0.7, -0.35), shade(c, -0.12)),
+      paint(at(new THREE.TorusGeometry(0.42, 0.1, 8, 20), 0, 0.85, -1.15), DARK),
+      paint(at(new THREE.CylinderGeometry(0.36, 0.36, 0.12, 16), 0, 0.85, -1.15, 0, Math.PI / 2), CHROME),
+      paint(at(rbox(0.8, 0.6, 0.18, 0.09), 0, 1.0, -0.62), DARK),
+      paint(at(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6), 0, 0.88, 0.45, 0, -0.9), DARK),
+    ],
+  },
+  // Brick: a little tow truck, boxy bonnet, bull bar and twin exhaust stacks. Shoves others aside.
+  brick: {
+    front: { r: 0.44, w: 0.4, x: 0.8, z: 0.85 },
+    rear: { r: 0.46, w: 0.46, x: 0.82, z: -0.8 },
+    steer: [1.05, 0.25], seat: [0.62, -0.15],
+    exhausts: [new THREE.Vector3(0.62, 1.85, -0.55), new THREE.Vector3(-0.62, 1.85, -0.55)],
+    parts: (c) => [
+      paint(at(rbox(1.5, 0.5, 2.6, 0.14), 0, 0.68, 0), c),
+      paint(at(rbox(1.35, 0.55, 0.85, 0.14), 0, 1.15, 0.85), shade(c, 0.05)),
+      paint(at(rbox(1.1, 0.12, 0.6, 0.05), 0, 1.45, 0.85), shade(c, -0.15)),
+      paint(at(rbox(1.5, 0.5, 0.14, 0.05), 0, 1.0, -1.25), shade(c, -0.12)),
+      paint(at(rbox(0.14, 0.5, 1.2, 0.05), 0.72, 1.0, -0.7), shade(c, -0.12)),
+      paint(at(rbox(0.14, 0.5, 1.2, 0.05), -0.72, 1.0, -0.7), shade(c, -0.12)),
+      paint(at(new THREE.TorusGeometry(0.6, 0.07, 8, 18, Math.PI), 0, 0.55, 1.4, 0, 0, 0), CHROME),
+      paint(at(rbox(1.6, 0.22, 0.2, 0.08), 0, 0.5, 1.42), CHROME),
+      paint(at(new THREE.CylinderGeometry(0.08, 0.09, 1.2, 10), 0.62, 1.25, -0.55), CHROME),
+      paint(at(new THREE.CylinderGeometry(0.08, 0.09, 1.2, 10), -0.62, 1.25, -0.55), CHROME),
+      paint(at(rbox(0.9, 0.55, 0.2, 0.09), 0, 1.0, -0.42), DARK),
+      paint(at(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6), 0, 0.9, 0.42, 0, -0.9), DARK),
+    ],
+  },
+  // Moto: a chunky little bike, the robot astride it, one pipe. Sharp but light.
+  moto: {
+    front: { r: 0.42, w: 0.2, x: 0, z: 0.82 },
+    rear: { r: 0.44, w: 0.24, x: 0, z: -0.78 },
+    steer: [1.05, 0.45], seat: [0.62, -0.25],
+    exhausts: [new THREE.Vector3(0.28, 0.45, -1.0)],
+    parts: (c) => [
+      paint(at(rbox(0.42, 0.45, 1.5, 0.18), 0, 0.68, 0), c),
+      paint(at(rbox(0.5, 0.35, 0.6, 0.17), 0, 0.98, 0.35), shade(c, 0.08)),
+      paint(at(rbox(0.46, 0.14, 0.7, 0.07), 0, 0.92, -0.35), DARK),
+      paint(at(rbox(0.3, 0.5, 0.12, 0.05), 0, 1.0, 0.85, 0, -0.3), shade(c, -0.1)),
+      paint(at(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), 0, 1.15, 0.62, 0, 0, Math.PI / 2), CHROME),
+      paint(at(new THREE.SphereGeometry(0.1, 10, 8), 0, 1.0, 0.95), 0xfff6c8),
+      paint(at(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), 0.16, 0.6, 0.55, 0, 0.5), CHROME),
+      paint(at(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), -0.16, 0.6, 0.55, 0, 0.5), CHROME),
+      ...pipe(0.28, 0.45, -0.75, 0.5, 0.07),
+    ],
+  },
 };
 
 const tyreGeos = new Map<string, THREE.BufferGeometry>();
 
 /** One wheel (tyre, rim, hub) at the origin, axle along x. side flips the hub to the outside. */
-function wheelGeo(r: number, w: number, color: THREE.Color, side: number): THREE.BufferGeometry {
+function wheelGeo(r: number, w: number, color: THREE.Color, side: number, pads = false): THREE.BufferGeometry {
+  if (pads) return merge([ // a glowing hover pad: bright core in a dark ring (bright enough to bloom)
+    paint(at(new THREE.CylinderGeometry(r * 1.6, r * 1.8, r * 0.6, 14), 0, 0, 0), DARK),
+    paint(at(new THREE.SphereGeometry(r * 1.2, 12, 8).scale(1, 0.5, 1), 0, -r * 0.2, 0), 0x7df9ff),
+  ]);
   return merge([
     paint(tyre(r, w), TYRE),
     paint(at(new THREE.CylinderGeometry(r * 0.6, r * 0.6, w * 0.9, 14), 0, 0, 0, 0, 0, Math.PI / 2), CHROME),
@@ -92,7 +171,7 @@ function wheelGeo(r: number, w: number, color: THREE.Color, side: number): THREE
 
 /** extra: parts in seat space (the driver's body), merged into the kart's shell to save draw calls. */
 export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.BufferGeometry[] = []): KartModel {
-  const spec = SPECS[vehicle] ?? SPECS.buggy!, c = new THREE.Color(color);
+  const spec = SPECS[vehicle], c = new THREE.Color(color);
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   // The steering wheel is part of the shell too: tilted on its column.
@@ -105,7 +184,7 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   const make = (side: number, f: Spec['front']) => {
     const k = `${key}:${f.r}:${side}`;
     let g = tyreGeos.get(k);
-    if (!g) tyreGeos.set(k, (g = shared(wheelGeo(f.r, f.w, c, side))));
+    if (!g) tyreGeos.set(k, (g = shared(wheelGeo(f.r, f.w, c, side, spec.pads))));
     const m = new THREE.Mesh(g, TOON.solid);
     return m;
   };
@@ -120,8 +199,8 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
     wheels.push(w);
   }
   // Rear axle: both rear wheels in one mesh, spun together.
-  const rl = wheelGeo(spec.rear.r, spec.rear.w, c, -1).translate(-spec.rear.x, 0, 0);
-  const rr = wheelGeo(spec.rear.r, spec.rear.w, c, 1).translate(spec.rear.x, 0, 0);
+  const rl = wheelGeo(spec.rear.r, spec.rear.w, c, -1, spec.pads).translate(-spec.rear.x, 0, 0);
+  const rr = wheelGeo(spec.rear.r, spec.rear.w, c, 1, spec.pads).translate(spec.rear.x, 0, 0);
   const rear = new THREE.Mesh(merge([rl, rr]), TOON.solid);
   rear.position.set(0, spec.rear.r, spec.rear.z);
   body.add(rear);
@@ -130,9 +209,9 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   const seat = new THREE.Object3D();
   seat.position.set(0, spec.seat[0], spec.seat[1]);
   body.add(seat);
-  return { root, body, wheels, frontPivots, seat, exhausts: spec.exhausts };
+  return { root, body, wheels: spec.pads ? [] : wheels, frontPivots, seat, exhausts: spec.exhausts }; // hover pads don't roll
 }
 
 
 /** Exhaust pipe ends in kart space (forward +z), for boost flames. */
-export const exhaustsFor = (vehicle: VehicleId) => (SPECS[vehicle] ?? SPECS.buggy!).exhausts;
+export const exhaustsFor = (vehicle: VehicleId) => SPECS[vehicle].exhausts;
