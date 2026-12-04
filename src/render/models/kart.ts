@@ -31,7 +31,7 @@ const pipe = (x: number, y: number, z: number, len: number, r: number) => [
   paint(at(new THREE.TorusGeometry(r * 1.05, r * 0.3, 6, 12), x, y, z - len / 2), DARK),
 ];
 
-const SPECS: Record<VehicleId, Spec> = {
+const SPECS: Partial<Record<VehicleId, Spec>> = { // TEMP: new vehicles fall back to the Buggy until their models land (content Task 5)
   // Buggy: a short rounded tub, chunky bumpers, side pods, roll hoop and a little wing. Nimble.
   buggy: {
     front: { r: 0.36, w: 0.32, x: 0.74, z: 0.74 },
@@ -92,7 +92,7 @@ function wheelGeo(r: number, w: number, color: THREE.Color, side: number): THREE
 
 /** extra: parts in seat space (the driver's body), merged into the kart's shell to save draw calls. */
 export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.BufferGeometry[] = []): KartModel {
-  const spec = SPECS[vehicle], c = new THREE.Color(color);
+  const spec = SPECS[vehicle] ?? SPECS.buggy!, c = new THREE.Color(color);
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   // The steering wheel is part of the shell too: tilted on its column.
@@ -135,4 +135,4 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
 
 
 /** Exhaust pipe ends in kart space (forward +z), for boost flames. */
-export const exhaustsFor = (vehicle: VehicleId) => SPECS[vehicle].exhausts;
+export const exhaustsFor = (vehicle: VehicleId) => (SPECS[vehicle] ?? SPECS.buggy!).exhausts;

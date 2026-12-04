@@ -34,6 +34,10 @@ const OFFROAD = 0.45;
 const BOOST = 1.35;
 const WALL_LOSS = 0.6; // fraction of speed lost hitting a wall head-on
 const SPEED_UNDERSTEER = 0.35; // fraction of turn rate lost at top speed
+const BOOST_PAD = 0.8; // seconds of boost from a pad
+const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
+const ICE_GRIP = 0.45;
+const LAVA_BACK = 25; // metres before the last safe spot
 
 export function driftTier(charge: number): 0 | 1 | 2 | 3 {
   return charge >= DRIFT_TIERS[2] ? 3 : charge >= DRIFT_TIERS[1] ? 2 : charge >= DRIFT_TIERS[0] ? 1 : 0;
@@ -51,8 +55,8 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
   return k;
 }
 
-function respawn(k: KartState, track: Track) {
-  Object.assign(k, spawnKart(track, Number.isFinite(k.safeS) ? k.safeS : 0, 0));
+function respawn(k: KartState, track: Track, back = 0) {
+  Object.assign(k, spawnKart(track, Number.isFinite(k.safeS) ? k.safeS - back : 0, 0));
 }
 
 const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; };
@@ -62,6 +66,10 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   if (!Object.values(k).every((n) => typeof n !== 'number' || Number.isFinite(n))) return respawn(k, track);
 
   let { steer, gas, brake } = input;
+  // The surface under us (from last tick's position): boost pads, ice, conveyor belts.
+  const zone = k.air ? null : track.zoneAt(k.s, k.lateral);
+  if (zone === 'boost') k.boost = Math.max(k.boost, BOOST_PAD);
+  if (zone === 'belt') k.speed = Math.min(v.top * 1.25, k.speed + BELT * DT);
   steer = Math.max(-1, Math.min(1, Number.isFinite(steer) ? steer : 0));
 
   if (k.spin > 0) {
@@ -106,7 +114,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       k.slip += (-k.driftDir * k.speed * 0.15 - k.slip) * 0.2; // the back steps out
     }
     // Less grip at speed: fast karts must lift or drift through tight corners.
-    const grip = v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - SPEED_UNDERSTEER * Math.min(1, Math.abs(k.speed) / v.top));
+    const grip = (zone === 'ice' ? ICE_GRIP : 1) * v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - SPEED_UNDERSTEER * Math.min(1, Math.abs(k.speed) / v.top));
     k.heading -= v.turn * eff * mult * grip * Math.sign(k.speed) * DT;
   }
 
@@ -163,5 +171,8 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   }
   if (k.y < p.y - 10) return respawn(k, track);
 
+  // Lava: touch it on the ground and you're put back at the last safe spot.
+  const under = track.zoneAt(k.s, k.lateral);
+  if (!k.air && under === 'lava') return respawn(k, track, LAVA_BACK); // well back, for a run-up at the jump
   if (!k.air) k.safeS = k.s; // anywhere drivable (the shoulder too), so a respawn never sends you far back
 }
