@@ -31,3 +31,16 @@ test('occasional hitches below 15% of frames are tolerated', () => {
 test('a forced quality never changes', () => {
   assert.deepEqual(feed(new Governor(1, true), 40, 2000), []);
 });
+
+test('a 30 Hz or 50 Hz screen at full speed is not mistaken for a slow GPU', () => {
+  const g30 = new Governor(0, false); g30.setInterval(1000 / 30);
+  assert.deepEqual(feed(g30, 1000 / 30, 2000), []);
+  const g50 = new Governor(0, false); g50.setInterval(20);
+  assert.deepEqual(feed(g50, 20, 2000), []);
+  assert.ok(feed(g50, 40, 400).length > 0, 'but dropping to 25 fps on it still steps down');
+});
+
+test('a 144 Hz screen still judges against 60 fps (the game aims for 60)', () => {
+  const g = new Governor(0, false); g.setInterval(1000 / 144);
+  assert.deepEqual(feed(g, 15, 2000), []);
+});

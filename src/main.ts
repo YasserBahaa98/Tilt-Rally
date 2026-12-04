@@ -110,7 +110,8 @@ const act = (a: LobbyAction) => (lobby = lobbyReduce(lobby, a));
 for (let i = 0; i < Math.min(2, Number(params.get('keys') ?? 0)); i++) act({ t: 'join', slot: 101 + i });
 const dummies = Math.min(6, Number(params.get('dummies') ?? 0));
 for (let i = 0; i < dummies; i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
-remote.onjoin = (p) => act({ t: 'join', slot: p.slot });
+const joinedAt = new Map<number, number>();
+remote.onjoin = (p) => { joinedAt.set(p.slot, performance.now()); act({ t: 'join', slot: p.slot }); };
 remote.onleave = (p) => act({ t: 'leave', slot: p.slot });
 
 // ---- Screens ----
@@ -163,7 +164,9 @@ function toGarage() {
 
 /** A menu button from a seat: phone buttons, keyboard keys, and tilt steps (next/prev). */
 function press(slot: number, b: Button | 'next' | 'prev') {
-  const since = performance.now() - enteredAt;
+  const now = performance.now(), since = now - enteredAt;
+  // A press carried over from the last screen, or from a phone that just came back holding Gas, doesn't count.
+  if (since < 400 || now - (joinedAt.get(slot) ?? 0) < 400) return;
   if (mode === 'title' && b === 'gas') { SFX.confirm(audio); go('garage'); }
   else if (mode === 'garage') {
     const s = lobby.seats.find((x) => x.slot === slot);
@@ -171,7 +174,7 @@ function press(slot: number, b: Button | 'next' | 'prev') {
     if (b === 'gas' && !s.ready) { SFX.confirm(audio); act({ t: 'ready', slot }); }
     else if (b === 'brake' && s.ready) { SFX.back(audio); act({ t: 'unready', slot }); }
     else if ((b === 'next' || b === 'prev') && !s.ready) { SFX.move(audio); act({ t: b, slot }); }
-  } else if (mode === 'tracks' && slot === chooser(lobby.seats) && since > 400) {
+  } else if (mode === 'tracks' && slot === chooser(lobby.seats)) {
     if (b === 'next' || b === 'prev') { SFX.move(audio); menu = menuReduce(menu, { t: b }, openCourses()); setCourse(menu.track); }
     else if (b === 'item') { SFX.move(audio); menu = menuReduce(menu, { t: 'laps' }, openCourses()); }
     else if (b === 'gas') { SFX.confirm(audio); startRace(); }
@@ -224,6 +227,7 @@ const snap = (k: KartState) => ({ ...k });
 function startRace() {
   const seats = lobby.seats.filter((s) => s.connected);
   if (seats.length === 0) return;
+  governor.setInterval(menuInterval()); // judge the race against this screen's refresh rate
   go('race');
   race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0, menu.laps);
   layer = new THREE.Group();
@@ -324,6 +328,9 @@ function placeMenuCam(time: number, aspect: number) {
 
 // ---- Frame loop ----
 let acc = 0, last = performance.now(), size = '', autoAt = 0;
+// The screen's frame interval, from recent menu frames (median, so hitches don't count).
+const menuDeltas: number[] = [];
+const menuInterval = () => { const s = [...menuDeltas].sort((a, b) => a - b); return s[s.length >> 1] ?? 1000 / 60; };
 const stats = params.has('stats') ? makeStats(ui, renderer) : null;
 
 function frame(now: number) {
@@ -336,6 +343,7 @@ function frame(now: number) {
   post.begin();
   renderer.info.reset();
   menuTilt(now);
+  if (mode !== 'race') { menuDeltas.push(dt * 1000); if (menuDeltas.length > 120) menuDeltas.shift(); }
 
   if (mode === 'title') titleView?.render(lobby.seats.filter((s) => s.connected).map((s) => tag(s.slot)));
   if (mode === 'garage') {
