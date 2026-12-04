@@ -17,6 +17,8 @@ import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts } from './render/karts.ts';
 import { layout } from './render/layout.ts';
 import { Post } from './render/post.ts';
+import { Governor, STEPS, type Step } from './render/quality.ts';
+import { LOOK } from './render/style.ts';
 import { speedAmount } from './render/speed.ts';
 import { VEHICLES } from './sim/vehicles.ts';
 import { buildWorld } from './render/world/index.ts';
@@ -41,10 +43,24 @@ renderer.setScissorTest(true);
 renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const quality = params.get('quality') === 'low' ? 'low' : 'high';
-const world = buildWorld(track, scene, quality);
-const post = new Post(renderer, quality);
-const renderScale = Math.min(1, Math.max(0.5, Number(params.get('scale') ?? 1)));
+// Quality: starts on High and steps down by itself if race frames run slow (?quality=low|high forces it).
+const forced = params.get('quality');
+const governor = new Governor(forced === 'low' ? 1 : 0, forced === 'low' || forced === 'high');
+let step = STEPS[governor.step];
+let world = buildWorld(track, scene, step.quality);
+const post = new Post(renderer, step.quality);
+const scaleParam = params.has('scale') ? Math.min(1, Math.max(0.5, Number(params.get('scale')))) : null;
+let raceFrames = 0;
+function applyStep(s: Step) {
+  step = s;
+  post.setQuality(s.quality);
+  post.blurOn = s.cut < 2;
+  LOOK.particles = s.cut >= 1 ? 0.5 : 1;
+  LOOK.flatSea = s.cut >= 3;
+  // Dropping to Low swaps in a world with fewer props and no scenery outlines (a one-off hitch).
+  if (world.quality !== s.quality) { world.dispose(); world = buildWorld(track, scene, s.quality); }
+}
+applyStep(step);
 
 // Sound starts on the first click or key press on the laptop (browsers block it until then).
 const audio = new AudioEngine();
@@ -141,6 +157,7 @@ function startRace() {
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
   speedFx = race.racers.map(() => 0);
+  raceFrames = 0;
   // Compile every shader now (orbs, mines, flames, sparks...), not mid-race the first time one shows up.
   renderer.compile(scene, cams[0].camera);
   hud = mountHud(ui, track);
@@ -212,7 +229,7 @@ function frame(now: number) {
   last = now;
   const w = innerWidth, h = innerHeight, time = now / 1000;
   if (size !== `${w}x${h}`) { renderer.setSize(w, h); size = `${w}x${h}`; }
-  post.setSize(w, h, renderScale);
+  post.setSize(w, h, scaleParam ?? step.scale);
   post.begin();
   renderer.info.reset();
 
@@ -225,6 +242,8 @@ function frame(now: number) {
 
   world.update(race, time);
   if (race && karts && fx) {
+    // Judge the machine on race frames only, after the countdown (warm-up, and every kart bunched in every view).
+    if (mode === 'race' && ++raceFrames > 240) { const s = governor.frame(dt * 1000); if (s !== null) applyStep(STEPS[s]); }
     const run = ticksToRun(acc + dt * 1000);
     acc = run.accMs;
     frameEvents.length = 0;
@@ -288,4 +307,4 @@ function frame(now: number) {
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
 Object.assign(window, { remote, frame, keys, renderer, scene, audio });
-Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams } });
+Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams }, qualityStep: { get: () => governor.step } });
