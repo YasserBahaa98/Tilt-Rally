@@ -22,6 +22,8 @@ import { VEHICLES } from './sim/vehicles.ts';
 import { buildWorld } from './render/world/index.ts';
 import { coast } from './tracks/coast.ts';
 import { makeStats } from './stats.ts';
+import { AudioEngine } from './audio/engine.ts';
+import { makeRaceAudio } from './audio/race-audio.ts';
 
 const params = new URLSearchParams(location.search);
 const ui = document.getElementById('ui')!;
@@ -43,6 +45,14 @@ const world = buildWorld(track, scene, quality);
 const post = new Post(renderer, quality);
 const renderScale = Math.min(1, Math.max(0.5, Number(params.get('scale') ?? 1)));
 post.blurOn = !params.has('noblur');
+
+// Sound starts on the first click or key press on the laptop (browsers block it until then).
+const audio = new AudioEngine();
+const soundHint = Object.assign(document.createElement('div'), { className: 'soundhint chunky', textContent: 'Click or press any key for sound' });
+ui.append(soundHint);
+const unlock = () => { audio.unlock(); if (audio.ctx) soundHint.remove(); };
+addEventListener('pointerdown', unlock);
+addEventListener('keydown', unlock);
 
 const keys = new Set<string>();
 addEventListener('keydown', (e) => keys.add(e.code));
@@ -107,6 +117,7 @@ let race: Race | null = null;
 let layer: THREE.Group | null = null;
 let karts: ReturnType<typeof buildKarts> | null = null;
 let fx: ReturnType<typeof buildFx> | null = null;
+let raceAudio: ReturnType<typeof makeRaceAudio> | null = null;
 let hud: ReturnType<typeof mountHud> | null = null;
 let cams: ChaseCam[] = [];
 let filters: SteerFilter[] = [];
@@ -130,6 +141,9 @@ function startRace() {
   prev = race.racers.map((r) => snap(r.k));
   speedFx = race.racers.map(() => 0);
   hud = mountHud(ui, track);
+  // Each engine is panned by its view's screen column.
+  const rects = layout(race.racers.length, innerWidth, innerHeight);
+  raceAudio = makeRaceAudio(audio, race.racers.length, (i) => (rects[i] ? ((rects[i].x + rects[i].w / 2) / innerWidth * 2 - 1) * 0.7 : 0));
   lobbyView.destroy();
   mode = 'race';
 }
@@ -151,7 +165,8 @@ function toLobby() {
     scene.remove(layer);
     layer.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
   }
-  race = null; layer = null; karts = null; fx = null;
+  raceAudio?.stop();
+  race = null; layer = null; karts = null; fx = null; raceAudio = null;
   // Seat whoever's connected now (latecomers, phones that came back); dummies stay ready.
   const phones = remote.players.map((p, i) => ({ slot: i + 1, connected: !!p?.connected }));
   lobby = lobbySync(lobbyAfterRace(lobby), phones);
@@ -229,6 +244,7 @@ function frame(now: number) {
 
     karts.update(race, prev, alpha, dt);
     fx.update(race, prev, alpha, dt, time, frameEvents);
+    raceAudio?.update(race, frameEvents, dt);
     const rects = layout(race.racers.length, w, h);
     rects.forEach((r, i) => {
       const k = race!.racers[i].k, p = prev[i];
@@ -268,5 +284,5 @@ function frame(now: number) {
 }
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
-Object.assign(window, { remote, frame, keys, renderer, scene });
+Object.assign(window, { remote, frame, keys, renderer, scene, audio });
 Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams } });

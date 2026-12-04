@@ -1,0 +1,65 @@
+// Race sound: an engine and a drift screech per kart (panned by its view's screen column), and the
+// effects for this frame's race events. Only the events of ticks run this frame play, so a long
+// stall can't release a burst of queued sounds.
+import { driftTier } from '../sim/kart.ts';
+import { COUNTDOWN, type Race, type RaceEvent } from '../sim/race.ts';
+import { VEHICLES } from '../sim/vehicles.ts';
+import type { AudioEngine } from './engine.ts';
+import { SFX, screechVoice } from './sfx.ts';
+import { engineParams, engineVoice, type EngineVoice } from './voices.ts';
+
+export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: number) => number) {
+  let engines: (EngineVoice | null)[] = [];
+  let screeches: (ReturnType<typeof screechVoice>)[] = [];
+  let lastTick = -1;
+  const wasAir: boolean[] = [], rolling: number[] = [];
+
+  return {
+    update(race: Race, events: RaceEvent[], _dt: number) {
+      if (!a.ctx) { lastTick = race.tick; return; }
+      if (engines.length === 0) {
+        engines = race.racers.map((_, i) => engineVoice(a, panFor(i)));
+        screeches = race.racers.map((_, i) => screechVoice(a, panFor(i)));
+      }
+      const seatIdx = (seat: number) => race.racers.findIndex((r) => r.seat === seat);
+      const pan = (seat: number) => panFor(Math.max(0, seatIdx(seat)));
+
+      // Countdown beeps on 3, 2, 1 (GO comes as an event).
+      for (let t = lastTick + 1; t <= race.tick && lastTick >= 0; t++)
+        if (t < COUNTDOWN && t % (COUNTDOWN / 3) === 0) SFX.countBeep(a);
+      lastTick = race.tick;
+
+      race.racers.forEach((r, i) => {
+        const k = r.k;
+        engines[i]?.set(engineParams(Math.abs(k.speed), VEHICLES[r.vehicle].top, k.boost > 0, kartCount));
+        screeches[i]?.set(k.driftDir !== 0 && !k.air, driftTier(k.driftCharge));
+        if (wasAir[i] && !k.air) SFX.land(a, panFor(i));
+        if (!wasAir[i] && k.air && k.vy > 3) SFX.boing(a, panFor(i));
+        wasAir[i] = k.air;
+        // Roulette: a tick every 4 sim ticks while it spins, a ding when it lands.
+        const was = rolling[i] ?? 0;
+        if (r.itemIn > 0 && Math.floor(r.itemIn / 4) !== Math.floor(was / 4)) SFX.rouletteTick(a, panFor(i));
+        if (was > 0 && r.itemIn === 0 && r.item) SFX.itemReady(a, panFor(i));
+        rolling[i] = r.itemIn;
+      });
+
+      for (const e of events) {
+        switch (e.t) {
+          case 'go': SFX.go(a); break;
+          case 'pickup': SFX.pickup(a, pan(e.seat)); break;
+          case 'fire': (e.kind === 'nitro' ? SFX.nitro : e.kind === 'orb' ? SFX.orb : SFX.mine)(a, pan(e.seat)); break;
+          case 'hit': SFX.hit(a, pan(e.seat)); break;
+          case 'boost': if (e.tier > 0) { SFX.tierPing(a, e.tier, pan(e.seat)); SFX.boost(a, pan(e.seat)); } break;
+          case 'wall': SFX.thud(a, pan(e.seat)); break;
+          case 'lap': (e.lap === race.track.def.laps - 1 ? SFX.finalLap : SFX.lap)(a); break;
+          case 'finish': SFX.finish(a); break;
+        }
+      }
+    },
+    stop() {
+      for (const e of engines) e?.stop();
+      for (const s of screeches) s?.stop();
+      engines = []; screeches = [];
+    },
+  };
+}
