@@ -86,9 +86,9 @@ test('a kart flung far off the track, or with NaN state, is put back on the road
 
 test("flat out over Sunset Coast's crest, the kart leaves the ground and lands again", async () => {
   const { buildTrack } = await import('../src/sim/track.ts');
-  const { sunset } = await import('../src/tracks/sunset.ts');
+  const { coast } = await import('../src/tracks/coast.ts');
   const { autopilot } = await import('../src/sim/input.ts');
-  const t = buildTrack(sunset), k = spawnKart(t, 0, 0);
+  const t = buildTrack(coast), k = spawnKart(t, 0, 0);
   let air = 0, flights = 0, wasAir = false;
   for (let i = 0; i < ticks(70); i++) {
     stepKart(k, autopilot(k, t), v, t);
@@ -134,9 +134,9 @@ test('releasing a drift without gas (e.g. a dropped phone) gives no mini-turbo',
 
 test('Buggy and Hot Rod lap Sunset Coast within 5% of each other (wide turns cost the Hot Rod)', async () => {
   const { buildTrack } = await import('../src/sim/track.ts');
-  const { sunset } = await import('../src/tracks/sunset.ts');
+  const { coast } = await import('../src/tracks/coast.ts');
   const { autopilot } = await import('../src/sim/input.ts');
-  const t = buildTrack(sunset);
+  const t = buildTrack(coast);
   const lap = (id: 'buggy' | 'hotrod') => {
     const k = spawnKart(t, 0, 0);
     let dist = 0, prev = k.s;

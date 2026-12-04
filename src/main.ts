@@ -17,12 +17,12 @@ import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts } from './render/karts.ts';
 import { layout } from './render/layout.ts';
 import { buildWorld } from './render/world.ts';
-import { sunset } from './tracks/sunset.ts';
+import { coast } from './tracks/coast.ts';
 import { makeStats } from './stats.ts';
 
 const params = new URLSearchParams(location.search);
 const ui = document.getElementById('ui')!;
-const track = buildTrack(sunset);
+const track = buildTrack(coast);
 
 const remote = new ThreeRemote({
   server: import.meta.env.VITE_SERVER ?? 'ws://localhost:8787',

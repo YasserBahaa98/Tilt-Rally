@@ -4,10 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Tilt Rally</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet" />
   <style>
     html, body { margin: 0; height: 100%; background: #0b0f1a; overflow: hidden; color: #fff; font: 700 16px system-ui, sans-serif; }
     canvas { display: block; }
-    #ui { position: fixed; inset: 0; pointer-events: none; }
+    #ui { position: fixed; inset: 0; pointer-events: none; font-family: 'Lilita One', system-ui, sans-serif; font-weight: 400; }
+    .chunky { paint-order: stroke fill; -webkit-text-stroke: 0.14em #1d1b2e; text-shadow: 0 0.08em 0 #1d1b2e; letter-spacing: 0.02em; }
     #ui a { pointer-events: auto; }
     .title { margin: 0; font: italic 900 clamp(40px, 6vw, 96px)/0.9 system-ui, sans-serif; letter-spacing: -0.02em;
       background: linear-gradient(180deg, #fff3c4, #ff9a3c 60%, #e94f37); -webkit-background-clip: text; background-clip: text; color: transparent;

@@ -85,8 +85,8 @@ test('same seed + same inputs = same race (needed for online play and tests)', (
 
 test('a respawn after driving the shoulder over the line gives no free lap', async () => {
   const { buildTrack } = await import('../src/sim/track.ts');
-  const { sunset } = await import('../src/tracks/sunset.ts');
-  const t = buildTrack(sunset);
+  const { coast } = await import('../src/tracks/coast.ts');
+  const t = buildTrack(coast);
   const r = new Race(t, [{ seat: 1, vehicle: 'buggy' }], 6);
   toGo(r);
   const me = r.racers[0];
