@@ -3,7 +3,7 @@ import { COUNTDOWN, type Racer } from './sim/race.ts';
 import { VEHICLES } from './sim/vehicles.ts';
 import type { Lobby } from './lobby.ts';
 
-export const seatColor = (slot: number, colors: string[]) => (slot >= 201 ? '#8a8f98' : slot >= 101 ? (slot === 101 ? '#ffffff' : '#9aa0a6') : colors[slot - 1]);
+export const seatColor = (slot: number, colors: string[]) => (slot >= 201 ? colors[(slot - 201) % colors.length] : slot >= 101 ? (slot === 101 ? '#ffffff' : '#9aa0a6') : colors[slot - 1]);
 export const seatName = (slot: number) => (slot >= 201 ? `CPU${slot - 200}` : slot >= 101 ? `K${slot - 100}` : `P${slot}`);
 const el = (tag: string, cls: string, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 

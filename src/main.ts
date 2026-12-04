@@ -205,7 +205,7 @@ function frame(now: number) {
     if (mode === 'results') resultsView?.render(race.standings(), now - resultsAt > 3000);
     const alpha = acc / STEP_MS;
     world.update(race, time);
-    karts.update(race, prev, alpha);
+    karts.update(race, prev, alpha, dt);
     fx.update(race, prev, alpha, dt, time);
     const rects = layout(race.racers.length, w, h);
     rects.forEach((r, i) => {
@@ -244,5 +244,5 @@ function frame(now: number) {
 }
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
-Object.assign(window, { remote, frame, keys, renderer });
-Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode } });
+Object.assign(window, { remote, frame, keys, renderer, scene });
+Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams } });

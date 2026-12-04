@@ -1,0 +1,142 @@
+// Kart bodies made from rounded parts. Each vehicle is one merged body mesh (with an outline),
+// plus wheels and a steering wheel that animate. Forward is +z, the ground is y = 0.
+import * as THREE from 'three';
+import type { VehicleId } from '../../sim/vehicles.ts';
+import { at, merge, paint, rbox, shade, tyre } from '../geo.ts';
+import { TOON, outline } from '../style.ts';
+
+export interface KartModel {
+  root: THREE.Group;
+  body: THREE.Group;            // leans and squashes; holds everything but the shadow
+  wheels: THREE.Object3D[];     // spin around x: [front left, front right, rear axle]
+  frontPivots: THREE.Object3D[]; // turn around y with the steering
+  steering: THREE.Object3D;     // the steering wheel, turns around its column
+  seat: THREE.Object3D;         // where the driver sits
+  exhausts: THREE.Vector3[];    // pipe ends, in kart space, for boost flames
+}
+
+const WHITE = 0xf4f1ea, DARK = 0x2a2b36, CHROME = 0xc9d0dc, TYRE = 0x26252e;
+
+interface Spec {
+  front: { r: number; w: number; x: number; z: number };
+  rear: { r: number; w: number; x: number; z: number };
+  parts(color: THREE.Color): THREE.BufferGeometry[];
+  steer: [y: number, z: number];
+  seat: [y: number, z: number];
+  exhausts: THREE.Vector3[];
+}
+
+const pipe = (x: number, y: number, z: number, len: number, r: number) => [
+  paint(at(new THREE.CylinderGeometry(r, r * 1.15, len, 12), x, y, z, 0, Math.PI / 2), CHROME),
+  paint(at(new THREE.TorusGeometry(r * 1.05, r * 0.3, 6, 12), x, y, z - len / 2), DARK),
+];
+
+const SPECS: Record<VehicleId, Spec> = {
+  // Buggy: a short rounded tub, chunky bumpers, side pods, roll hoop and a little wing. Nimble.
+  buggy: {
+    front: { r: 0.36, w: 0.32, x: 0.74, z: 0.74 },
+    rear: { r: 0.42, w: 0.4, x: 0.78, z: -0.72 },
+    steer: [0.98, 0.22], seat: [0.55, -0.28],
+    exhausts: [new THREE.Vector3(0.32, 0.55, -1.2), new THREE.Vector3(-0.32, 0.55, -1.2)],
+    parts: (c) => [
+      paint(at(rbox(1.25, 0.42, 1.85, 0.2), 0, 0.55, 0), c),                    // tub
+      paint(at(rbox(0.95, 0.3, 0.6, 0.14), 0, 0.52, 0.95), shade(c, 0.06)),       // nose
+      paint(at(rbox(0.3, 0.3, 1.0, 0.13), 0.7, 0.48, 0.0), shade(c, -0.12)),      // side pods
+      paint(at(rbox(0.3, 0.3, 1.0, 0.13), -0.7, 0.48, 0.0), shade(c, -0.12)),
+      paint(at(rbox(1.55, 0.22, 0.26, 0.1), 0, 0.36, 1.22), WHITE),               // bumpers
+      paint(at(rbox(1.45, 0.22, 0.26, 0.1), 0, 0.36, -1.12), WHITE),
+      paint(at(rbox(0.46, 0.22, 0.05, 0.04), 0, 0.58, 1.26), WHITE),             // number plate
+      paint(at(rbox(0.75, 0.62, 0.2, 0.09), 0, 0.92, -0.55), DARK),              // seat back
+      paint(at(new THREE.TorusGeometry(0.5, 0.06, 8, 18, Math.PI), 0, 0.82, -0.7), DARK), // roll hoop
+      paint(at(rbox(0.6, 0.34, 0.42, 0.12), 0, 0.84, -0.92), CHROME),             // engine
+      paint(at(rbox(1.5, 0.07, 0.36, 0.035), 0, 1.28, -1.02), shade(c, -0.05)),   // wing
+      paint(at(rbox(0.06, 0.4, 0.14, 0.03), 0.42, 1.08, -1.0), DARK),
+      paint(at(rbox(0.06, 0.4, 0.14, 0.03), -0.42, 1.08, -1.0), DARK),
+      paint(at(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6), 0, 0.82, 0.4, 0, -0.9), DARK), // steering column
+      ...pipe(0.32, 0.55, -1.0, 0.45, 0.08), ...pipe(-0.32, 0.55, -1.0, 0.45, 0.08),
+    ],
+  },
+  // Hot Rod: long and low, a chrome engine and blower out front, fat rear tyres. Fast, wide turns.
+  hotrod: {
+    front: { r: 0.32, w: 0.26, x: 0.7, z: 1.05 },
+    rear: { r: 0.5, w: 0.5, x: 0.82, z: -0.8 },
+    steer: [0.95, 0.05], seat: [0.5, -0.45],
+    exhausts: [new THREE.Vector3(0.62, 0.5, -0.2), new THREE.Vector3(-0.62, 0.5, -0.2)],
+    parts: (c) => [
+      paint(at(rbox(1.15, 0.36, 2.5, 0.17), 0, 0.5, 0.05), c),                    // long body
+      paint(at(rbox(0.9, 0.32, 1.05, 0.15), 0, 0.72, 0.75), shade(c, 0.05)),      // bonnet
+      paint(at(rbox(0.6, 0.34, 0.5, 0.1), 0, 0.98, 0.78), CHROME),                // engine
+      paint(at(rbox(0.42, 0.22, 0.32, 0.08), 0, 1.22, 0.78), shade(CHROME, -0.15)), // blower
+      paint(at(rbox(0.5, 0.06, 0.4, 0.03), 0, 1.36, 0.78), DARK),                // intake
+      paint(at(rbox(1.0, 0.22, 0.22, 0.1), 0, 0.42, 1.4), CHROME),               // grille bumper
+      paint(at(rbox(1.3, 0.2, 0.24, 0.1), 0, 0.38, -1.25), WHITE),               // rear bumper
+      paint(at(rbox(0.9, 0.55, 0.2, 0.09), 0, 0.88, -0.75), DARK),              // seat back
+      paint(at(rbox(0.3, 0.2, 0.9, 0.09), 0.62, 0.45, 0.3), shade(c, -0.15)),    // running boards
+      paint(at(rbox(0.3, 0.2, 0.9, 0.09), -0.62, 0.45, 0.3), shade(c, -0.15)),
+      paint(at(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6), 0, 0.8, 0.25, 0, -1.0), DARK),
+      ...pipe(0.62, 0.5, 0.05, 0.55, 0.07), ...pipe(-0.62, 0.5, 0.05, 0.55, 0.07), // side pipes
+    ],
+  },
+};
+
+const tyreGeos = new Map<string, THREE.BufferGeometry>();
+
+/** One wheel (tyre, rim, hub) at the origin, axle along x. side flips the hub to the outside. */
+function wheelGeo(r: number, w: number, color: THREE.Color, side: number): THREE.BufferGeometry {
+  return merge([
+    paint(tyre(r, w), TYRE),
+    paint(at(new THREE.CylinderGeometry(r * 0.6, r * 0.6, w * 0.9, 14), 0, 0, 0, 0, 0, Math.PI / 2), CHROME),
+    paint(at(new THREE.CylinderGeometry(r * 0.28, r * 0.32, 0.06, 10), side * w * 0.47, 0, 0, 0, 0, Math.PI / 2), color),
+  ]);
+}
+
+export function buildKartModel(vehicle: VehicleId, color: string): KartModel {
+  const spec = SPECS[vehicle], c = new THREE.Color(color);
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const shell = new THREE.Mesh(merge(spec.parts(c)), TOON.solid);
+  outline(shell, 0.035);
+  body.add(shell);
+
+  const key = `${vehicle}:${color}`;
+  const make = (side: number, f: Spec['front']) => {
+    const k = `${key}:${f.r}:${side}`;
+    let g = tyreGeos.get(k);
+    if (!g) tyreGeos.set(k, (g = wheelGeo(f.r, f.w, c, side)));
+    const m = new THREE.Mesh(g, TOON.solid);
+    return m;
+  };
+  const frontPivots: THREE.Object3D[] = [], wheels: THREE.Object3D[] = [];
+  for (const side of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * spec.front.x, spec.front.r, spec.front.z);
+    const w = make(side, spec.front);
+    pivot.add(w);
+    body.add(pivot);
+    frontPivots.push(pivot);
+    wheels.push(w);
+  }
+  // Rear axle: both rear wheels in one mesh, spun together.
+  const rl = wheelGeo(spec.rear.r, spec.rear.w, c, -1).translate(-spec.rear.x, 0, 0);
+  const rr = wheelGeo(spec.rear.r, spec.rear.w, c, 1).translate(spec.rear.x, 0, 0);
+  const rear = new THREE.Mesh(merge([rl, rr]), TOON.solid);
+  rear.position.set(0, spec.rear.r, spec.rear.z);
+  body.add(rear);
+  wheels.push(rear);
+
+  const steering = new THREE.Mesh(merge([
+    paint(new THREE.TorusGeometry(0.17, 0.035, 6, 16), DARK),
+    paint(at(rbox(0.3, 0.05, 0.04, 0.02), 0, 0, 0), DARK),
+  ]), TOON.solid);
+  const column = new THREE.Group();
+  column.position.set(0, spec.steer[0], spec.steer[1]);
+  column.rotation.x = -0.9;
+  column.add(steering);
+  body.add(column);
+
+  const seat = new THREE.Object3D();
+  seat.position.set(0, spec.seat[0], spec.seat[1]);
+  body.add(seat);
+  return { root, body, wheels, frontPivots, steering, seat, exhausts: spec.exhausts };
+}
+

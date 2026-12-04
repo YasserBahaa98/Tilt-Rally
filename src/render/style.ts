@@ -36,7 +36,7 @@ function hullMaterial(thickness: number, color: number): THREE.MeshBasicMaterial
   if (m) return m;
   m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normalize(objectNormal) * ${thickness.toFixed(4)};`);
+    s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)};`);
   };
   m.customProgramCacheKey = () => `hull${key}`;
   hulls.set(key, m);
