@@ -132,3 +132,6 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   return { root, body, wheels, frontPivots, seat, exhausts: spec.exhausts };
 }
 
+
+/** Exhaust pipe ends in kart space (forward +z), for boost flames. */
+export const exhaustsFor = (vehicle: VehicleId) => SPECS[vehicle].exhausts;

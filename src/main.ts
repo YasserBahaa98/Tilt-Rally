@@ -9,7 +9,7 @@ import { mountLobby, mountResults, seatColor, seatName } from './screens.ts';
 import { NEUTRAL, SteerFilter, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
 import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
-import { Race } from './sim/race.ts';
+import { Race, type RaceEvent } from './sim/race.ts';
 import { buildTrack } from './sim/track.ts';
 import { ChaseCam } from './render/camera.ts';
 import { buildFx } from './render/fx.ts';
@@ -113,6 +113,7 @@ let filters: SteerFilter[] = [];
 let inputs: Input[] = [];
 let prev: KartState[] = [];
 let speedFx: number[] = [];
+const frameEvents: RaceEvent[] = []; // every tick's events this frame (a frame can run several ticks)
 const snap = (k: KartState) => ({ ...k });
 
 function startRace() {
@@ -208,10 +209,12 @@ function frame(now: number) {
   if (race && karts && fx) {
     const run = ticksToRun(acc + dt * 1000);
     acc = run.accMs;
+    frameEvents.length = 0;
     for (let t = 0; t < run.ticks; t++) {
       prev = race.racers.map((r) => snap(r.k));
       inputs = readInputs(race);
       race.step(inputs);
+      frameEvents.push(...race.events);
       // Camera shake: walls, hits, and hard landings.
       for (const e of race.events) {
         const i = race.racers.findIndex((r) => r.seat === (e as { seat?: number }).seat);
@@ -225,7 +228,7 @@ function frame(now: number) {
     const alpha = acc / STEP_MS;
 
     karts.update(race, prev, alpha, dt);
-    fx.update(race, prev, alpha, dt, time);
+    fx.update(race, prev, alpha, dt, time, frameEvents);
     const rects = layout(race.racers.length, w, h);
     rects.forEach((r, i) => {
       const k = race!.racers[i].k, p = prev[i];
