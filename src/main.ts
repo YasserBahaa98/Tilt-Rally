@@ -69,7 +69,9 @@ function applyStep(s: Step) {
   LOOK.particles = s.cut >= 1 ? 0.5 : 1;
   LOOK.flatSea = s.cut >= 3;
   // Dropping to Low swaps in a world with fewer props and no scenery outlines (a one-off hitch).
-  if (world.quality !== s.quality) { world.dispose(); world = buildWorld(track, scene, s.quality); }
+  // Build the new world before freeing the old one (shared shaders stay compiled), and don't judge the hitch frames.
+  if (world.quality !== s.quality) { const old = world; world = buildWorld(track, scene, s.quality); old.dispose(); }
+  raceFrames = Math.min(raceFrames, 180);
 }
 applyStep(step);
 
@@ -108,8 +110,9 @@ const tag = (slot: number) => ({ name: seatName(slot), color: seatColor(slot, SL
 
 let lobby: Lobby = { seats: [], startAt: null };
 const act = (a: LobbyAction) => (lobby = lobbyReduce(lobby, a));
-for (let i = 0; i < Math.min(2, Number(params.get('keys') ?? 0)); i++) act({ t: 'join', slot: 101 + i });
-const dummies = Math.min(6, Number(params.get('dummies') ?? 0));
+const keySeats = Math.min(2, Number(params.get('keys') ?? 0));
+for (let i = 0; i < keySeats; i++) act({ t: 'join', slot: 101 + i });
+const dummies = Math.min(6 - keySeats, Number(params.get('dummies') ?? 0)); // dev seats never make more than 6
 for (let i = 0; i < dummies; i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
 const joinedAt = new Map<number, number>();
 remote.onjoin = (p) => { joinedAt.set(p.slot, performance.now()); act({ t: 'join', slot: p.slot }); };
@@ -241,6 +244,7 @@ let speedFx: number[] = [];
 let finalStandings: Racer[] = [];
 const frameEvents: RaceEvent[] = []; // every tick's events this frame (a frame can run several ticks)
 const snap = (k: KartState) => ({ ...k });
+const at = { x: 0, y: 0, z: 0, heading: 0 }; // a view's interpolated kart pose (reused every frame)
 
 function startRace() {
   const seats = lobby.seats.filter((s) => s.connected);
@@ -273,6 +277,7 @@ function endRace() {
   hud = null;
   if (layer) { scene.remove(layer); disposeTree(layer); } // geometries, materials, textures made for this race (shared ones are kept)
   raceAudio?.stop();
+  music.duck(false); // e.g. Esc during the countdown
   race = null; layer = null; karts = null; fx = null; raceAudio = null;
 }
 
@@ -369,7 +374,7 @@ const stats = params.has('stats') ? makeStats(ui, renderer) : null;
 
 function frame(now: number) {
   stats?.frame(now - last, now); // reports the previous frame, after its draw calls were counted
-  const dt = Math.min(now - last, 250) / 1000;
+  const dt = Math.max(0, Math.min(now - last, 250)) / 1000;
   last = now;
   const w = innerWidth, h = innerHeight, time = now / 1000;
   if (size !== `${w}x${h}`) { renderer.setSize(w, h); size = `${w}x${h}`; }
@@ -418,7 +423,9 @@ function frame(now: number) {
     // Music: lower under the countdown, a touch faster once the leader is on the final lap.
     music.duck(race.phase === 'countdown');
     music.rate(race.racers.some((r) => r.lap >= race!.laps - 1) && race.laps > 1 ? FINAL_LAP_RATE : 1);
-    if (race.phase === 'done') { toResults(); post.end([], time); return; }
+    if (race.phase === 'done') toResults(); // this frame then draws the results (no blank frame)
+  }
+  if (race && karts && fx) {
     const alpha = acc / STEP_MS;
 
     karts.update(race, prev, alpha, dt);
@@ -427,7 +434,8 @@ function frame(now: number) {
     const rects = layout(race.racers.length, w, h);
     rects.forEach((r, i) => {
       const k = race!.racers[i].k, p = prev[i];
-      const at = { x: p.x + (k.x - p.x) * alpha, y: p.y + (k.y - p.y) * alpha, z: p.z + (k.z - p.z) * alpha, heading: p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha };
+      at.x = p.x + (k.x - p.x) * alpha; at.y = p.y + (k.y - p.y) * alpha; at.z = p.z + (k.z - p.z) * alpha;
+      at.heading = p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha;
       cams[i].setAspect(r.w / r.h);
       cams[i].update(k, at, inputs[i]?.back ?? false, dt);
       post.view(r.x, r.y, r.w, r.h);
@@ -441,12 +449,17 @@ function frame(now: number) {
       post.view(w / 2, h / 2, w / 2, h / 2);
       mapCam.left = -mapSize * (w / h); mapCam.right = mapSize * (w / h); mapCam.top = mapSize; mapCam.bottom = -mapSize;
       mapCam.updateProjectionMatrix();
-      const fog = scene.fog;
-      scene.fog = null; // seen from 600 m up, fog would wash the map out
+      // Seen from 600 m up, fog would wash the map out: thin it to nothing (same shaders, no recompile), and blow the karts up so they show.
+      const fog = scene.fog as THREE.FogExp2, d = fog.density;
+      fog.density = 0;
+      karts.mapMode(true);
       renderer.render(scene, mapCam);
-      scene.fog = fog;
+      karts.mapMode(false);
+      fog.density = d;
     }
-    post.end(rects.map((rect, i) => ({ rect, speed: speedFx[i] ?? 0 })), time);
+    const views = rects.map((rect, i) => ({ rect, speed: speedFx[i] ?? 0 }));
+    if (rects.length === 3) views.push({ rect: { x: w / 2, y: h / 2, w: w / 2, h: h / 2 }, speed: 0 }); // the map gets its own vignette
+    post.end(views, time);
     hud?.update(race, rects, status(race));
     return;
   }
@@ -474,6 +487,7 @@ function drawInto(box: HTMLElement, backdrop?: THREE.ColorRepresentation) {
   stage.draw(renderer, () => post.view(r.left, r.top, r.width, r.height), r.width / r.height, backdrop);
 }
 
+const backdrop = new THREE.Color(), INK_COLOR = new THREE.Color(0x1d1b2e);
 /** Garage: each seat's kart and robot on a turntable, in its card. */
 function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
   for (const s of lobby.seats) {
@@ -493,12 +507,15 @@ function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
     for (const o of showKarts.values()) o.dk.root.visible = o.dk === dk;
     dk.root.rotation.y = time * 0.7 + slot;
     dk.animate(time + slot, seat.ready ? 'cheer' : 'happy', seat.ready ? 4 : 1.2);
-    drawInto(box, new THREE.Color(seatColor(slot, SLOT_COLORS)).lerp(new THREE.Color(0x1d1b2e), 0.55));
+    drawInto(box, backdrop.set(seatColor(slot, SLOT_COLORS)).lerp(INK_COLOR, 0.55));
   }
 }
 
 go(dummies > 0 ? 'garage' : 'title');
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
-Object.assign(window, { remote, frame, keys, renderer, scene, audio, music, act });
-Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams }, qualityStep: { get: () => governor.step } });
+// Dev hooks (dev server, or ?dev / ?stats for measuring a build): drive frames from scripts.
+if (import.meta.env.DEV || params.has('dev') || params.has('stats')) {
+  Object.assign(window, { remote, frame, keys, renderer, scene, audio, music, act });
+  Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams }, qualityStep: { get: () => governor.step } });
+}

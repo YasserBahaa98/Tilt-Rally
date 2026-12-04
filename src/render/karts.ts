@@ -46,6 +46,8 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
   return {
     /** Per view, before rendering it: far karts drop their outlines (a thin line nobody sees costs a full draw),
      *  and another kart right on top of this view's camera is hidden so it can't fill the whole view. */
+    /** The 3-player overhead map: karts drawn big enough to see from 600 m up (and back). */
+    mapMode(on: boolean) { for (const v of views) { v.m.root.scale.setScalar(on ? 7 : v.size); v.m.root.visible = true; } },
     lod(camera: THREE.Camera, own: number) {
       views.forEach((v, i) => {
         const d2 = v.m.root.position.distanceToSquared(camera.position);
