@@ -12,6 +12,7 @@ export class ChaseCam {
   private pos = new THREE.Vector3();
   private look = new THREE.Vector3();
   private shakeAmt = 0;
+  private wasBack = false;
   private shakeT = 0;
 
   /** Kick the camera: landing 0.25, hit 0.5, wall 0.2. Decays over about a quarter of a second. */
@@ -25,7 +26,9 @@ export class ChaseCam {
     const yaw = this.yaw + (back ? Math.PI : 0);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const target = this.pos.set(at.x - fx * BACK, at.y + UP, at.z - fz * BACK);
-    if (back || first) this.camera.position.copy(target); // no swoop on the first frame or when flipping to look back
+    const flipped = back !== this.wasBack;
+    this.wasBack = back;
+    if (back || first || flipped) this.camera.position.copy(target); // no swoop on the first frame, or through the kart when flipping either way
     else this.camera.position.lerp(target, 1 - Math.exp(-dt * 12));
     this.camera.lookAt(this.look.set(at.x + fx * AHEAD, at.y + 1, at.z + fz * AHEAD));
     if (this.shakeAmt > 0.005) {
