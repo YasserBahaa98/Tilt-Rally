@@ -5,8 +5,8 @@
 export interface Step { quality: 'low' | 'high'; scale: number; cut: 0 | 1 | 2 | 3 } // cut: 1 half particles, 2 + no speed blur, 3 + flat sea
 export const STEPS: Step[] = [
   { quality: 'high', scale: 1, cut: 0 },
-  { quality: 'low', scale: 1, cut: 0 },
-  { quality: 'low', scale: 0.9, cut: 0 },
+  { quality: 'low', scale: 0.9, cut: 0 }, // Low starts a touch under full size: the 6-view headroom on the UHD 770
+  { quality: 'low', scale: 0.85, cut: 0 },
   { quality: 'low', scale: 0.8, cut: 0 },
   { quality: 'low', scale: 0.75, cut: 0 },
   { quality: 'low', scale: 0.75, cut: 1 },
@@ -14,7 +14,7 @@ export const STEPS: Step[] = [
   { quality: 'low', scale: 0.75, cut: 3 },
 ];
 
-const WINDOW = 180, SLOW_MS = 20, SLOW_SHARE = 0.15, AVG_MS = 18.5;
+const WINDOW = 180, SLOW_MS = 18, SLOW_SHARE = 0.1, AVG_MS = 18.5;
 
 export class Governor {
   step: number;
