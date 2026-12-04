@@ -305,6 +305,9 @@ function frameMap() {
   mapCam.lookAt(mid.x, 0, mid.z);
 }
 frameMap();
+// Dev: ?course=battery|snowglobe|gearworks starts on that course.
+const startCourse = COURSES.findIndex((c) => c.id === params.get('course'));
+if (startCourse > 0) { menu = { ...menu, track: startCourse }; setCourse(startCourse); }
 
 /** The camera behind the menus: a drift over the grid (title), an orbit (garage, results), a flyover (course select). */
 function placeMenuCam(time: number, aspect: number) {

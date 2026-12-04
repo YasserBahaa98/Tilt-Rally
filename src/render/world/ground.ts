@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import type { Track } from '../../sim/track.ts';
 import { LOOK, TOON, toon } from '../style.ts';
-import { TEX } from '../textures.ts';
+import { TEX, kerbOf } from '../textures.ts';
+import type { GroundTheme } from './theme.ts';
 
 export const SEA_Y = -1.2;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -22,13 +23,13 @@ function nearest(track: Track, x: number, z: number): { d: number; y: number } {
 }
 
 /** Terrain material: toon shading, sand and grass mixed by a per-vertex weight, world-space tiling, wet sand and foam at the waterline. */
-function terrainMaterial(): THREE.MeshToonMaterial & { userData: { time: { value: number } } } {
+function terrainMaterial(theme: GroundTheme): THREE.MeshToonMaterial & { userData: { time: { value: number } } } {
   const m = toon({ color: 0xffffff }) as THREE.MeshToonMaterial & { userData: { time: { value: number } } };
   const time = { value: 0 };
   m.userData.time = time;
   m.onBeforeCompile = (s) => {
-    s.uniforms.sandMap = { value: TEX.sand() };
-    s.uniforms.grassMap = { value: TEX.grass() };
+    s.uniforms.sandMap = { value: theme.a() };
+    s.uniforms.grassMap = { value: theme.b() };
     s.uniforms.time = time;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float blend; varying float vBlend; varying vec3 vW;')
@@ -39,16 +40,52 @@ function terrainMaterial(): THREE.MeshToonMaterial & { userData: { time: { value
         vec3 sa = texture2D(sandMap, vW.xz / 7.0).rgb;
         vec3 gr = texture2D(grassMap, vW.xz / 6.0).rgb;
         vec3 c = mix(sa, gr, vBlend);
+${theme.liquid === 'sea' ? `
         float wet = smoothstep(${(SEA_Y + 0.9).toFixed(2)}, ${(SEA_Y + 0.1).toFixed(2)}, vW.y);
         c *= mix(1.0, 0.82, wet);
         c = mix(c, vec3(0.16, 0.62, 0.66), smoothstep(${(SEA_Y - 0.1).toFixed(2)}, ${(SEA_Y - 2.5).toFixed(2)}, vW.y) * 0.8);
         float line = ${SEA_Y.toFixed(2)} + 0.1 + 0.12 * sin(time * 1.4 + vW.x * 0.13 + vW.z * 0.07);
         float foam = smoothstep(0.22, 0.02, abs(vW.y - line)) * (0.7 + 0.3 * sin(vW.z * 0.9 + time * 2.0));
-        c = mix(c, vec3(1.0), clamp(foam, 0.0, 1.0) * 0.9);
+        c = mix(c, vec3(1.0), clamp(foam, 0.0, 1.0) * 0.9);` : theme.liquid === 'lava' ? `
+        float hot = smoothstep(${(SEA_Y + 1.6).toFixed(2)}, ${(SEA_Y + 0.05).toFixed(2)}, vW.y);
+        c = mix(c, vec3(0.25, 0.12, 0.1), hot * 0.6);
+        totalEmissiveRadiance += vec3(1.0, 0.35, 0.05) * hot * hot * (0.6 + 0.4 * sin(time * 2.0 + vW.x * 0.2));` : ''}
         diffuseColor.rgb *= c;`);
   };
-  m.customProgramCacheKey = () => 'terrain';
+  m.customProgramCacheKey = () => `terrain-${theme.liquid}`;
   return m;
+}
+
+/** Lava: bright molten cells under a darker crust, slowly churning; bright enough to bloom. */
+export function lavaMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      varying vec3 vW;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        vec4 mvPosition = viewMatrix * w;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      #include <common>
+      #include <fog_pars_fragment>
+      uniform float time; varying vec3 vW;
+      void main() {
+        vec2 p = vW.xz * 0.12 + vec2(time * 0.05, time * 0.03);
+        float n = sin(p.x * 3.1 + sin(p.y * 2.3 + time * 0.4)) * sin(p.y * 2.7 + sin(p.x * 1.9 - time * 0.3));
+        float crust = smoothstep(0.1, 0.5, n);
+        vec3 hot = vec3(1.0, 0.55, 0.12), core = vec3(1.0, 0.9, 0.45), dark = vec3(0.32, 0.08, 0.05);
+        vec3 col = mix(mix(hot, core, smoothstep(-0.6, -0.95, n)), dark, crust);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
 }
 
 function seaMaterial(): THREE.ShaderMaterial {
@@ -108,18 +145,19 @@ function ribbon(track: Track, st: Strip, extra?: (x: number, z: number) => numbe
   return g;
 }
 
-export function buildGround(track: Track, seaX: number): Ground {
+export function buildGround(track: Track, theme: GroundTheme, kerb: [string, string]): Ground {
+  const seaX = theme.liquid ? theme.liquidX : -1e6;
   const group = new THREE.Group();
   const hw = track.halfWidth, wall = track.wall;
   const VERGE = wall + 3, SKIRT = wall + 6;
 
   // Sand by the sea, grass inland.
-  const sand = (x: number, _z: number) => smooth(seaX + 46, seaX + 70, x);
+  const sand = theme.blend;
   function base(x: number, z: number, d: number): number {
     const sx = x - seaX;
     if (sx < 0) return SEA_Y - 0.6 - Math.min(5, -sx * 0.12);           // sea bed
     if (sx < 40) return SEA_Y - 0.6 + sx * 0.05;                         // beach
-    const hills = 2.5 * (Math.sin(x * 0.045) * Math.cos(z * 0.038) + 0.6 * Math.sin(x * 0.11 + z * 0.07)) + 2.5;
+    const hills = theme.hills * (Math.sin(x * 0.045) * Math.cos(z * 0.038) + 0.6 * Math.sin(x * 0.11 + z * 0.07)) + theme.hills;
     return 0.2 + smooth(40, 70, sx) * hills + Math.min(28, Math.max(0, d - 70) * 0.14); // inland: rolling, rising away from the road
   }
   function height(x: number, z: number): number {
@@ -161,7 +199,7 @@ export function buildGround(track: Track, seaX: number): Ground {
   tg.setAttribute('blend', new THREE.BufferAttribute(blend, 1));
   tg.setIndex(idx);
   tg.computeVertexNormals();
-  const terrainMat = terrainMaterial();
+  const terrainMat = terrainMaterial(theme);
   group.add(new THREE.Mesh(tg, terrainMat));
 
   // Verge and skirt: hug the road out past the walls, then slope down into the terrain.
@@ -173,7 +211,7 @@ export function buildGround(track: Track, seaX: number): Ground {
 
   // Road: tiled asphalt. Kerbs: red and white, with a raised outer lip.
   group.add(new THREE.Mesh(ribbon(track, { from: -hw, to: hw, dy0: 0, uvScale: 9 }), toon({ map: TEX.asphalt() })));
-  const kerbTex = TEX.kerb();
+  const kerbTex = kerbOf(kerb[0], kerb[1]);
   const kerbMat = toon({ map: kerbTex });
   for (const side of [-1, 1]) {
     const g = ribbon(track, side < 0 ? { from: -hw - 1.2, to: -hw, dy0: 0.07, dy1: 0.01, uvScale: 4 } : { from: hw, to: hw + 1.2, dy0: 0.01, dy1: 0.07, uvScale: 4 });
@@ -203,19 +241,55 @@ export function buildGround(track: Track, seaX: number): Ground {
   paintMesh.renderOrder = 1;
   group.add(paintMesh);
 
-  // Sea: a big plane to the horizon on the sea side.
-  const sea = seaMaterial();
-  const seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), sea);
-  seaMesh.position.set(seaX + 20 - 3000, SEA_Y, (box.min.z + box.max.z) / 2);
-  seaMesh.renderOrder = 2;
-  group.add(seaMesh);
-  // The far shallows under the transparent sea: a flat sea floor beyond the terrain grid.
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0f5d86 }));
-  floor.position.set(seaX - 2950 - 200, SEA_Y - 6, (box.min.z + box.max.z) / 2);
-  group.add(floor);
+  // The liquid: a big plane to the horizon on its side (sea, or a lava lake).
+  const sea = seaMaterial(), lava = lavaMaterial();
+  if (theme.liquid) {
+    const liquid = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), theme.liquid === 'sea' ? sea : lava);
+    liquid.position.set(seaX + 20 - 3000, SEA_Y, (box.min.z + box.max.z) / 2);
+    liquid.renderOrder = 2;
+    group.add(liquid);
+  }
+  if (theme.liquid === 'sea') {
+    // The far shallows under the transparent sea: a flat sea floor beyond the terrain grid.
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0f5d86 }));
+    floor.position.set(seaX - 2950 - 200, SEA_Y - 6, (box.min.z + box.max.z) / 2);
+    group.add(floor);
+  }
+
+  // Zones you can see: glowing boost chevrons, glazed ice, moving conveyor belts, lava across the road.
+  const beltTex = TEX.belt().clone();
+  beltTex.userData = {};
+  const zoneMats = {
+    boost: new THREE.MeshBasicMaterial({ map: TEX.chevron(), color: 0xffffff }),
+    ice: new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.6, depthWrite: false }),
+    belt: new THREE.MeshBasicMaterial({ map: beltTex }),
+    lava,
+  };
+  for (const z of track.def.zones ?? []) {
+    const [l0, l1] = z.lat ?? (z.kind === 'lava' ? [-track.wall - 1, track.wall + 1] : [-hw, hw]);
+    const s0 = z.from * track.length, s1 = (z.to >= z.from ? z.to : z.to + 1) * track.length;
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    const steps = Math.max(1, Math.ceil((s1 - s0) / 1));
+    for (let k = 0; k <= steps; k++) {
+      const p = track.at(s0 + ((s1 - s0) * k) / steps), v = ((s1 - s0) * k) / steps / (z.kind === 'boost' ? 3 : 2.5);
+      for (const [l, u] of [[l0, 0], [l1, (l1 - l0) / 3]]) { pos.push(p.x - p.tz * l, p.y + (z.kind === 'lava' ? 0.02 : 0.035), p.z + p.tx * l); uv.push(u, v); }
+    }
+    for (let k = 0; k < steps; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    const mesh = new THREE.Mesh(g, zoneMats[z.kind]);
+    mesh.renderOrder = 1;
+    group.add(mesh);
+  }
 
   return {
     group, height, surface, sand,
-    update(time: number) { terrainMat.userData.time.value = time; sea.uniforms.time.value = time; sea.uniforms.flatSea.value = LOOK.flatSea ? 1 : 0; },
+    update(time: number) {
+      terrainMat.userData.time.value = time; sea.uniforms.time.value = time; lava.uniforms.time.value = time;
+      sea.uniforms.flatSea.value = LOOK.flatSea ? 1 : 0;
+      beltTex.offset.y = -time * 1.6; // belts run along the track
+    },
   };
 }

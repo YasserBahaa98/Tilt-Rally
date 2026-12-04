@@ -11,7 +11,7 @@ type Q = 'low' | 'high';
 const BRASS = 0xe0a92a, WOOD = 0xa0703f, WHITE = 0xf6f2e8, RED = 0xe53b2c, INKC = 0x1d1b2e;
 
 /** Paint each vertex by a function of its position (for stripes). */
-function paintBy(g: THREE.BufferGeometry, color: (x: number, y: number, z: number) => number): THREE.BufferGeometry {
+export function paintBy(g: THREE.BufferGeometry, color: (x: number, y: number, z: number) => number): THREE.BufferGeometry {
   const ng = g.index ? g.toNonIndexed() : g;
   const p = ng.attributes.position, arr = new Float32Array(p.count * 3), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) { c.setHex(color(p.getX(i), p.getY(i), p.getZ(i))); arr.set([c.r, c.g, c.b], i * 3); }
@@ -46,7 +46,7 @@ function palmGeo(): THREE.BufferGeometry {
   return merge(parts);
 }
 
-function bushGeo(): THREE.BufferGeometry {
+export function bushGeo(): THREE.BufferGeometry {
   return merge([
     paint(at(new THREE.IcosahedronGeometry(1.0, 1), 0, 0.7, 0), 0x3f9e3a),
     paint(at(new THREE.IcosahedronGeometry(0.75, 1), 0.85, 0.5, 0.2), 0x4fb546),
@@ -55,7 +55,7 @@ function bushGeo(): THREE.BufferGeometry {
   ]);
 }
 
-function rockGeo(): THREE.BufferGeometry {
+export function rockGeo(): THREE.BufferGeometry {
   const g = new THREE.IcosahedronGeometry(1, 1);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * 0.65 + 0.35);
@@ -98,7 +98,7 @@ function crabGeo(color: number): THREE.BufferGeometry {
   return merge(parts);
 }
 
-function keyGeo(): THREE.BufferGeometry {
+export function keyGeo(): THREE.BufferGeometry {
   return merge([
     paint(at(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 8), 0, 0.3, 0), BRASS),
     paint(at(new THREE.TorusGeometry(0.28, 0.09, 8, 16), 0.32, 0.75, 0), BRASS),
@@ -147,29 +147,32 @@ function kiteGeo(color: number): THREE.BufferGeometry {
   return merge(parts);
 }
 
-function archGeo(span: number): THREE.BufferGeometry {
+export interface ArchColors { pillar: number; trim: number; beam: string; text: string }
+const COAST_ARCH: ArchColors = { pillar: 0x2a9df4, trim: 0xffc61a, beam: '#e53b2c', text: '#ffe14d' };
+
+function archGeo(span: number, c: ArchColors): THREE.BufferGeometry {
   return merge([
-    paint(at(rbox(1.8, 9, 1.8, 0.6), -span / 2, 4.5, 0), 0x2a9df4),
-    paint(at(rbox(1.8, 9, 1.8, 0.6), span / 2, 4.5, 0), 0x2a9df4),
-    paint(at(rbox(2.4, 0.8, 2.4, 0.3), -span / 2, 0.4, 0), 0xffc61a),
-    paint(at(rbox(2.4, 0.8, 2.4, 0.3), span / 2, 0.4, 0), 0xffc61a),
-    paint(at(rbox(span + 2.6, 2.6, 1.4, 0.6), 0, 9.2, 0), RED),
-    paint(at(new THREE.SphereGeometry(0.7, 12, 8), -span / 2, 11, 0), 0xffc61a),
-    paint(at(new THREE.SphereGeometry(0.7, 12, 8), span / 2, 11, 0), 0xffc61a),
+    paint(at(rbox(1.8, 9, 1.8, 0.6), -span / 2, 4.5, 0), c.pillar),
+    paint(at(rbox(1.8, 9, 1.8, 0.6), span / 2, 4.5, 0), c.pillar),
+    paint(at(rbox(2.4, 0.8, 2.4, 0.3), -span / 2, 0.4, 0), c.trim),
+    paint(at(rbox(2.4, 0.8, 2.4, 0.3), span / 2, 0.4, 0), c.trim),
+    paint(at(rbox(span + 2.6, 2.6, 1.4, 0.6), 0, 9.2, 0), c.beam),
+    paint(at(new THREE.SphereGeometry(0.7, 12, 8), -span / 2, 11, 0), c.trim),
+    paint(at(new THREE.SphereGeometry(0.7, 12, 8), span / 2, 11, 0), c.trim),
   ]);
 }
 
-function signTexture(): THREE.CanvasTexture {
+function signTexture(colors: ArchColors): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 128;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#e53b2c'; g.fillRect(0, 0, 1024, 128);
+  g.fillStyle = colors.beam; g.fillRect(0, 0, 1024, 128);
   for (let i = 0; i < 32; i++) for (let r = 0; r < 2; r++) { g.fillStyle = (i + r) % 2 ? '#1d1b2e' : '#ffffff'; g.fillRect(i * 32, r * 16 + 96, 32, 16); }
   g.font = 'italic 900 78px system-ui, sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineWidth = 12; g.strokeStyle = '#1d1b2e'; g.lineJoin = 'round';
   g.strokeText('TILT RALLY', 512, 52);
-  g.fillStyle = '#ffe14d'; g.fillText('TILT RALLY', 512, 52);
+  g.fillStyle = colors.text; g.fillText('TILT RALLY', 512, 52);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -178,8 +181,8 @@ function signTexture(): THREE.CanvasTexture {
 
 export interface Scenery { lighthouse: [number, number]; pier: [number, number]; crabs: number[]; kites: number[]; seaX: number }
 
-export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q) {
-  const group = new THREE.Group();
+/** Shared prop helpers for every course: placement along the track, instancing, fences, the start arch, toy-block hills. */
+export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.Group) {
   const rnd = makeRng(track.length | 0);
   const L = track.length, wall = track.wall;
   const tmp = new THREE.Object3D();
@@ -189,11 +192,10 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   };
   // Clear of every bit of road (the lap loops back near itself in places).
   const clear = (x: number, z: number, margin: number) => Math.abs(track.project(x, z).lateral) > wall + margin;
-  const time = { value: 0 };
   const dense = quality === 'high' ? 1 : 0.5;
-
   function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], colors?: THREE.Color[], ink = 0.05) {
-    const m = new THREE.InstancedMesh(geo, mat, mats.length);
+    const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
+    m.count = mats.length;
     mats.forEach((mm, i) => m.setMatrixAt(i, mm));
     colors?.forEach((c, i) => m.setColorAt(i, c));
     m.computeBoundingSphere();
@@ -208,6 +210,64 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
     tmp.updateMatrix();
     return tmp.matrix.clone();
   };
+  /** Rounded posts with two rails, just outside both walls. */
+  function fences(top: number, low: number, post = WHITE) {
+    const posts: THREE.Matrix4[] = [];
+    for (let s = 6; s < L - 6; s += quality === 'high' ? 4 : 8) for (const side of [-1, 1]) {
+      const f = spot(s, side * (wall + 0.9));
+      if (clear(f.x, f.z, 0.5)) posts.push(mat(f.x, f.p.y - 0.05, f.z, Math.atan2(f.p.tx, f.p.tz), 1));
+    }
+    instanced(merge([paint(at(new THREE.CylinderGeometry(0.16, 0.18, 1.1, 6, 1, true), 0, 0.55, 0), post), paint(at(new THREE.SphereGeometry(0.2, 6, 4), 0, 1.15, 0), top)]), TOON.solid, posts, undefined, 0);
+    const rails: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) for (const [h, color] of [[0.95, top], [0.5, low]] as const) {
+      const pts = track.samples.filter((_, i) => i % 3 === 0).map((p) => new THREE.Vector3(p.x - p.tz * side * (wall + 0.9), p.y + h, p.z + p.tx * side * (wall + 0.9)));
+      rails.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length, 0.09, 6, true), color));
+    }
+    group.add(new THREE.Mesh(merge(rails), TOON.solid));
+  }
+  /** Start / finish arch over the line, with the TILT RALLY sign on both faces. */
+  function arch(c: ArchColors) {
+    const st = track.at(1.5), span = 2 * (wall + 1.6);
+    const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
+    outlineProp(a, 0.08);
+    a.position.set(st.x, st.y, st.z);
+    a.rotation.y = Math.atan2(st.tx, st.tz);
+    const signMat = new THREE.MeshBasicMaterial({ map: signTexture(c) });
+    for (const side of [-1, 1]) {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.85, span * 0.85 / 8), signMat);
+      sign.position.set(0, 9.2, side * 0.72);
+      if (side < 0) sign.rotation.y = Math.PI;
+      a.add(sign);
+    }
+    group.add(a);
+  }
+  /** Rounded toy blocks out in the distance, some stacked (base colours, then top colours). */
+  function blocks(base: number[], tops: number[], keep: (x: number, z: number) => boolean, count: number, size = 1, mat2?: THREE.Material) {
+    const c = new THREE.Vector3(), box = new THREE.Box3().setFromPoints(track.samples.map((p) => new THREE.Vector3(p.x, 0, p.z)));
+    box.getCenter(c);
+    const ms: THREE.Matrix4[] = [], cs: THREE.Color[] = [];
+    for (let i = 0; i < count; i++) {
+      const a = rnd() * Math.PI * 2, r = 160 + rnd() * 260;
+      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r * 1.3;
+      if (!keep(x, z) || !clear(x, z, 40)) continue;
+      const y = ground.height(x, z), w = (18 + rnd() * 30) * size, h = (10 + rnd() * 26) * size;
+      ms.push(mat(x, y + h / 2 - 2, z, rnd() * 3, new THREE.Vector3(w, h, w * (0.7 + rnd() * 0.6))));
+      cs.push(new THREE.Color(base[(rnd() * base.length) | 0]));
+      if (rnd() < 0.55) {
+        const w2 = w * (0.45 + rnd() * 0.25), h2 = h * (0.35 + rnd() * 0.3);
+        ms.push(mat(x + (rnd() - 0.5) * w * 0.3, y + h - 2 + h2 / 2, z + (rnd() - 0.5) * w * 0.3, rnd() * 3, new THREE.Vector3(w2, h2, w2)));
+        cs.push(new THREE.Color(tops[(rnd() * tops.length) | 0]));
+      }
+    }
+    return instanced(rbox(1, 1, 1, 0.22, 3), mat2 ?? toon({ color: 0xffffff }), ms, cs, 0.012);
+  }
+  return { rnd, L, wall, spot, clear, dense, instanced, mat, fences, arch, blocks };
+}
+
+export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q) {
+  const group = new THREE.Group();
+  const { rnd, L, wall, spot, clear, dense, instanced, mat, fences, arch, blocks } = propKit(track, ground, quality, group);
+  const time = { value: 0 };
 
   // Palms and bushes, dense by the road, thinning out with distance.
   const palms: THREE.Matrix4[] = [], bushes: THREE.Matrix4[] = [], bushCol: THREE.Color[] = [], rocks: THREE.Matrix4[] = [];
@@ -226,38 +286,10 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   instanced(bushGeo(), TOON.solid, bushes, bushCol, 0.06);
   instanced(rockGeo(), TOON.solid, rocks, undefined, 0.07);
 
-  // Fences: rounded posts with two rails, just outside both walls; a gap under the start arch.
-  const posts: THREE.Matrix4[] = [];
-  for (let s = 6; s < L - 6; s += quality === 'high' ? 4 : 8) for (const side of [-1, 1]) {
-    const f = spot(s, side * (wall + 0.9));
-    if (clear(f.x, f.z, 0.5)) posts.push(mat(f.x, f.p.y - 0.05, f.z, Math.atan2(f.p.tx, f.p.tz), 1));
-  }
-  instanced(merge([paint(at(new THREE.CylinderGeometry(0.16, 0.18, 1.1, 6, 1, true), 0, 0.55, 0), WHITE), paint(at(new THREE.SphereGeometry(0.2, 6, 4), 0, 1.15, 0), RED)]), TOON.solid, posts, undefined, 0);
-  const rails: THREE.BufferGeometry[] = [];
-  for (const side of [-1, 1]) for (const [h, color] of [[0.95, RED], [0.5, WHITE]] as const) {
-    const pts = track.samples.filter((_, i) => i % 3 === 0).map((p) => new THREE.Vector3(p.x - p.tz * side * (wall + 0.9), p.y + h, p.z + p.tx * side * (wall + 0.9)));
-    rails.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length, 0.09, 6, true), color));
-  }
-  const railMesh = new THREE.Mesh(merge(rails), TOON.solid);
-  group.add(railMesh);
+  fences(RED, WHITE);
 
   // Toy-block hills inland, stacked in bright colours.
-  const hills: THREE.Matrix4[] = [], hillCol: THREE.Color[] = [];
-  const toy = [0x6cc24a, 0x5db33d, 0x7dd158, 0x6cc24a, 0xffc61a, 0x2a9df4, 0xe53b2c, 0x9b5de5];
-  for (let i = 0; i < (quality === 'high' ? 46 : 26); i++) {
-    const a = rnd() * Math.PI * 2, r = 160 + rnd() * 260;
-    const x = 70 + Math.cos(a) * r, z = Math.sin(a) * r * 1.3;
-    if (x < sc.seaX + 90 || !clear(x, z, 40)) continue;
-    const y = ground.height(x, z), w = 18 + rnd() * 30, h = 10 + rnd() * 26;
-    hills.push(mat(x, y + h / 2 - 2, z, rnd() * 3, new THREE.Vector3(w, h, w * (0.7 + rnd() * 0.6))));
-    hillCol.push(new THREE.Color(toy[(rnd() * 4) | 0]));
-    if (rnd() < 0.55) {
-      const w2 = w * (0.45 + rnd() * 0.25), h2 = h * (0.35 + rnd() * 0.3);
-      hills.push(mat(x + (rnd() - 0.5) * w * 0.3, y + h - 2 + h2 / 2, z + (rnd() - 0.5) * w * 0.3, rnd() * 3, new THREE.Vector3(w2, h2, w2)));
-      hillCol.push(new THREE.Color(toy[4 + ((rnd() * 4) | 0)]));
-    }
-  }
-  instanced(rbox(1, 1, 1, 0.22, 3), toon({ color: 0xffffff }), hills, hillCol, 0.012);
+  blocks([0x6cc24a, 0x5db33d, 0x7dd158, 0x6cc24a], [0xffc61a, 0x2a9df4, 0xe53b2c, 0x9b5de5], (x) => x >= sc.seaX + 90, quality === 'high' ? 46 : 26);
 
   // One-offs.
   const lh = spot(sc.lighthouse[0] * L, sc.lighthouse[1]);
@@ -306,20 +338,7 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
     return { m, y: m.position.y, phase: i * 1.7 };
   });
 
-  // Start / finish arch over the line, with the sign on both faces.
-  const st = track.at(1.5), span = 2 * (wall + 1.6);
-  const arch = new THREE.Mesh(archGeo(span), TOON.solid);
-  outlineProp(arch, 0.08);
-  arch.position.set(st.x, st.y, st.z);
-  arch.rotation.y = Math.atan2(st.tx, st.tz);
-  const signMat = new THREE.MeshBasicMaterial({ map: signTexture() });
-  for (const side of [-1, 1]) {
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.85, span * 0.85 / 8), signMat);
-    sign.position.set(0, 9.2, side * 0.72);
-    if (side < 0) sign.rotation.y = Math.PI;
-    arch.add(sign);
-  }
-  group.add(arch);
+  arch(COAST_ARCH);
 
   return {
     group,

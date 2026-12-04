@@ -1,5 +1,5 @@
-// The world around the race: light, fog, sky, ground, props and item capsules. Everything hangs
-// off one root, so a world can be swapped out (another course, or Low quality) and freed.
+// The world around the race: light, fog, sky, ground, props and item capsules, themed per course.
+// Everything hangs off one root, so a world can be swapped out (another course, or Low quality) and freed.
 import * as THREE from 'three';
 import type { Race } from '../../sim/race.ts';
 import type { Track } from '../../sim/track.ts';
@@ -8,25 +8,33 @@ import { disposeTree } from '../dispose.ts';
 import { LOOK } from '../style.ts';
 import { buildCapsules } from './capsules.ts';
 import { buildGround } from './ground.ts';
+import { buildCityProps } from './props-city.ts';
+import { buildGearProps } from './props-gear.ts';
+import { buildSnowProps } from './props-snow.ts';
 import { buildProps } from './props.ts';
-import { HORIZON, SUN_DIR, buildSky } from './sky.ts';
+import { SUN_DIR, buildSky } from './sky.ts';
+import { THEMES } from './theme.ts';
 
 export type World = ReturnType<typeof buildWorld>;
 
 export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'high') {
   LOOK.propOutlines = quality === 'high';
+  const theme = THEMES[track.def.id] ?? THEMES.coast;
   const root = new THREE.Group();
-  scene.background = new THREE.Color(HORIZON);
-  scene.fog = new THREE.FogExp2(HORIZON, 0.0019);
-  root.add(new THREE.HemisphereLight(0xcfe9ff, 0x7a9a5a, 1.5));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
+  scene.background = new THREE.Color(theme.sky.low);
+  scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity);
+  root.add(new THREE.HemisphereLight(theme.light.sky, theme.light.ground, theme.light.hemi));
+  const sun = new THREE.DirectionalLight(theme.light.sun, theme.light.sunI);
   sun.position.copy(SUN_DIR).multiplyScalar(100);
   root.add(sun);
 
   const box = new THREE.Box3().setFromPoints(track.samples.map((p) => new THREE.Vector3(p.x, 0, p.z)));
-  const sky = buildSky(box.getCenter(new THREE.Vector3()), quality);
-  const ground = buildGround(track, coastScenery.seaX);
-  const props = buildProps(track, ground, coastScenery, quality);
+  const sky = buildSky(box.getCenter(new THREE.Vector3()), quality, theme.sky, theme.id === 'coast');
+  const ground = buildGround(track, theme.ground, theme.kerb);
+  const props = theme.id === 'battery' ? buildCityProps(track, ground, quality)
+    : theme.id === 'snowglobe' ? buildSnowProps(track, ground, quality)
+    : theme.id === 'gearworks' ? buildGearProps(track, ground, quality)
+    : buildProps(track, ground, { ...coastScenery, seaX: theme.ground.liquidX }, quality);
   const capsules = buildCapsules(root);
   root.add(sky.group, ground.group, props.group);
   scene.add(root);
