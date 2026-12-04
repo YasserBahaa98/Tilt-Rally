@@ -1,0 +1,248 @@
+// Tilt Rally: lobby -> race -> results, with phones (via the Wii-Phone package) as the controllers.
+// One renderer, one scene; a scissored viewport and chase camera per player; the sim on a fixed
+// 60 Hz tick, drawn interpolated between ticks.
+// Dev extras: ?keys=1|2 adds keyboard seats, ?dummies=N adds autopilot seats, ?aa turns on antialiasing.
+import * as THREE from 'three';
+import { SLOT_COLORS, ThreeRemote, type Player } from 'remote-three';
+import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
+import { mountLobby, mountResults, seatColor, seatName } from './screens.ts';
+import { NEUTRAL, SteerFilter, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
+import type { KartState } from './sim/kart.ts';
+import { STEP_MS, ticksToRun } from './sim/loop.ts';
+import { Race } from './sim/race.ts';
+import { buildTrack } from './sim/track.ts';
+import { ChaseCam } from './render/camera.ts';
+import { buildFx } from './render/fx.ts';
+import { mountHud, type SeatStatus } from './render/hud.ts';
+import { buildKarts } from './render/karts.ts';
+import { layout } from './render/layout.ts';
+import { buildWorld } from './render/world.ts';
+import { sunset } from './tracks/sunset.ts';
+import { makeStats } from './stats.ts';
+
+const params = new URLSearchParams(location.search);
+const ui = document.getElementById('ui')!;
+const track = buildTrack(sunset);
+
+const remote = new ThreeRemote({
+  server: import.meta.env.VITE_SERVER ?? 'ws://localhost:8787',
+  controller: import.meta.env.VITE_CONTROLLER ?? 'http://localhost:5174/',
+});
+
+const renderer = new THREE.WebGLRenderer({ antialias: params.has('aa'), powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
+renderer.setScissorTest(true);
+renderer.info.autoReset = false;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const world = buildWorld(track, scene);
+
+const keys = new Set<string>();
+addEventListener('keydown', (e) => keys.add(e.code));
+addEventListener('keyup', (e) => keys.delete(e.code));
+
+// Seats: phones 1-6, keyboard 101-102, dummies 201+.
+const isKeys = (slot: number) => slot >= 101 && slot < 200;
+const isDummy = (slot: number) => slot >= 201;
+const player = (slot: number): Player | undefined => (slot <= 6 ? remote.players[slot - 1] : undefined);
+
+let lobby: Lobby = { seats: [], startAt: null };
+const act = (a: LobbyAction) => (lobby = lobbyReduce(lobby, a));
+for (let i = 0; i < Math.min(2, Number(params.get('keys') ?? 0)); i++) act({ t: 'join', slot: 101 + i });
+for (let i = 0; i < Math.min(6, Number(params.get('dummies') ?? 0)); i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
+
+type Mode = 'lobby' | 'race' | 'results';
+let mode: Mode = 'lobby';
+let lobbyView = mountLobby(ui, remote.qr(), SLOT_COLORS, 6);
+let resultsView: ReturnType<typeof mountResults> | null = null;
+let resultsAt = 0;
+
+// Phones: join/leave updates the lobby seats at any time (a race reads them only at its start).
+// Lobby: Gas = ready, Brake = not ready. Results: Gas = back to the lobby.
+remote.onjoin = (p) => act({ t: 'join', slot: p.slot });
+remote.onleave = (p) => act({ t: 'leave', slot: p.slot });
+remote.onpress = (p, b) => {
+  if (mode === 'lobby' && b === 'gas') act({ t: 'ready', slot: p.slot });
+  else if (mode === 'lobby' && b === 'brake') act({ t: 'unready', slot: p.slot });
+  else if (mode === 'results' && b === 'gas' && performance.now() - resultsAt > 3000) toLobby();
+};
+addEventListener('blur', () => keys.clear()); // no stuck keys after alt-tab
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.code === 'Escape' && mode !== 'lobby') return toLobby(); // abandon the race (e.g. everyone's phone died)
+  KEYSETS.forEach((k, i) => {
+    const slot = 101 + i;
+    if (!lobby.seats.some((s) => s.slot === slot)) return;
+    if (mode === 'lobby') {
+      if (e.code === k.gas) act({ t: 'ready', slot });
+      if (e.code === k.brake) act({ t: 'unready', slot });
+      if (e.code === k.right) act({ t: 'next', slot });
+      if (e.code === k.left) act({ t: 'prev', slot });
+    } else if (mode === 'results' && e.code === k.gas && performance.now() - resultsAt > 3000) toLobby();
+  });
+});
+
+// Tilt to browse vehicles: past ±0.5 steps once, then repeats every 350 ms while held.
+// Ready players are left alone, so resting the phone at an angle can't un-ready them.
+const tiltAt = new Map<number, number>();
+function lobbyTilt(now: number) {
+  for (const s of lobby.seats) {
+    const p = player(s.slot);
+    if (!p?.connected || s.ready) continue;
+    const dir = p.steer > 0.5 ? 'next' : p.steer < -0.5 ? 'prev' : null;
+    if (!dir) { tiltAt.delete(s.slot); continue; }
+    if (now >= (tiltAt.get(s.slot) ?? 0)) { act({ t: dir, slot: s.slot }); tiltAt.set(s.slot, now + 350); }
+  }
+}
+
+// ---- Race state ----
+let race: Race | null = null;
+let layer: THREE.Group | null = null;
+let karts: ReturnType<typeof buildKarts> | null = null;
+let fx: ReturnType<typeof buildFx> | null = null;
+let hud: ReturnType<typeof mountHud> | null = null;
+let cams: ChaseCam[] = [];
+let filters: SteerFilter[] = [];
+let inputs: Input[] = [];
+let prev: KartState[] = [];
+const snap = (k: KartState) => ({ ...k });
+
+function startRace() {
+  const seats = lobby.seats.filter((s) => s.connected);
+  race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0);
+  layer = new THREE.Group();
+  scene.add(layer);
+  const colors = race.racers.map((r) => seatColor(r.seat, SLOT_COLORS));
+  karts = buildKarts(race, layer, colors);
+  fx = buildFx(layer, race.racers.length);
+  cams = race.racers.map(() => new ChaseCam());
+  filters = race.racers.map(() => new SteerFilter());
+  inputs = race.racers.map(() => NEUTRAL);
+  prev = race.racers.map((r) => snap(r.k));
+  hud = mountHud(ui);
+  lobbyView.destroy();
+  mode = 'race';
+}
+
+function toResults() {
+  hud?.destroy();
+  hud = null;
+  resultsView = mountResults(ui, SLOT_COLORS);
+  resultsAt = performance.now();
+  mode = 'results';
+}
+
+function toLobby() {
+  resultsView?.destroy();
+  resultsView = null;
+  hud?.destroy();
+  hud = null;
+  if (layer) {
+    scene.remove(layer);
+    layer.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+  }
+  race = null; layer = null; karts = null; fx = null;
+  // Seat whoever's connected now (latecomers, phones that came back); dummies stay ready.
+  const phones = remote.players.map((p, i) => ({ slot: i + 1, connected: !!p?.connected }));
+  lobby = lobbySync(lobbyAfterRace(lobby), phones);
+  for (const s of lobby.seats) if (isDummy(s.slot)) act({ t: 'ready', slot: s.slot });
+  lobbyView = mountLobby(ui, remote.qr(), SLOT_COLORS, 6);
+  mode = 'lobby';
+}
+
+function readInputs(r: Race): Input[] {
+  return r.racers.map((x, i) => {
+    const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track) : fromPlayer(player(x.seat));
+    return { ...raw, steer: filters[i].next(raw.steer) };
+  });
+}
+
+function status(r: Race): SeatStatus[] {
+  return r.racers.map((x) => {
+    const p = player(x.seat);
+    const phone = x.seat <= 6;
+    return { name: seatName(x.seat), color: seatColor(x.seat, SLOT_COLORS), connected: !phone || !!p?.connected, relay: phone && p?.path === 'relay' };
+  });
+}
+
+// ---- Frame loop ----
+const lobbyCam = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
+// Overhead map camera, framed on the track's bounding box.
+const box = new THREE.Box3().setFromPoints(track.samples.map((s) => new THREE.Vector3(s.x, s.y, s.z)));
+const mid = box.getCenter(new THREE.Vector3()), dim = box.getSize(new THREE.Vector3());
+const mapSize = Math.max(dim.x, dim.z) * 0.55;
+const mapCam = new THREE.OrthographicCamera(-mapSize, mapSize, mapSize, -mapSize, 1, 2000);
+mapCam.position.set(mid.x, 600, mid.z);
+mapCam.up.set(0, 0, -1);
+mapCam.lookAt(mid.x, 0, mid.z);
+let acc = 0, last = performance.now(), size = '';
+const stats = params.has('stats') ? makeStats(ui, renderer) : null;
+
+function frame(now: number) {
+  stats?.frame(now - last, now); // reports the previous frame, after its draw calls were counted
+  const dt = Math.min(now - last, 250) / 1000;
+  last = now;
+  const w = innerWidth, h = innerHeight, time = now / 1000;
+  if (size !== `${w}x${h}`) { renderer.setSize(w, h); size = `${w}x${h}`; }
+  renderer.info.reset();
+
+  if (mode === 'lobby') {
+    lobbyTilt(now);
+    act({ t: 'tick', now });
+    lobbyView.render(lobby, now);
+    if (lobby.startAt !== null && now >= lobby.startAt) startRace();
+  }
+
+  if (race && karts && fx) {
+    const run = ticksToRun(acc + dt * 1000);
+    acc = run.accMs;
+    for (let t = 0; t < run.ticks; t++) {
+      prev = race.racers.map((r) => snap(r.k));
+      inputs = readInputs(race);
+      race.step(inputs);
+    }
+    if (mode === 'race' && race.phase === 'done') toResults();
+    if (mode === 'results') resultsView?.render(race.standings(), now - resultsAt > 3000);
+    const alpha = acc / STEP_MS;
+    world.update(race, time);
+    karts.update(race, prev, alpha);
+    fx.update(race, prev, alpha, dt, time);
+    const rects = layout(race.racers.length, w, h);
+    rects.forEach((r, i) => {
+      const k = race!.racers[i].k, p = prev[i];
+      const at = { x: p.x + (k.x - p.x) * alpha, y: p.y + (k.y - p.y) * alpha, z: p.z + (k.z - p.z) * alpha, heading: p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha };
+      cams[i].setAspect(r.w / r.h);
+      cams[i].update(k, at, mode === 'race' && (inputs[i]?.back ?? false), dt);
+      renderer.setViewport(r.x, h - r.y - r.h, r.w, r.h);
+      renderer.setScissor(r.x, h - r.y - r.h, r.w, r.h);
+      renderer.render(scene, cams[i].camera);
+    });
+    if (rects.length === 3) {
+      // 3 players leave a spare quarter: show the whole track from above.
+      renderer.setViewport(w / 2, 0, w / 2, h / 2);
+      renderer.setScissor(w / 2, 0, w / 2, h / 2);
+      mapCam.left = -mapSize * (w / h); mapCam.right = mapSize * (w / h); mapCam.top = mapSize; mapCam.bottom = -mapSize;
+      mapCam.updateProjectionMatrix();
+      const fog = scene.fog;
+      scene.fog = null; // seen from 600 m up, fog would wash the map out
+      renderer.render(scene, mapCam);
+      scene.fog = fog;
+    }
+    hud?.update(race, rects, status(race));
+    return;
+  }
+
+  // Lobby backdrop: a slow orbit over the start line.
+  const p = track.at(0);
+  lobbyCam.position.set(p.x + Math.sin(time * 0.15) * 40, p.y + 14, p.z + Math.cos(time * 0.15) * 40);
+  lobbyCam.lookAt(p.x, p.y, p.z);
+  lobbyCam.aspect = w / h;
+  lobbyCam.updateProjectionMatrix();
+  renderer.setViewport(0, 0, w, h);
+  renderer.setScissor(0, 0, w, h);
+  renderer.render(scene, lobbyCam);
+}
+renderer.setAnimationLoop(frame);
+// Dev hook: drive frames from the console/tests even when the tab is in the background.
+Object.assign(window, { remote, frame, keys, renderer });
+Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode } });

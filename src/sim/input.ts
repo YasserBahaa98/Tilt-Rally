@@ -1,0 +1,50 @@
+// Turns phones (or keyboards, while developing) into the sim's plain Input objects.
+import type { Player } from 'remote-three';
+import { DT, NEUTRAL, type Input, type KartState } from './kart.ts';
+import type { Track } from './track.ts';
+
+export { NEUTRAL, type Input } from './kart.ts';
+
+/** A phone that has dropped gives neutral input, so its kart coasts to a stop. Item also counts as gas. */
+export function fromPlayer(p: Player | undefined): Input {
+  if (!p?.connected) return NEUTRAL;
+  return { steer: p.steer, gas: p.gas || p.item, brake: p.brake, drift: p.drift, item: p.item, back: p.action };
+}
+
+const DEADZONE = 0.04;
+const SMOOTH = 1 - Math.exp(-DT / 0.05); // 50 ms time constant
+
+/** Phone steering arrives ~30 Hz (15 on the relay) with jitter: dead-zone it, then smooth it per tick. */
+export class SteerFilter {
+  private v = 0;
+  next(raw: number): number {
+    const a = Math.abs(raw);
+    const target = a < DEADZONE ? 0 : (Math.sign(raw) * (Math.min(1, a) - DEADZONE)) / (1 - DEADZONE);
+    this.v += (target - this.v) * SMOOTH;
+    return Math.abs(this.v) < 1e-4 ? 0 : this.v;
+  }
+}
+
+export const KEYSETS = [
+  { left: 'ArrowLeft', right: 'ArrowRight', gas: 'ArrowUp', brake: 'ArrowDown', drift: 'ShiftRight', item: 'Enter', back: 'Slash' },
+  { left: 'KeyA', right: 'KeyD', gas: 'KeyW', brake: 'KeyS', drift: 'KeyQ', item: 'KeyE', back: 'KeyR' },
+];
+
+export function fromKeys(down: ReadonlySet<string>, set: number): Input {
+  const k = KEYSETS[set];
+  return {
+    steer: (down.has(k.right) ? 1 : 0) - (down.has(k.left) ? 1 : 0),
+    gas: down.has(k.gas) || down.has(k.item), brake: down.has(k.brake), drift: down.has(k.drift), item: down.has(k.item), back: down.has(k.back),
+  };
+}
+
+/** Dev only (?dummies=N): steer at a point 12 m ahead on the centre line; lift off when the corner
+ *  needs more than full lock. */
+export function autopilot(k: KartState, track: Track): Input {
+  const p = track.at(k.s + 12);
+  const want = Math.atan2(p.x - k.x, p.z - k.z);
+  const diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
+  const raw = -diff * 2;
+  // Lift only when moving: at a standstill there's no grip to turn without gas.
+  return { ...NEUTRAL, gas: Math.abs(raw) < 1.2 || k.speed < 8, steer: Math.max(-1, Math.min(1, raw)) };
+}
