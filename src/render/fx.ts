@@ -7,7 +7,7 @@ import { driftTier, type KartState } from '../sim/kart.ts';
 import type { Race, RaceEvent } from '../sim/race.ts';
 import { exhaustsFor } from './models/kart.ts';
 import { LOOK, TOON } from './style.ts';
-import { paint } from './geo.ts';
+import { merge, paint } from './geo.ts';
 import { shared } from './dispose.ts';
 
 export const TIER_COLORS = [0xfff6d8, 0x4cc9f0, 0xff9f1c, 0xd77dff];
@@ -131,8 +131,16 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
   const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 2), new THREE.MeshBasicMaterial({ color: 0x7df9ff }), 32);
   const mines = new THREE.InstancedMesh(paint(new THREE.SphereGeometry(0.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x3a3550), TOON.solid, 32);
   const mineLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial(), 32);
-  for (const m of [flames, cores, orbs, mines, mineLights]) { m.frustumCulled = false; m.count = 0; }
-  scene.add(flames, cores, orbs, mines, mineLights);
+  // Homing drone: a little orange propeller bot with a screen face.
+  const droneGeo = merge([
+    paint(new THREE.CapsuleGeometry(0.32, 0.35, 4, 10).rotateZ(Math.PI / 2), 0xff9f1c),
+    paint(new THREE.CylinderGeometry(0.06, 0.06, 0.4, 6).translate(0, 0.35, 0), 0x2a2b36),
+    paint(new THREE.CylinderGeometry(0.55, 0.55, 0.04, 16).translate(0, 0.56, 0), 0xe6ecf5),
+    paint(new THREE.BoxGeometry(0.4, 0.18, 0.05).translate(0, 0.02, 0.31), 0x12202f),
+  ]);
+  const drones = new THREE.InstancedMesh(droneGeo, TOON.solid, 16);
+  for (const m of [flames, cores, orbs, mines, mineLights, drones]) { m.frustumCulled = false; m.count = 0; }
+  scene.add(flames, cores, orbs, mines, mineLights, drones);
 
   const tmp = new THREE.Object3D(), col = new THREE.Color(), red = new THREE.Color(0xff2a2a), dim = new THREE.Color(0x551111), grey = new THREE.Color(0x888888);
   const CONFETTI = [0xe63946, 0x2a9df4, 0x2bb673, 0xf4b400, 0x9b5de5, 0xff5fa2, 0xffffff];
@@ -175,6 +183,11 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
       const ticks = Math.min(5, race.tick - lastTick);
       lastTick = race.tick;
       if (race.phase !== 'done') for (let t = 0; t < ticks; t++) for (let i = 0; i < race.racers.length; i++) emitKart(race, i);
+      // A zap lands: a burst of stars (yellow for Power Surge, purple for EMP).
+      for (const e of events) if (e.t === 'zap') {
+        const k = race.racers.find((r) => r.seat === e.seat)?.k;
+        if (k) for (let n = 0; n < 14; n++) emit(k.x, k.y + 1.6, k.z, (Math.random() - 0.5) * 7, 2 + Math.random() * 4, (Math.random() - 0.5) * 7, { color: e.kind === 'surge' ? 0xffe14d : 0xc77dff, life: 0.5, size: 0.7, shape: SHAPE.star, glow: true, grav: 6 });
+      }
       for (const e of events) if (e.t === 'finish') {
         const k = race.racers.find((r) => r.seat === e.seat)!.k;
         for (let n = 0; n < 70; n++)
@@ -213,6 +226,9 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
           tmp.updateMatrix();
           cores.setMatrixAt(i * 2 + n, tmp.matrix);
         });
+        // EMP'd: crackling purple sparks. Magnet: a red-and-white pull trail out in front.
+        if (k.slow > 0 && Math.random() < 0.5) glow.add(x + (Math.random() - 0.5) * 1.6, y + 0.5 + Math.random(), z + (Math.random() - 0.5) * 1.6, 0.35, time * 9, SHAPE.star, col.setHex(0xc77dff), 1);
+        if (r.magnet > 0) for (let n = 1; n <= 3; n++) { const d = ((time * 3 + n / 3) % 1) * 4; glow.add(x + fx * (1.5 + d), y + 0.7, z + fz * (1.5 + d), 0.45, 0, SHAPE.soft, col.setHex(n % 2 ? 0xff4d3d : 0xffffff), 1 - d / 4); }
         if (k.spin > 0)
           for (let n = 0; n < 3; n++) {
             const a = time * 7 + (n * Math.PI * 2) / 3;
@@ -223,7 +239,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
       flames.instanceMatrix.needsUpdate = cores.instanceMatrix.needsUpdate = true;
 
       // Shots.
-      let o = 0, m = 0;
+      let o = 0, m = 0, dr = 0;
       for (const s of race.shots) {
         if (s.kind === 'orb' && o < 32) {
           tmp.position.set(s.x, s.y + 0.1, s.z);
@@ -232,6 +248,12 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
           tmp.updateMatrix();
           orbs.setMatrixAt(o++, tmp.matrix);
           glow.add(s.x, s.y + 0.1, s.z, 2.6, 0, SHAPE.soft, col.setHex(0x5ff2ff), 0.6);
+        } else if (s.kind === 'drone' && dr < 16) {
+          tmp.position.set(s.x, s.y + Math.sin(time * 8 + s.age) * 0.1, s.z);
+          tmp.rotation.set(0, Math.atan2(s.dx, s.dz), Math.sin(time * 6) * 0.15);
+          tmp.scale.setScalar(1);
+          tmp.updateMatrix();
+          drones.setMatrixAt(dr++, tmp.matrix);
         } else if (s.kind === 'mine' && m < 32) {
           tmp.rotation.set(0, 0, 0);
           tmp.scale.setScalar(1);
@@ -247,7 +269,8 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         }
       }
       glow.end(); plain.end();
-      orbs.count = o; mines.count = m; mineLights.count = m;
+      orbs.count = o; mines.count = m; mineLights.count = m; drones.count = dr;
+      drones.instanceMatrix.needsUpdate = true;
       orbs.instanceMatrix.needsUpdate = mines.instanceMatrix.needsUpdate = mineLights.instanceMatrix.needsUpdate = true;
       if (mineLights.instanceColor) mineLights.instanceColor.needsUpdate = true;
     },

@@ -61,6 +61,12 @@ export const SFX = {
   nitro: (a: AudioEngine, pan = 0) => noise(a, { dur: 0.7, f: 400, f2: 3500, q: 2, gain: 0.35, pan, attack: 0.05 }),
   orb: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 300, f2: 1400, dur: 0.25, gain: 0.25, pan }); tone(a, { type: 'square', f: 600, f2: 2400, dur: 0.18, gain: 0.07, pan, cutoff: 3000 }); },
   mine: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 140, f2: 60, dur: 0.25, gain: 0.4, pan }); noise(a, { dur: 0.08, f: 900, q: 1, gain: 0.2, pan }); },
+  drone: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sawtooth', f: 220, f2: 660, dur: 0.5, gain: 0.08, pan, cutoff: 2000 }); noise(a, { dur: 0.4, f: 1800, q: 6, gain: 0.08, pan }); },
+  shield: (a: AudioEngine, pan = 0) => { for (let i = 0; i < 4; i++) tone(a, { type: 'sine', f: 880 * 2 ** (i / 4), at: i * 0.05, dur: 0.35, gain: 0.1, pan }); },
+  emp: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 600, f2: 70, dur: 0.6, gain: 0.35, pan }); noise(a, { dur: 0.5, f: 3000, f2: 400, q: 2, gain: 0.25, pan }); },
+  magnet: (a: AudioEngine, pan = 0) => tone(a, { type: 'sawtooth', f: 90, f2: 140, dur: 1.6, gain: 0.08, pan, cutoff: 600, attack: 0.1 }),
+  surge: (a: AudioEngine) => { noise(a, { dur: 0.9, f: 5000, f2: 200, q: 0.7, gain: 0.45, filter: 'lowpass' }); tone(a, { type: 'square', f: 1200, f2: 80, dur: 0.7, gain: 0.12, cutoff: 3000 }); },
+  zapped: (a: AudioEngine, pan = 0) => { for (let i = 0; i < 5; i++) tone(a, { type: 'square', f: 300 + ((i * 7) % 5) * 180, at: i * 0.05, dur: 0.04, gain: 0.07, pan, cutoff: 2500 }); },
   hit: (a: AudioEngine, pan = 0) => {
     noise(a, { dur: 0.45, f: 1800, f2: 300, q: 0.8, gain: 0.5, pan, filter: 'lowpass' });
     tone(a, { type: 'sine', f: 120, f2: 45, dur: 0.3, gain: 0.45, pan });

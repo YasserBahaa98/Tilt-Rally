@@ -47,7 +47,8 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
         switch (e.t) {
           case 'go': SFX.go(a); break;
           case 'pickup': SFX.pickup(a, pan(e.seat)); break;
-          case 'fire': (e.kind === 'nitro' ? SFX.nitro : e.kind === 'orb' ? SFX.orb : SFX.mine)(a, pan(e.seat)); break;
+          case 'fire': SFX[e.kind](a, pan(e.seat)); break;
+          case 'zap': SFX.zapped(a, pan(e.seat)); break;
           case 'hit': SFX.hit(a, pan(e.seat)); break;
           case 'boost': if (e.tier > 0) { SFX.tierPing(a, e.tier, pan(e.seat)); SFX.boost(a, pan(e.seat)); } break;
           case 'wall': SFX.thud(a, pan(e.seat)); break;
