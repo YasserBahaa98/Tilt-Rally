@@ -149,13 +149,13 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
             { color: TIER_COLORS[tier], life: 0.25 + Math.random() * 0.2, size: tier ? 0.55 : 0.35, shape: SHAPE.star, glow: true, grav: 12 });
       }
     }
-    if (k.offroad && !k.air && Math.abs(k.speed) > 6 && Math.random() < 0.7)
+    if (k.offroad && !k.air && Math.abs(k.speed) > 6 && Math.random() < 0.3)
       emit(k.x - fx * 1.1 + (Math.random() - 0.5), k.y + 0.3, k.z - fz * 1.1 + (Math.random() - 0.5), (Math.random() - 0.5) * 2 - fx * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2 - fz * 2,
-        { color: 0xe8cf98, life: 0.7, size: 0.9, grow: 1.8, shape: SHAPE.soft, glow: false, drag: 2, grav: -0.5 });
+        { color: 0xe8cf98, life: 0.6, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 2, grav: -0.5 });
     if (wasAir[i] && !k.air)
-      for (let n = 0; n < 10; n++) {
-        const a = (n / 10) * Math.PI * 2;
-        emit(k.x + Math.cos(a) * 0.8, k.y + 0.2, k.z + Math.sin(a) * 0.8, Math.cos(a) * 4, 0.6, Math.sin(a) * 4, { color: 0xdedbe6, life: 0.55, size: 0.8, grow: 1.6, shape: SHAPE.soft, glow: false, drag: 4, grav: 0 });
+      for (let n = 0; n < 6; n++) {
+        const a = (n / 6) * Math.PI * 2;
+        emit(k.x + Math.cos(a) * 0.8, k.y + 0.2, k.z + Math.sin(a) * 0.8, Math.cos(a) * 4, 0.6, Math.sin(a) * 4, { color: 0xdedbe6, life: 0.45, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 4, grav: 0 });
       }
     wasAir[i] = k.air;
     if (k.boost > 0)

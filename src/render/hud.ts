@@ -40,7 +40,7 @@ function bump(e: Element) { e.classList.remove('bump'); void (e as HTMLElement).
 
 interface View {
   root: HTMLElement; item: HTMLElement; icon: HTMLElement; uses: HTMLElement; who: HTMLElement; lap: HTMLElement; timer: HTMLElement;
-  place: HTMLElement; face: HTMLElement; ord: HTMLElement; dots: SVGCircleElement[]; speedFg: Element; speedNum: Element; strip: HTMLElement;
+  place: HTMLElement; face: HTMLElement; ord: HTMLElement; dots: HTMLElement[]; speedFg: Element; speedNum: Element; strip: HTMLElement;
   drift: HTMLElement; center: HTMLElement; banner: HTMLElement; tag: HTMLElement; lost: HTMLElement;
   lastLap: number; bannerUntil: number; lastCount: string; finished: boolean;
 }
@@ -59,13 +59,14 @@ export function mountHud(root: HTMLElement, track: Track) {
     const lapBox = el('lapbox', r), lap = el('lap chunky', lapBox), timer = el('timer chunky', lapBox);
     const place = el('place', r), face = el('face', place), ord = el('ord chunky', place);
     const mm = el('minimap', r);
-    mm.innerHTML = `<svg viewBox="0 0 100 100"><path d="${map.d}" class="edge"/><path d="${map.d}" class="road"/>${Array.from({ length: n }, () => '<circle r="3.2"/>').join('')}</svg>`;
+    // The outline is drawn once; the dots are separate layers moved with transforms (no repaint).
+    mm.innerHTML = `<svg viewBox="0 0 100 100"><path d="${map.d}" class="edge"/><path d="${map.d}" class="road"/></svg>${Array.from({ length: n }, () => '<i><b></b></i>').join('')}`;
     const speedo = el('speedo', r);
     speedo.innerHTML = '<svg viewBox="0 0 100 60"><path d="M10 55 A40 40 0 0 1 90 55" class="bg" pathLength="100"/><path d="M10 55 A40 40 0 0 1 90 55" class="fg" pathLength="100"/></svg><b class="chunky"></b>';
     const strip = el('standings', r);
     const drift = el('drift', r), center = el('center chunky', r), banner = el('banner chunky', r), tag = el('tag', r), lost = el('lost chunky', r);
     return (views[i] = {
-      root: r, item, icon, uses, who, lap, timer, place, face, ord, dots: Array.from(mm.querySelectorAll('circle')),
+      root: r, item, icon, uses, who, lap, timer, place, face, ord, dots: Array.from(mm.querySelectorAll('i')),
       speedFg: speedo.querySelector('.fg')!, speedNum: speedo.querySelector('b')!, strip, drift, center, banner, tag, lost,
       lastLap: -1, bannerUntil: 0, lastCount: '', finished: false,
     });
@@ -108,7 +109,9 @@ export function mountHud(root: HTMLElement, track: Track) {
 
         // Lap and time.
         put(v.lap, 'html', `<small>LAP</small> ${Math.min(L, Math.max(1, racer.lap + 1))}<small>/${L}</small>`);
-        put(v.timer, 'text', fmtTime(racer.finish !== null ? racer.finish - COUNTDOWN : Math.max(0, t - COUNTDOWN)));
+        // The timer ticks in tenths on screen (repainting text every frame, six times over, is costly).
+        const shown = racer.finish !== null ? racer.finish - COUNTDOWN : Math.max(0, t - COUNTDOWN) - (Math.max(0, t - COUNTDOWN) % 6);
+        put(v.timer, 'text', big || racer.finish !== null ? fmtTime(shown) : ''); // 3-6 views: no running clock (less clutter, less repainting)
 
         // Place badge, with the robot's face; bounces when the place changes.
         const done = racer.finish !== null;
@@ -118,14 +121,13 @@ export function mountHud(root: HTMLElement, track: Track) {
         put(v.face, 'background-image', `url(${faceUrl()})`);
         put(v.face, 'background-position', `${(fc / 3) * 100}% ${fr * 100}%`);
 
-        // Minimap dots: everyone in their colour, you bigger and on top.
-        race.racers.forEach((o, j) => {
+        // Minimap dots: everyone in their colour, you bigger and on top. 20 times a second is plenty.
+        if (t % 3 === 0) race.racers.forEach((o, j) => {
           const [x, y] = map.project(o.k.x, o.k.z), dot = v.dots[j];
-          dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1));
-          put(dot, '@r', j === i ? '5.5' : '3.4');
-          put(dot, 'fill', status[j]?.color ?? '#fff');
+          dot.style.transform = `translate(${x.toFixed(1)}%, ${y.toFixed(1)}%)`;
+          put(dot, 'class', j === i ? 'me' : '');
+          put(dot, '--c', status[j]?.color ?? '#fff');
         });
-        if (v.dots[i].nextSibling) v.dots[i].parentNode!.appendChild(v.dots[i]);
 
         // Speedometer and standings: 1-2 player views only.
         if (big) {

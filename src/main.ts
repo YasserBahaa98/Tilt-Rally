@@ -44,7 +44,6 @@ const quality = params.get('quality') === 'low' ? 'low' : 'high';
 const world = buildWorld(track, scene, quality);
 const post = new Post(renderer, quality);
 const renderScale = Math.min(1, Math.max(0.5, Number(params.get('scale') ?? 1)));
-post.blurOn = !params.has('noblur');
 
 // Sound starts on the first click or key press on the laptop (browsers block it until then).
 const audio = new AudioEngine();
@@ -140,6 +139,8 @@ function startRace() {
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
   speedFx = race.racers.map(() => 0);
+  // Compile every shader now (orbs, mines, flames, sparks...), not mid-race the first time one shows up.
+  renderer.compile(scene, cams[0].camera);
   hud = mountHud(ui, track);
   // Each engine is panned by its view's screen column.
   const rects = layout(race.racers.length, innerWidth, innerHeight);

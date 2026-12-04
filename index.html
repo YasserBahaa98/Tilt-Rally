@@ -48,7 +48,9 @@
     .results .time { font-variant-numeric: tabular-nums; opacity: 0.9; }
 
     /* In-race HUD: one box per view, font sized from the view's height */
-    .hud .view { --c: #fff; position: absolute; overflow: hidden; color: #fff; }
+    .hud .view { --c: #fff; position: absolute; overflow: hidden; color: #fff; contain: strict; }
+    /* Parts that change while racing get their own compositor layers, so a change repaints only them. */
+    .hud .timer, .hud .minimap, .hud .item, .hud .place, .hud .speedo, .hud .drift, .hud .center, .hud .banner, .hud .standings { will-change: transform; }
     .hud .view::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 0.28em; background: var(--c); }
     .chunky { font-style: italic; }
     .hud .item { position: absolute; left: 2.5%; top: 5%; width: 3.6em; height: 3.6em; border-radius: 0.9em; background: #1d1b2ecc;
@@ -66,11 +68,14 @@
     .hud .place { position: absolute; right: 2.5%; bottom: 4%; display: flex; align-items: center; gap: 0.3em; transform-origin: 80% 80%; }
     .hud .place .face { width: 2.4em; height: 2.4em; border-radius: 0.6em; border: 0.18em solid #1d1b2e; background-size: 400% 200%; box-shadow: 0 0.15em 0 #1d1b2e; image-rendering: auto; }
     .hud .place .ord { font-size: 3.6em; line-height: 0.9; -webkit-text-stroke-width: 0.12em; }
-    .hud .minimap { position: absolute; left: 2.5%; bottom: 4%; width: 7.5em; height: 7.5em; border-radius: 1.1em; background: #1d1b2e88; border: 0.2em solid #ffffffcc; box-shadow: 0 0.15em 0 #1d1b2e; }
+    .hud .minimap { overflow: hidden; position: absolute; left: 2.5%; bottom: 4%; width: 7.5em; height: 7.5em; border-radius: 1.1em; background: #1d1b2e88; border: 0.2em solid #ffffffcc; box-shadow: 0 0.15em 0 #1d1b2e; }
     .hud .minimap svg { width: 100%; height: 100%; display: block; }
     .hud .minimap .edge { fill: none; stroke: #1d1b2e; stroke-width: 7; stroke-linejoin: round; }
     .hud .minimap .road { fill: none; stroke: #f6f2e8; stroke-width: 3.5; stroke-linejoin: round; }
-    .hud .minimap circle { stroke: #1d1b2e; stroke-width: 1.4; }
+    .hud .minimap i { position: absolute; inset: 0; will-change: transform; pointer-events: none; }
+    .hud .minimap i b { position: absolute; left: -0.32em; top: -0.32em; width: 0.64em; height: 0.64em; border-radius: 50%; background: var(--c); border: 0.12em solid #1d1b2e; box-sizing: border-box; }
+    .hud .minimap i.me { z-index: 1; }
+    .hud .minimap i.me b { left: -0.5em; top: -0.5em; width: 1em; height: 1em; border-width: 0.16em; }
     .hud .speedo, .hud .standings { display: none; }
     .hud .big .speedo { display: block; position: absolute; left: 50%; bottom: 3%; width: 8em; transform: translateX(-50%); text-align: center; }
     .hud .big .speedo svg { width: 100%; display: block; }
@@ -88,7 +93,7 @@
     .hud .tag { position: absolute; right: 2.5%; top: calc(4% + 3.6em); font-size: 0.75em; color: #ffd84d; letter-spacing: 0.1em; }
     .hud .lost { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font-size: 1.5em; color: #ffd84d; }
     .hud .banner:empty, .hud .center:empty, .hud .tag:empty, .hud .lost:empty { display: none; }
-    .soundhint { position: fixed; right: 2vw; bottom: 2vh; font-size: clamp(14px, 1.3vw, 22px); color: #ffe14d; animation: blink 1.6s ease-in-out infinite; }
+    .soundhint { position: fixed; right: 2vw; bottom: 2vh; font-size: clamp(14px, 1.3vw, 22px); color: #ffe14d; animation: blink 1.6s ease-in-out infinite; will-change: opacity; }
     @keyframes blink { 50% { opacity: 0.45; } }
     .bump { animation: bump 0.45s cubic-bezier(.2,1.6,.4,1); }
     @keyframes bump { 0% { transform: scale(0.4); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }

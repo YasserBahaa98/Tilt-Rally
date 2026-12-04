@@ -24,10 +24,26 @@ const blurFrag = `
   }`;
 
 const compositeFrag = `
-  uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform int count; uniform float blurOn;
+  uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform int count; uniform float blurOn; uniform float fxaa; uniform vec2 texel;
   uniform vec4 rects[${MAX_VIEWS}]; uniform float speeds[${MAX_VIEWS}];
   varying vec2 vUv;
   float hash(float n) { return fract(sin(n) * 43758.5453); }
+  float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+  // Edge smoothing (a small FXAA): blend across high-contrast edges along their direction.
+  vec3 smoothEdges(vec2 uv) {
+    vec3 m = texture2D(scene, uv).rgb;
+    float lM = luma(m);
+    float lN = luma(texture2D(scene, uv + vec2(0.0, texel.y)).rgb), lS = luma(texture2D(scene, uv - vec2(0.0, texel.y)).rgb);
+    float lE = luma(texture2D(scene, uv + vec2(texel.x, 0.0)).rgb), lW = luma(texture2D(scene, uv - vec2(texel.x, 0.0)).rgb);
+    float hi = max(lM, max(max(lN, lS), max(lE, lW))), lo = min(lM, min(min(lN, lS), min(lE, lW)));
+    if (hi - lo < max(0.06, hi * 0.15)) return m;
+    vec2 dir = vec2(-((lN + lS) - (lE + lW)) , (lN + lE) - (lS + lW));
+    dir = normalize(dir + 1e-5) * texel * 1.25;
+    vec3 a = 0.5 * (texture2D(scene, uv + dir * -0.33).rgb + texture2D(scene, uv + dir * 0.33).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture2D(scene, uv + dir * -1.0).rgb + texture2D(scene, uv + dir * 1.0).rgb);
+    float lB = luma(b);
+    return (lB < lo || lB > hi) ? a : b;
+  }
   void main() {
     vec4 rect = vec4(0.0, 0.0, 1.0, 1.0); float sp = 0.0;
     for (int i = 0; i < ${MAX_VIEWS}; i++) {
@@ -39,7 +55,7 @@ const compositeFrag = `
     vec2 centre = rect.xy + rect.zw * vec2(0.5, 0.55);
     vec2 toC = centre - vUv;
     float edge = length((local - vec2(0.5, 0.55)) * vec2(rect.z / rect.w * 1.0, 1.0) * 2.0); // 0 centre, ~1 edges
-    vec3 col = texture2D(scene, vUv).rgb;
+    vec3 col = fxaa > 0.5 ? smoothEdges(vUv) : texture2D(scene, vUv).rgb;
     // Radial speed blur: pulls the edges toward the centre of the view.
     if (sp > 0.01 && blurOn > 0.5) {
       float amt = sp * 0.035 * smoothstep(0.25, 1.0, edge);
@@ -92,16 +108,18 @@ export class Post {
   private bright = pass(brightFrag, { src: { value: null } });
   private blur = pass(blurFrag, { src: { value: null }, dir: { value: new THREE.Vector2() } });
   private comp = pass(compositeFrag, {
-    scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 },
+    scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 }, fxaa: { value: 0 }, texel: { value: new THREE.Vector2() },
     rects: { value: Array.from({ length: MAX_VIEWS }, () => new THREE.Vector4()) }, speeds: { value: new Array(MAX_VIEWS).fill(0) },
   });
   private w = 1; private h = 1; private scale = 1;
 
   constructor(private renderer: THREE.WebGLRenderer, private quality: 'low' | 'high') {
-    // Low: 8-bit buffers (half the memory traffic on integrated GPUs). High: half-float, MSAA x4.
-    const type = quality === 'high' ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    // 8-bit buffers (half the memory traffic of half-float on integrated GPUs). No MSAA: resolving it
+    // once per view tripled the frame time on the UHD 770; High smooths edges in the composite instead.
+    const type = THREE.UnsignedByteType;
     const opts = { type, depthBuffer: false };
-    this.rt = new THREE.WebGLRenderTarget(1, 1, { type, samples: quality === 'high' ? 4 : 0 });
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type });
+    this.comp.m.uniforms.fxaa.value = quality === 'high' ? 1 : 0;
     this.a = new THREE.WebGLRenderTarget(1, 1, opts);
     this.b = new THREE.WebGLRenderTarget(1, 1, opts);
   }
@@ -112,6 +130,7 @@ export class Post {
     this.w = w; this.h = h; this.scale = scale;
     const sw = Math.max(1, Math.round(w * scale)), sh = Math.max(1, Math.round(h * scale));
     this.rt.setSize(sw, sh);
+    this.comp.m.uniforms.texel.value.set(1 / sw, 1 / sh);
     const d = this.quality === 'high' ? 2 : 4;
     this.a.setSize(Math.max(1, sw / d | 0), Math.max(1, sh / d | 0));
     this.b.setSize(Math.max(1, sw / d | 0), Math.max(1, sh / d | 0));
