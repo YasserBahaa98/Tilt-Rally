@@ -161,6 +161,14 @@ function status(r: Race): SeatStatus[] {
 
 // ---- Frame loop ----
 const lobbyCam = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
+// Overhead map camera, framed on the track's bounding box.
+const box = new THREE.Box3().setFromPoints(track.samples.map((s) => new THREE.Vector3(s.x, s.y, s.z)));
+const mid = box.getCenter(new THREE.Vector3()), dim = box.getSize(new THREE.Vector3());
+const mapSize = Math.max(dim.x, dim.z) * 0.55;
+const mapCam = new THREE.OrthographicCamera(-mapSize, mapSize, mapSize, -mapSize, 1, 2000);
+mapCam.position.set(mid.x, 600, mid.z);
+mapCam.up.set(0, 0, -1);
+mapCam.lookAt(mid.x, 0, mid.z);
 let acc = 0, last = performance.now(), size = '';
 
 function frame(now: number) {
@@ -201,6 +209,17 @@ function frame(now: number) {
       renderer.setScissor(r.x, h - r.y - r.h, r.w, r.h);
       renderer.render(scene, cams[i].camera);
     });
+    if (rects.length === 3) {
+      // 3 players leave a spare quarter: show the whole track from above.
+      renderer.setViewport(w / 2, 0, w / 2, h / 2);
+      renderer.setScissor(w / 2, 0, w / 2, h / 2);
+      mapCam.left = -mapSize * (w / h); mapCam.right = mapSize * (w / h); mapCam.top = mapSize; mapCam.bottom = -mapSize;
+      mapCam.updateProjectionMatrix();
+      const fog = scene.fog;
+      scene.fog = null; // seen from 600 m up, fog would wash the map out
+      renderer.render(scene, mapCam);
+      scene.fog = fog;
+    }
     hud?.update(race, rects, status(race));
     return;
   }
@@ -217,4 +236,5 @@ function frame(now: number) {
 }
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
-Object.assign(window, { remote, frame, keys, renderer, get race() { return race; }, get lobby() { return lobby; }, get mode() { return mode; } });
+Object.assign(window, { remote, frame, keys, renderer });
+Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode } });

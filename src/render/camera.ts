@@ -14,12 +14,13 @@ export class ChaseCam {
 
   update(k: KartState, at: { x: number; y: number; z: number; heading: number }, back: boolean, dt: number) {
     const follow = 1 - Math.exp(-dt * 6);
+    const first = this.yaw === null;
     // Lag the camera's yaw behind the kart's, so the kart visibly swings out in a drift.
     this.yaw = this.yaw === null ? at.heading : this.yaw + Math.atan2(Math.sin(at.heading - this.yaw), Math.cos(at.heading - this.yaw)) * follow;
     const yaw = this.yaw + (back ? Math.PI : 0);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const target = this.pos.set(at.x - fx * BACK, at.y + UP, at.z - fz * BACK);
-    if (back) this.camera.position.copy(target); // no swing when flipping to look back
+    if (back || first) this.camera.position.copy(target); // no swoop on the first frame or when flipping to look back
     else this.camera.position.lerp(target, 1 - Math.exp(-dt * 12));
     this.camera.lookAt(this.look.set(at.x + fx * AHEAD, at.y + 1, at.z + fz * AHEAD));
 
