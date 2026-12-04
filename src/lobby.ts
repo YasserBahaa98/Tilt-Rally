@@ -2,7 +2,7 @@
 // Seats survive a dropped phone, so rejoining keeps your vehicle.
 import type { VehicleId } from './sim/vehicles.ts';
 
-export const VEHICLE_ORDER: VehicleId[] = ['buggy', 'hotrod'];
+export const VEHICLE_ORDER: VehicleId[] = ['buggy', 'hotrod', 'zip', 'hover', 'brick', 'moto'];
 export const START_DELAY = 3000; // ms of "everyone's ready" before the race starts
 
 /** slot: phone slot 1-6, or 101/102 for keyboard seats. A race Entry's seat is this slot. */

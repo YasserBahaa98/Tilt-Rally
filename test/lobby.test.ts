@@ -30,8 +30,9 @@ test('next/prev cycle vehicles and clear ready', () => {
   assert.equal(l.seats[0].vehicle, 'buggy');
   l = lobbyReduce(l, { t: 'next', slot: 1 });
   assert.deepEqual([l.seats[0].vehicle, l.seats[0].ready], ['hotrod', false]);
-  assert.equal(lobbyReduce(l, { t: 'next', slot: 1 }).seats[0].vehicle, 'buggy');
+  assert.equal(lobbyReduce(l, { t: 'next', slot: 1 }).seats[0].vehicle, 'zip');
   assert.equal(lobbyReduce(l, { t: 'prev', slot: 1 }).seats[0].vehicle, 'buggy');
+  assert.equal(lobbyReduce(play({ t: 'join', slot: 1 }), { t: 'prev', slot: 1 }).seats[0].vehicle, 'moto', 'wraps round');
 });
 
 test('a solo player can start; nobody joined never starts', () => {

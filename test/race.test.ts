@@ -150,3 +150,13 @@ test('a race can be set to 1 lap: everyone finishes after one lap', () => {
   assert.equal(r.phase, 'done');
   assert.ok(r.racers.every((x) => x.lap === 1 && x.finish !== null));
 });
+
+test('a Brick shoves a Zip: in a bump the Zip moves further', () => {
+  const r = new Race(circleTrack(), [{ seat: 1, vehicle: 'brick' }, { seat: 2, vehicle: 'zip' }], 5);
+  const [a, b] = r.racers.map((x) => x.k);
+  b.x = a.x + 0.5; b.z = a.z; b.lateral = a.lateral;
+  const a0 = { x: a.x, z: a.z }, b0 = { x: b.x, z: b.z };
+  toGo(r);
+  (r as unknown as { bump(): void }).bump();
+  assert.ok(Math.hypot(b.x - b0.x, b.z - b0.z) > 1.5 * Math.hypot(a.x - a0.x, a.z - a0.z));
+});

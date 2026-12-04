@@ -106,7 +106,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       k.slip += (-k.driftDir * k.speed * 0.15 - k.slip) * 0.2; // the back steps out
     }
     // Less grip at speed: fast karts must lift or drift through tight corners.
-    const grip = Math.min(1, Math.abs(k.speed) / 8) * (1 - SPEED_UNDERSTEER * Math.min(1, Math.abs(k.speed) / v.top));
+    const grip = v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - SPEED_UNDERSTEER * Math.min(1, Math.abs(k.speed) / v.top));
     k.heading -= v.turn * eff * mult * grip * Math.sign(k.speed) * DT;
   }
 

@@ -152,3 +152,25 @@ test('Buggy and Hot Rod lap Sunset Coast within 5% of each other (wide turns cos
   const b = lap('buggy'), h = lap('hotrod');
   assert.ok(Math.abs(b - h) / Math.min(b, h) < 0.05, `buggy ${b.toFixed(1)} s, hot rod ${h.toFixed(1)} s`);
 });
+
+test('all six vehicles lap Clockwork Coast within 7% of the Buggy (each trade-off, none strictly better)', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { coast } = await import('../src/tracks/coast.ts');
+  const { autopilot } = await import('../src/sim/input.ts');
+  const t = buildTrack(coast);
+  const lap = (id: keyof typeof VEHICLES) => {
+    const k = spawnKart(t, 0, 0);
+    let dist = 0, prev = k.s;
+    for (let i = 0; i < ticks(200); i++) {
+      stepKart(k, autopilot(k, t), VEHICLES[id], t);
+      let d = k.s - prev;
+      if (d < -t.length / 2) d += t.length;
+      dist += d; prev = k.s;
+      if (dist >= t.length * 2) return i / 60;
+    }
+    return Infinity;
+  };
+  const ids = ['buggy', 'hotrod', 'zip', 'hover', 'brick', 'moto'] as const;
+  const times = Object.fromEntries(ids.map((id) => [id, lap(id)]));
+  for (const id of ids) assert.ok(Math.abs(times[id] - times.buggy) / times.buggy < 0.07, JSON.stringify(times));
+});
