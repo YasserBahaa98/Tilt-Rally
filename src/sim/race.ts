@@ -1,7 +1,7 @@
 // One race: countdown, laps, places, item cubes, shots and kart-to-kart bumps.
 // Plain data in, plain data out, one fixed tick per step(), seeded randomness only.
 import { autopilot } from './input.ts';
-import { BOX_RESPAWN, fire, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
+import { BOX_RESPAWN, EMP_RADIUS, EMP_SLOW, MAGNET, SURGE, fire, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
 import { NEUTRAL, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
 import { makeRng } from './rng.ts';
 import type { Track } from './track.ts';
@@ -19,6 +19,7 @@ export interface Racer {
   item: { kind: ItemKind; uses: number } | null;
   itemHeld: boolean;
   itemIn: number; // ticks until a fresh item can be used (the HUD roulette spins meanwhile)
+  magnet: number; // ticks of magnet pull left
 }
 export type RaceEvent =
   | { t: 'go' }
@@ -27,6 +28,7 @@ export type RaceEvent =
   | { t: 'pickup'; seat: number }
   | { t: 'fire'; seat: number; kind: ItemKind }
   | { t: 'hit'; seat: number; by: number }
+  | { t: 'zap'; seat: number; by: number; kind: 'emp' | 'surge' } // EMP slowdown or Power Surge shrink (blocked by a shield: no event)
   | { t: 'boost'; seat: number; tier: number }
   | { t: 'wall'; seat: number };
 
@@ -57,7 +59,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0 };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0 };
     });
   }
 
@@ -78,11 +80,11 @@ export class Race {
 
       if (r.itemIn > 0) r.itemIn--;
       if (input.item && !r.itemHeld && r.item && r.itemIn === 0) {
-        const shot = fire(r.item.kind, k, n, input.back, this.track);
-        if (shot) this.shots.push(shot);
+        this.use(n, r.item.kind, input.back);
         this.events.push({ t: 'fire', seat: r.seat, kind: r.item.kind });
         r.item = --r.item.uses > 0 ? r.item : null;
       }
+      if (r.magnet > 0) { r.magnet--; this.pull(n); }
       r.itemHeld = input.item;
 
       const prevS = k.s, prevSpeed = k.speed, prevCharge = k.driftCharge, wasDrifting = k.driftDir !== 0, prevBoost = k.boost;
@@ -126,6 +128,36 @@ export class Race {
 
     const allIn = this.racers.every((r) => r.finish !== null);
     if (allIn || (this.firstFinish !== null && this.tick - this.firstFinish >= FINISH_GRACE)) this.phase = 'done';
+  }
+
+  /** Use an item: shots and self-effects via fire(); EMP, Magnet and Power Surge act on the field here. */
+  private use(n: number, kind: ItemKind, back: boolean) {
+    const me = this.racers[n], k = me.k;
+    if (kind === 'emp' || kind === 'surge') {
+      this.racers.forEach((o, j) => {
+        if (j === n || o.finish !== null) return;
+        if (kind === 'emp' && (o.k.x - k.x) ** 2 + (o.k.z - k.z) ** 2 > EMP_RADIUS ** 2) return;
+        if (o.k.shield > 0) { o.k.shield = 0; return; }
+        if (kind === 'emp') o.k.slow = EMP_SLOW; else o.k.shrink = SURGE; // set, not add: no stacking
+        this.events.push({ t: 'zap', seat: o.seat, by: me.seat, kind });
+      });
+      return;
+    }
+    if (kind === 'magnet') { me.magnet = MAGNET; return; }
+    const ahead = this.racers.findIndex((o) => o.place === me.place - 1);
+    const shot = fire(kind, k, n, back, this.track, ahead);
+    if (shot) this.shots.push(shot);
+  }
+
+  /** Magnet: speed up and steer a little toward the kart just ahead. */
+  private pull(n: number) {
+    const me = this.racers[n], k = me.k, ahead = this.racers.find((o) => o.place === me.place - 1);
+    if (!ahead || k.air || k.spin > 0) return;
+    const dx = ahead.k.x - k.x, dz = ahead.k.z - k.z, d = Math.hypot(dx, dz);
+    if (d < 3 || d > 120) return;
+    k.speed = Math.min(VEHICLES[me.vehicle].top * 1.15, k.speed + 12 / 60);
+    const want = Math.atan2(dx, dz), diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
+    k.heading += Math.max(-0.02, Math.min(0.02, diff));
   }
 
   /** Finished racers by finish time, then everyone else by distance covered. */

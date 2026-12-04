@@ -21,6 +21,11 @@ export const ITEM_ICON: Record<ItemKind, string> = {
   nitro: '<svg viewBox="0 0 64 64"><path d="M32 4c10 12 16 22 16 34a16 16 0 0 1-32 0c0-6 3-11 6-15 1 6 4 9 7 10-2-11 0-20 3-29z" fill="#ff7a1a" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/><path d="M32 30c5 6 8 10 8 15a8 8 0 0 1-16 0c0-5 4-9 8-15z" fill="#ffe14d"/></svg>',
   orb: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="#2ad8ff" stroke="#1d1b2e" stroke-width="4"/><circle cx="32" cy="32" r="12" fill="#c8f7ff"/><circle cx="25" cy="24" r="5" fill="#fff"/></svg>',
   mine: '<svg viewBox="0 0 64 64"><path d="M10 46a22 22 0 0 1 44 0z" fill="#3a3550" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/><rect x="6" y="44" width="52" height="8" rx="4" fill="#5a5370" stroke="#1d1b2e" stroke-width="4"/><circle cx="32" cy="22" r="6" fill="#ff2a2a" stroke="#1d1b2e" stroke-width="3"/></svg>',
+  drone: '<svg viewBox="0 0 64 64"><g stroke="#1d1b2e" stroke-width="4" stroke-linecap="round"><path d="M10 16h18M36 16h18M19 16v10M45 16v10"/><rect x="14" y="24" width="36" height="24" rx="12" fill="#ff9f1c"/></g><rect x="22" y="30" width="20" height="10" rx="5" fill="#12202f"/><circle cx="28" cy="35" r="2.5" fill="#5ff2ff"/><circle cx="36" cy="35" r="2.5" fill="#5ff2ff"/></svg>',
+  shield: '<svg viewBox="0 0 64 64"><path d="M32 6l22 8v16c0 14-10 24-22 28C20 54 10 44 10 30V14z" fill="#4cc9f0" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/><path d="M32 14l14 5v11c0 9-6 16-14 19z" fill="#c8f7ff"/></svg>',
+  emp: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="none" stroke="#9b5de5" stroke-width="6"/><circle cx="32" cy="32" r="14" fill="none" stroke="#c77dff" stroke-width="5"/><circle cx="32" cy="32" r="6" fill="#fff" stroke="#1d1b2e" stroke-width="3"/></svg>',
+  magnet: '<svg viewBox="0 0 64 64"><path d="M14 10h12v24a6 6 0 0 0 12 0V10h12v24a18 18 0 0 1-36 0z" fill="#e53b2c" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/><path d="M14 10h12v8H14zM38 10h12v8H38z" fill="#e6ecf5" stroke="#1d1b2e" stroke-width="4"/></svg>',
+  surge: '<svg viewBox="0 0 64 64"><path d="M38 4L14 36h14l-4 24 26-34H36z" fill="#ffe14d" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/></svg>',
 };
 const KINDS = Object.keys(ITEM_ICON) as ItemKind[];
 

@@ -18,6 +18,9 @@ export interface KartState {
   driftCharge: number; // seconds
   boost: number; // seconds left
   spin: number; // seconds left
+  shield: number; // seconds of shield left (blocks one hit)
+  slow: number; // seconds of EMP slowdown left
+  shrink: number; // seconds of Power Surge low-power mode left (small and slower)
   i: number; s: number; lateral: number; // track projection
   offroad: boolean;
   safeS: number; // last on-road, on-ground distance: where a lost kart respawns
@@ -38,6 +41,7 @@ const BOOST_PAD = 0.8; // seconds of boost from a pad
 const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
 const ICE_GRIP = 0.45;
 const LAVA_BACK = 25; // metres before the last safe spot
+const EMP_TOP = 0.6, SHRINK_TOP = 0.8; // top speed while EMP'd / shrunk by a Power Surge
 
 export function driftTier(charge: number): 0 | 1 | 2 | 3 {
   return charge >= DRIFT_TIERS[2] ? 3 : charge >= DRIFT_TIERS[1] ? 2 : charge >= DRIFT_TIERS[0] ? 1 : 0;
@@ -48,7 +52,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
   const k: KartState = {
     x: p.x - p.tz * lateral, y: p.y, z: p.z + p.tx * lateral,
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
-    driftDir: 0, driftCharge: 0, boost: 0, spin: 0,
+    driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0,
     i: 0, s: p.s, lateral, offroad: Math.abs(lateral) > track.halfWidth, safeS: p.s,
   };
   k.i = track.project(k.x, k.z).i;
@@ -80,8 +84,13 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     endDrift(k);
   }
 
+  // Item effects wear off.
+  k.shield = Math.max(0, k.shield - DT);
+  k.slow = Math.max(0, k.slow - DT);
+  k.shrink = Math.max(0, k.shrink - DT);
+
   // Speed
-  const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1);
+  const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1) * (k.slow > 0 ? EMP_TOP : 1) * (k.shrink > 0 ? SHRINK_TOP : 1);
   if (k.boost > 0) k.boost = Math.max(0, k.boost - DT); // boost lifts top speed and grip on gas; it doesn't press gas for you
   if (gas) {
     if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
