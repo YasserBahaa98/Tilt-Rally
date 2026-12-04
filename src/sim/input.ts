@@ -18,6 +18,7 @@ const SMOOTH = 1 - Math.exp(-DT / 0.05); // 50 ms time constant
 export class SteerFilter {
   private v = 0;
   next(raw: number): number {
+    if (!Number.isFinite(raw)) raw = 0; // a garbled reading never sticks
     const a = Math.abs(raw);
     const target = a < DEADZONE ? 0 : (Math.sign(raw) * (Math.min(1, a) - DEADZONE)) / (1 - DEADZONE);
     this.v += (target - this.v) * SMOOTH;

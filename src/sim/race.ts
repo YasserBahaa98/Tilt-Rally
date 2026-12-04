@@ -20,6 +20,7 @@ export interface Racer {
   itemHeld: boolean;
   itemIn: number; // ticks until a fresh item can be used (the HUD roulette spins meanwhile)
   magnet: number; // ticks of magnet pull left
+  wallAt: number; // tick of the last wall event (they're spaced out, not one per tick of grinding)
 }
 export type RaceEvent =
   | { t: 'go' }
@@ -59,7 +60,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0 };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100 };
     });
   }
 
@@ -90,7 +91,7 @@ export class Race {
       const prevS = k.s, prevSpeed = k.speed, prevCharge = k.driftCharge, wasDrifting = k.driftDir !== 0, prevBoost = k.boost;
       stepKart(k, input, VEHICLES[r.vehicle], this.track);
       if (wasDrifting && k.driftDir === 0 && k.boost > prevBoost) this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
-      if (Math.abs(k.lateral) >= this.track.wall - 1e-9 && prevSpeed - k.speed > 2) this.events.push({ t: 'wall', seat: r.seat });
+      if (Math.abs(k.lateral) >= this.track.wall - 1e-9 && prevSpeed - k.speed > 2 && this.tick - r.wallAt > 20) { r.wallAt = this.tick; this.events.push({ t: 'wall', seat: r.seat }); }
 
       // Laps from the wrapped distance moved this tick: a jump of more than half a lap means we
       // crossed the line (forward: +1, backward or respawned behind it: -1). Respawns are always
@@ -113,7 +114,7 @@ export class Race {
     // Item cubes break on contact; you only get an item if your slot is empty.
     for (const b of this.boxes) {
       if (b.hidden > 0) { b.hidden--; continue; }
-      const r = this.racers.find((x) => (x.k.x - b.x) ** 2 + (x.k.z - b.z) ** 2 < 4 && Math.abs(x.k.y + 1 - b.y) < 2.5);
+      const r = this.racers.find((x) => x.finish === null && (x.k.x - b.x) ** 2 + (x.k.z - b.z) ** 2 < 4 && Math.abs(x.k.y + 1 - b.y) < 2.5);
       if (!r) continue;
       b.hidden = BOX_RESPAWN;
       if (!r.item && r.finish === null) {
@@ -165,7 +166,7 @@ export class Race {
     const L = this.track.length;
     return [...this.racers].sort((a, b) =>
       a.finish !== null || b.finish !== null
-        ? (a.finish ?? Infinity) - (b.finish ?? Infinity)
+        ? (a.finish ?? Infinity) - (b.finish ?? Infinity) || b.lap * L + b.k.s - (a.lap * L + a.k.s) // same tick: further over the line first
         : b.lap * L + b.k.s - (a.lap * L + a.k.s));
   }
 
@@ -174,6 +175,7 @@ export class Race {
     const rs = this.racers;
     for (let i = 0; i < rs.length; i++)
       for (let j = i + 1; j < rs.length; j++) {
+        if (rs[i].finish !== null || rs[j].finish !== null) continue; // a lap of honour shoves nobody
         const a = rs[i].k, b = rs[j].k;
         let dx = b.x - a.x, dz = b.z - a.z;
         const d = Math.hypot(dx, dz);

@@ -33,6 +33,7 @@ const GRAVITY = 30;
 const BRAKE = 30;
 const REVERSE_MAX = 8;
 const DRAG = 6;
+const SPIN_RATE = 4 * Math.PI; // rad/s while spinning out
 const OFFROAD = 0.45;
 const BOOST = 1.35;
 const WALL_LOSS = 0.6; // fraction of speed lost hitting a wall head-on
@@ -79,7 +80,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   if (k.spin > 0) {
     k.spin = Math.max(0, k.spin - DT);
     k.speed *= 0.96;
-    k.heading += 12 * DT;
+    k.heading += SPIN_RATE * DT; // two whole turns over a 1 s spin-out: you end up facing the way you were
     steer = 0; gas = brake = false;
     endDrift(k);
   }
@@ -94,7 +95,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   if (k.boost > 0) k.boost = Math.max(0, k.boost - DT); // boost lifts top speed and grip on gas; it doesn't press gas for you
   if (gas) {
     if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
-    else k.speed = Math.max(topNow, k.speed - 15 * DT); // e.g. just left the road at speed
+    else k.speed = Math.max(topNow, k.speed - DRAG * DT); // e.g. just left the road at speed: no harsher than coasting
   } else if (brake) {
     k.speed = k.speed > 0 ? k.speed - BRAKE * DT : Math.max(-REVERSE_MAX, k.speed - v.accel * 0.5 * DT);
   } else {
