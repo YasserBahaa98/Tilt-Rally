@@ -1,0 +1,12 @@
+// The courses, in menu order. A course without a def shows as "Coming soon".
+import type { TrackDef } from '../sim/track.ts';
+import { coast } from './coast.ts';
+
+export interface Course { id: string; name: string; blurb: string; def: TrackDef | null; jumps: number; trick: number } // trick: 1-5
+export const COURSES: Course[] = [
+  { id: 'coast', name: 'Clockwork Coast', blurb: 'Sunny beach, a hairpin, and a cliff-top kicker.', def: coast, jumps: 1, trick: 1 },
+  { id: 'battery', name: 'Battery Boulevard', blurb: 'A toy city at night, lit by battery towers.', def: null, jumps: 0, trick: 2 },
+  { id: 'snowglobe', name: 'Snowglobe Summit', blurb: 'Ice and snow inside a giant snow globe.', def: null, jumps: 0, trick: 3 },
+  { id: 'gearworks', name: 'Gearworks Volcano', blurb: 'Spinning gears, conveyor belts and lava.', def: null, jumps: 0, trick: 4 },
+];
+export const openCourses = () => COURSES.map((c) => c.def !== null);

@@ -112,8 +112,10 @@ export class Post {
     rects: { value: Array.from({ length: MAX_VIEWS }, () => new THREE.Vector4()) }, speeds: { value: new Array(MAX_VIEWS).fill(0) },
   });
   private w = 1; private h = 1; private scale = 1;
+  private quality: 'low' | 'high';
 
-  constructor(private renderer: THREE.WebGLRenderer, private quality: 'low' | 'high') {
+  constructor(private renderer: THREE.WebGLRenderer, quality: 'low' | 'high') {
+    this.quality = quality;
     // 8-bit buffers (half the memory traffic of half-float on integrated GPUs). No MSAA: resolving it
     // once per view tripled the frame time on the UHD 770; High smooths edges in the composite instead.
     const type = THREE.UnsignedByteType;
@@ -134,6 +136,16 @@ export class Post {
     const d = this.quality === 'high' ? 2 : 4;
     this.a.setSize(Math.max(1, sw / d | 0), Math.max(1, sh / d | 0));
     this.b.setSize(Math.max(1, sw / d | 0), Math.max(1, sh / d | 0));
+  }
+
+  /** High: edge smoothing and half-res bloom. Low: neither smoothing, quarter-res bloom. */
+  setQuality(q: 'low' | 'high') {
+    if (q === this.quality) return;
+    this.quality = q;
+    this.comp.m.uniforms.fxaa.value = q === 'high' ? 1 : 0;
+    const w = this.w, h = this.h, s = this.scale;
+    this.w = -1;
+    this.setSize(w, h, s);
   }
 
   /** Turn the radial blur on or off (the first thing Low cuts if it's over budget). */

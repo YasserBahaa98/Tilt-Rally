@@ -51,7 +51,7 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
           case 'hit': SFX.hit(a, pan(e.seat)); break;
           case 'boost': if (e.tier > 0) { SFX.tierPing(a, e.tier, pan(e.seat)); SFX.boost(a, pan(e.seat)); } break;
           case 'wall': SFX.thud(a, pan(e.seat)); break;
-          case 'lap': (e.lap === race.track.def.laps - 1 ? SFX.finalLap : SFX.lap)(a); break;
+          case 'lap': (e.lap === race.laps - 1 ? SFX.finalLap : SFX.lap)(a); break;
           case 'finish': SFX.finish(a); break;
         }
       }

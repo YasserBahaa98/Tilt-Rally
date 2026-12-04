@@ -31,7 +31,8 @@ export const TOON = { solid: shared(toon({ vertexColors: true })) };
 export const INK = 0x1d1b2e;
 
 /** Low quality keeps outlines on karts and drivers only. The world builder sets this before building props. */
-export const LOOK = { propOutlines: true };
+/** Live cuts from the quality governor: particle density, and a flat sea. */
+export const LOOK = { propOutlines: true, particles: 1, flatSea: false };
 
 /** outline() for scenery: skipped on Low. */
 export function outlineProp<T extends THREE.Mesh | THREE.InstancedMesh>(target: T, thickness = 0.04): void {

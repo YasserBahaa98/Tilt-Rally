@@ -142,3 +142,11 @@ test('item roulette: a fresh item spins for 1 s; pressing Item meanwhile does no
   r.step([press, NEUTRAL]);
   assert.ok(r.events.some((e) => e.t === 'fire' && e.seat === 1));
 });
+
+test('a race can be set to 1 lap: everyone finishes after one lap', () => {
+  const r = new Race(circleTrack(), two(), 4, 1);
+  assert.equal(r.laps, 1);
+  for (let i = 0; i < 60 * 60 && r.phase !== 'done'; i++) r.step(auto(r));
+  assert.equal(r.phase, 'done');
+  assert.ok(r.racers.every((x) => x.lap === 1 && x.finish !== null));
+});

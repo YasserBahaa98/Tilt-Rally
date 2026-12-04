@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { driftTier, type KartState } from '../sim/kart.ts';
 import type { Race, RaceEvent } from '../sim/race.ts';
 import { exhaustsFor } from './models/kart.ts';
-import { TOON } from './style.ts';
+import { LOOK, TOON } from './style.ts';
 import { paint } from './geo.ts';
 import { shared } from './dispose.ts';
 
@@ -116,6 +116,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
   const parts: Part[] = Array.from({ length: MAX_PARTS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 1, grow: 0, color: 0, shape: 0, glow: false, spin: 0, drag: 0, grav: 0 }));
   let next = 0;
   function emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, o: { color: number; life: number; size: number; shape: Shape; glow: boolean; grow?: number; drag?: number; grav?: number }) {
+    if (LOOK.particles < 1 && Math.random() > LOOK.particles) return; // the governor's first cut
     const q = parts[next];
     next = (next + 1) % MAX_PARTS;
     q.x = x; q.y = y; q.z = z; q.vx = vx; q.vy = vy; q.vz = vz; q.life = q.max = o.life; q.size = o.size; q.color = o.color;
