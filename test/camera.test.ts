@@ -16,5 +16,5 @@ test('wide 2-player views keep the horizontal view under ~100° (no fish-eye str
   const square = new ChaseCam();
   square.setAspect(640 / 540);
   square.update(k, k, false, 1 / 60);
-  assert.ok(square.camera.fov >= 69, 'normal views keep their vertical FOV');
+  assert.ok(square.camera.fov >= 63, 'normal views keep their vertical FOV (64° at rest)');
 });

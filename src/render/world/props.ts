@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
 import type { Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox, shade } from '../geo.ts';
-import { TOON, outline, toon } from '../style.ts';
+import { TOON, outlineProp, toon } from '../style.ts';
 import { SEA_Y, type Ground } from './ground.ts';
 
 type Q = 'low' | 'high';
@@ -198,7 +198,7 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
     colors?.forEach((c, i) => m.setColorAt(i, c));
     m.computeBoundingSphere();
     group.add(m);
-    if (ink > 0 && quality === 'high') outline(m, ink);
+    if (ink > 0) outlineProp(m, ink);
     return m;
   }
   const mat = (x: number, y: number, z: number, ry: number, s: number | THREE.Vector3) => {
@@ -262,7 +262,7 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   // One-offs.
   const lh = spot(sc.lighthouse[0] * L, sc.lighthouse[1]);
   const lighthouse = new THREE.Mesh(lighthouseGeo().translate(lh.x, lh.y - 0.5, lh.z), TOON.solid);
-  outline(lighthouse, 0.12);
+  outlineProp(lighthouse, 0.12);
   group.add(lighthouse);
 
   const pr = spot(sc.pier[0] * L, sc.pier[1]);
@@ -270,10 +270,10 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   const pier = new THREE.Mesh(pierGeo(46), TOON.solid);
   pier.position.set(pr.x, SEA_Y + 1.4, pr.z);
   pier.rotation.y = Math.atan2(out.x, out.z);
-  outline(pier, 0.06);
+  outlineProp(pier, 0.06);
   group.add(pier);
   const boat = new THREE.Mesh(boatGeo(), TOON.solid);
-  outline(boat, 0.06);
+  outlineProp(boat, 0.06);
   const boatAt = new THREE.Vector3(pr.x, SEA_Y, pr.z).addScaledVector(out, 40).add(new THREE.Vector3(out.z, 0, -out.x).multiplyScalar(5));
   boat.position.copy(boatAt);
   group.add(boat);
@@ -284,7 +284,7 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
     const c = spot(f * L, (sc.pier[1] > 0 ? 1 : -1) * (wall + 9 + i * 2));
     const g = new THREE.Group();
     const body = new THREE.Mesh(crabBody, TOON.solid);
-    outline(body, 0.05);
+    outlineProp(body, 0.05);
     const key = new THREE.Mesh(keyG, TOON.solid);
     key.position.set(0, 1.2, -0.7);
     key.rotation.x = -1.2;
@@ -309,7 +309,7 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   // Start / finish arch over the line, with the sign on both faces.
   const st = track.at(1.5), span = 2 * (wall + 1.6);
   const arch = new THREE.Mesh(archGeo(span), TOON.solid);
-  outline(arch, 0.08);
+  outlineProp(arch, 0.08);
   arch.position.set(st.x, st.y, st.z);
   arch.rotation.y = Math.atan2(st.tx, st.tz);
   const signMat = new THREE.MeshBasicMaterial({ map: signTexture() });

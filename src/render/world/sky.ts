@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
 import { at, merge, paint, shade } from '../geo.ts';
-import { TOON, outline, toon } from '../style.ts';
+import { TOON, outlineProp, toon } from '../style.ts';
 import { drawFace } from '../textures.ts';
 
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
@@ -101,7 +101,7 @@ export function buildSky(center: THREE.Vector3, quality: 'low' | 'high') {
     isl.push(paint(at(new THREE.IcosahedronGeometry(0.45, 1).scale(s, s * 0.45, s), x + s * 0.2, y + s * 1.45, z), shade(0x3fae49, 0)));
   }
   const islands = new THREE.Mesh(merge(isl), TOON.solid);
-  outline(islands, 0.6);
+  outlineProp(islands, 0.6);
   group.add(islands);
 
   return {

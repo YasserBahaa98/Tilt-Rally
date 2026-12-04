@@ -19,15 +19,15 @@ const SHELL = 0xeef1f6, DARK = 0x2a2b36, BRASS = 0xe0a92a;
 export function robotBody(color: string): THREE.BufferGeometry {
   const c = new THREE.Color(color);
   return merge([
-    paint(at(new THREE.CapsuleGeometry(0.27, 0.28, 6, 14), 0, 0.42, 0), SHELL),
+    paint(at(new THREE.CapsuleGeometry(0.27, 0.28, 4, 10), 0, 0.42, 0), SHELL),
     paint(at(rbox(0.32, 0.26, 0.08, 0.04), 0, 0.46, 0.25), c),                     // chest panel
-    paint(at(new THREE.SphereGeometry(0.05, 8, 6), 0.07, 0.48, 0.3), 0xffd84d),    // chest lights
-    paint(at(new THREE.SphereGeometry(0.05, 8, 6), -0.07, 0.48, 0.3), 0x5ff2ff),
+    paint(at(new THREE.SphereGeometry(0.05, 6, 4), 0.07, 0.48, 0.3), 0xffd84d),    // chest lights
+    paint(at(new THREE.SphereGeometry(0.05, 6, 4), -0.07, 0.48, 0.3), 0x5ff2ff),
     // Arms: shoulders out to the steering wheel.
-    paint(at(new THREE.CapsuleGeometry(0.075, 0.42, 4, 8), 0.27, 0.52, 0.28, 0, 1.15, 0.35), SHELL),
-    paint(at(new THREE.CapsuleGeometry(0.075, 0.42, 4, 8), -0.27, 0.52, 0.28, 0, 1.15, -0.35), SHELL),
-    paint(at(new THREE.SphereGeometry(0.09, 8, 6), 0.17, 0.48, 0.52), c),          // mitts
-    paint(at(new THREE.SphereGeometry(0.09, 8, 6), -0.17, 0.48, 0.52), c),
+    paint(at(new THREE.CapsuleGeometry(0.075, 0.42, 2, 6), 0.27, 0.52, 0.28, 0, 1.15, 0.35), SHELL),
+    paint(at(new THREE.CapsuleGeometry(0.075, 0.42, 2, 6), -0.27, 0.52, 0.28, 0, 1.15, -0.35), SHELL),
+    paint(at(new THREE.SphereGeometry(0.09, 6, 4), 0.17, 0.48, 0.52), c),          // mitts
+    paint(at(new THREE.SphereGeometry(0.09, 6, 4), -0.17, 0.48, 0.52), c),
     paint(at(new THREE.CylinderGeometry(0.11, 0.13, 0.1, 10), 0, 0.78, 0), DARK),  // neck
   ]);
 }
@@ -39,7 +39,7 @@ export function buildRobot(color: string): Robot {
   const head = new THREE.Group();
   head.position.set(0, 1.1, 0.02);
   const skull = new THREE.Mesh(merge([
-    paint(rbox(0.78, 0.6, 0.62, 0.2, 4), SHELL),
+    paint(rbox(0.78, 0.6, 0.62, 0.2, 3), SHELL),
     paint(at(rbox(0.64, 0.48, 0.06, 0.08), 0, 0, 0.29), DARK),                    // screen bezel
     paint(at(rbox(0.5, 0.34, 0.06, 0.08), 0, 0.02, -0.3), c),                     // back panel
     paint(at(rbox(0.3, 0.04, 0.03, 0.015), 0, 0.08, -0.34), DARK),               // speaker slots
@@ -65,8 +65,8 @@ export function buildRobot(color: string): Robot {
   key.position.set(0, 0.5, -0.27);
   const keyMesh = new THREE.Mesh(merge([
     paint(at(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 8), 0, 0, -0.14, 0, Math.PI / 2), BRASS),
-    paint(at(new THREE.TorusGeometry(0.12, 0.04, 8, 16), 0.15, 0, -0.3), BRASS),
-    paint(at(new THREE.TorusGeometry(0.12, 0.04, 8, 16), -0.15, 0, -0.3), BRASS),
+    paint(at(new THREE.TorusGeometry(0.12, 0.04, 5, 12), 0.15, 0, -0.3), BRASS),
+    paint(at(new THREE.TorusGeometry(0.12, 0.04, 5, 12), -0.15, 0, -0.3), BRASS),
     paint(at(new THREE.SphereGeometry(0.06, 8, 6), 0, 0, -0.3), shade(BRASS, -0.1)),
   ]), TOON.solid);
   key.add(keyMesh);

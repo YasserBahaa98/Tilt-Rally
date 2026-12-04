@@ -13,7 +13,7 @@ const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos
 const lerpAngle = (a: number, b: number, t: number) => a + angleDiff(a, b) * t;
 const clamp = THREE.MathUtils.clamp;
 
-interface View { m: KartModel; robot: Robot; shadow: THREE.Mesh; steer: number; squash: number; wasAir: boolean; key: number; wheel: number }
+interface View { m: KartModel; robot: Robot; shadow: THREE.Mesh; hulls: THREE.Object3D[]; steer: number; squash: number; wasAir: boolean; key: number; wheel: number }
 
 export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) {
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x1d1b2e, map: TEX.soft(), transparent: true, opacity: 0.55, depthWrite: false });
@@ -27,10 +27,19 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     shadow.renderOrder = -1;
     m.root.add(shadow);
     scene.add(m.root);
-    return { m, robot, shadow, steer: 0, squash: 0, wasAir: false, key: 0, wheel: 0 };
+    const hulls: THREE.Object3D[] = [];
+    m.root.traverse((o) => { if (o.name === 'outline') hulls.push(o); });
+    return { m, robot, shadow, hulls, steer: 0, squash: 0, wasAir: false, key: 0, wheel: 0 };
   });
 
   return {
+    /** Per view, before rendering it: far karts drop their outlines (a thin line nobody sees costs a full draw). */
+    lod(camera: THREE.Camera) {
+      for (const v of views) {
+        const near = v.m.root.position.distanceToSquared(camera.position) < 45 * 45;
+        for (const h of v.hulls) h.visible = near;
+      }
+    },
     /** Draw each kart between its previous tick (prev) and the current one. dt is the frame time. */
     update(race: Race, prev: KartState[], alpha: number, dt: number) {
       race.racers.forEach((r, i) => {

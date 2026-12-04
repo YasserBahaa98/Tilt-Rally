@@ -28,6 +28,14 @@ export function toon(opts: { color?: THREE.ColorRepresentation; map?: THREE.Text
 export const TOON = { solid: toon({ vertexColors: true }) };
 
 export const INK = 0x1d1b2e;
+
+/** Low quality keeps outlines on karts and drivers only. The world builder sets this before building props. */
+export const LOOK = { propOutlines: true };
+
+/** outline() for scenery: skipped on Low. */
+export function outlineProp<T extends THREE.Mesh | THREE.InstancedMesh>(target: T, thickness = 0.04): void {
+  if (LOOK.propOutlines) outline(target, thickness);
+}
 const hulls = new Map<string, THREE.MeshBasicMaterial>();
 
 function hullMaterial(thickness: number, color: number): THREE.MeshBasicMaterial {

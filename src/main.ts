@@ -1,7 +1,7 @@
 // Tilt Rally: lobby -> race -> results, with phones (via the Wii-Phone package) as the controllers.
 // One renderer, one scene; a scissored viewport and chase camera per player; the sim on a fixed
 // 60 Hz tick, drawn interpolated between ticks.
-// Dev extras: ?keys=1|2 adds keyboard seats, ?dummies=N adds autopilot seats, ?aa turns on antialiasing.
+// Dev extras: ?keys=1|2 adds keyboard seats, ?dummies=N adds autopilot seats, ?quality=low|high, ?scale=0.5..1 (render scale).
 import * as THREE from 'three';
 import { SLOT_COLORS, ThreeRemote, type Player } from 'remote-three';
 import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
@@ -16,6 +16,9 @@ import { buildFx } from './render/fx.ts';
 import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts } from './render/karts.ts';
 import { layout } from './render/layout.ts';
+import { Post } from './render/post.ts';
+import { speedAmount } from './render/speed.ts';
+import { VEHICLES } from './sim/vehicles.ts';
 import { buildWorld } from './render/world/index.ts';
 import { coast } from './tracks/coast.ts';
 import { makeStats } from './stats.ts';
@@ -29,7 +32,7 @@ const remote = new ThreeRemote({
   controller: import.meta.env.VITE_CONTROLLER ?? 'http://localhost:5174/',
 });
 
-const renderer = new THREE.WebGLRenderer({ antialias: params.has('aa'), powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
 renderer.setScissorTest(true);
 renderer.info.autoReset = false;
@@ -37,6 +40,9 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const quality = params.get('quality') === 'low' ? 'low' : 'high';
 const world = buildWorld(track, scene, quality);
+const post = new Post(renderer, quality);
+const renderScale = Math.min(1, Math.max(0.5, Number(params.get('scale') ?? 1)));
+post.blurOn = !params.has('noblur');
 
 const keys = new Set<string>();
 addEventListener('keydown', (e) => keys.add(e.code));
@@ -106,6 +112,7 @@ let cams: ChaseCam[] = [];
 let filters: SteerFilter[] = [];
 let inputs: Input[] = [];
 let prev: KartState[] = [];
+let speedFx: number[] = [];
 const snap = (k: KartState) => ({ ...k });
 
 function startRace() {
@@ -120,6 +127,7 @@ function startRace() {
   filters = race.racers.map(() => new SteerFilter());
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
+  speedFx = race.racers.map(() => 0);
   hud = mountHud(ui);
   lobbyView.destroy();
   mode = 'race';
@@ -185,6 +193,8 @@ function frame(now: number) {
   last = now;
   const w = innerWidth, h = innerHeight, time = now / 1000;
   if (size !== `${w}x${h}`) { renderer.setSize(w, h); size = `${w}x${h}`; }
+  post.setSize(w, h, renderScale);
+  post.begin();
   renderer.info.reset();
 
   if (mode === 'lobby') {
@@ -202,6 +212,13 @@ function frame(now: number) {
       prev = race.racers.map((r) => snap(r.k));
       inputs = readInputs(race);
       race.step(inputs);
+      // Camera shake: walls, hits, and hard landings.
+      for (const e of race.events) {
+        const i = race.racers.findIndex((r) => r.seat === (e as { seat?: number }).seat);
+        if (i >= 0 && e.t === 'wall') cams[i].shake(0.2);
+        if (i >= 0 && e.t === 'hit') cams[i].shake(0.5);
+      }
+      race.racers.forEach((r, i) => { if (prev[i].air && !r.k.air && prev[i].vy < -6) cams[i].shake(0.25); });
     }
     if (mode === 'race' && race.phase === 'done') toResults();
     if (mode === 'results') resultsView?.render(race.standings(), now - resultsAt > 3000);
@@ -215,14 +232,15 @@ function frame(now: number) {
       const at = { x: p.x + (k.x - p.x) * alpha, y: p.y + (k.y - p.y) * alpha, z: p.z + (k.z - p.z) * alpha, heading: p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha };
       cams[i].setAspect(r.w / r.h);
       cams[i].update(k, at, mode === 'race' && (inputs[i]?.back ?? false), dt);
-      renderer.setViewport(r.x, h - r.y - r.h, r.w, r.h);
-      renderer.setScissor(r.x, h - r.y - r.h, r.w, r.h);
+      post.view(r.x, r.y, r.w, r.h);
+      karts!.lod(cams[i].camera);
       renderer.render(scene, cams[i].camera);
+      const want = mode === 'race' ? speedAmount(k.speed, VEHICLES[race!.racers[i].vehicle].top, k.boost > 0) : 0;
+      speedFx[i] += (want - speedFx[i]) * (1 - Math.exp(-dt * 6));
     });
     if (rects.length === 3) {
       // 3 players leave a spare quarter: show the whole track from above.
-      renderer.setViewport(w / 2, 0, w / 2, h / 2);
-      renderer.setScissor(w / 2, 0, w / 2, h / 2);
+      post.view(w / 2, h / 2, w / 2, h / 2);
       mapCam.left = -mapSize * (w / h); mapCam.right = mapSize * (w / h); mapCam.top = mapSize; mapCam.bottom = -mapSize;
       mapCam.updateProjectionMatrix();
       const fog = scene.fog;
@@ -230,6 +248,7 @@ function frame(now: number) {
       renderer.render(scene, mapCam);
       scene.fog = fog;
     }
+    post.end(rects.map((rect, i) => ({ rect, speed: speedFx[i] ?? 0 })), time);
     hud?.update(race, rects, status(race));
     return;
   }
@@ -240,9 +259,9 @@ function frame(now: number) {
   lobbyCam.lookAt(p.x, p.y, p.z);
   lobbyCam.aspect = w / h;
   lobbyCam.updateProjectionMatrix();
-  renderer.setViewport(0, 0, w, h);
-  renderer.setScissor(0, 0, w, h);
+  post.view(0, 0, w, h);
   renderer.render(scene, lobbyCam);
+  post.end([{ rect: { x: 0, y: 0, w, h }, speed: 0 }], time);
 }
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
