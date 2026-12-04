@@ -7,10 +7,12 @@ import type { Race } from '../sim/race.ts';
 export const TIER_COLORS = [0xdddddd, 0x4cc9f0, 0xff9f1c, 0xc77dff];
 const MAX_PARTS = 600;
 
-interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; color: THREE.Color }
+interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; color: number }
 
 export function buildFx(scene: THREE.Object3D, kartCount: number) {
-  const parts: Part[] = [];
+  // A fixed pool reused round-robin: no allocations per spark, so no garbage-collection hitches.
+  const parts: Part[] = Array.from({ length: MAX_PARTS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 1, color: 0 }));
+  let next = 0;
   const sparkMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), MAX_PARTS);
   sparkMesh.frustumCulled = false;
   sparkMesh.count = 0;
@@ -29,8 +31,9 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
   const tmp = new THREE.Object3D(), col = new THREE.Color(), red = new THREE.Color(0xff2a2a), dim = new THREE.Color(0x551111);
 
   function emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, life: number, size: number) {
-    if (parts.length >= MAX_PARTS) parts.shift();
-    parts.push({ x, y, z, vx, vy, vz, life, max: life, size, color: new THREE.Color(color) });
+    const q = parts[next];
+    next = (next + 1) % MAX_PARTS;
+    q.x = x; q.y = y; q.z = z; q.vx = vx; q.vy = vy; q.vz = vz; q.life = life; q.max = life; q.size = size; q.color = color;
   }
 
   return {
@@ -65,10 +68,11 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
 
       // Particles: simple ballistic motion, shrink as they die.
       let n = 0;
-      for (let j = parts.length - 1; j >= 0; j--) {
+      for (let j = 0; j < MAX_PARTS; j++) {
         const q = parts[j];
+        if (q.life <= 0) continue;
         q.life -= dt;
-        if (q.life <= 0) { parts.splice(j, 1); continue; }
+        if (q.life <= 0) continue;
         q.vy -= 9 * dt;
         q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
         tmp.position.set(q.x, q.y, q.z);
@@ -76,7 +80,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         tmp.scale.setScalar(q.size * (q.life / q.max));
         tmp.updateMatrix();
         sparkMesh.setMatrixAt(n, tmp.matrix);
-        sparkMesh.setColorAt(n, q.color);
+        sparkMesh.setColorAt(n, col.setHex(q.color));
         n++;
       }
       sparkMesh.count = n;

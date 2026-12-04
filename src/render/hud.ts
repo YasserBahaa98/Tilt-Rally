@@ -29,25 +29,40 @@ export function mountHud(root: HTMLElement) {
     return (views[i] = v);
   }
 
+  // Only touch the DOM when a value changes: rewriting text and styles every frame costs layout
+  // work six times over and shows up as stutter on integrated graphics.
+  const last = new Map<HTMLElement, Record<string, string>>();
+  const put = (el: HTMLElement, key: string, value: string) => {
+    let seen = last.get(el);
+    if (!seen) last.set(el, (seen = {}));
+    if (seen[key] === value) return;
+    seen[key] = value;
+    if (key === 'text') el.textContent = value;
+    else if (key === 'class') el.className = value;
+    else el.style.setProperty(key, value);
+  };
+
   return {
     update(race: Race, rects: Rect[], status: SeatStatus[]) {
       rects.forEach((r, i) => {
         const v = view(i), racer = race.racers[i], st = status[i];
-        Object.assign(v.root.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, fontSize: `${Math.max(12, r.h * 0.045)}px` });
-        v.lap.textContent = `LAP ${Math.min(race.track.def.laps, Math.max(1, racer.lap + 1))}/${race.track.def.laps}`;
-        v.tag.textContent = st.relay ? 'RELAY' : '';
-        v.item.textContent = racer.item ? `${ITEM[racer.item.kind]}${racer.item.uses > 1 ? ` ×${racer.item.uses}` : ''}` : '';
-        v.item.classList.toggle('on', !!racer.item);
-        v.place.textContent = racer.finish !== null ? 'FINISH' : ORD[racer.place - 1];
+        put(v.root, 'display', 'block');
+        put(v.root, 'left', `${r.x}px`); put(v.root, 'top', `${r.y}px`); put(v.root, 'width', `${r.w}px`); put(v.root, 'height', `${r.h}px`);
+        put(v.root, 'font-size', `${Math.max(12, Math.round(r.h * 0.045))}px`);
+        put(v.lap, 'text', `LAP ${Math.min(race.track.def.laps, Math.max(1, racer.lap + 1))}/${race.track.def.laps}`);
+        put(v.tag, 'text', st.relay ? 'RELAY' : '');
+        put(v.item, 'text', racer.item ? `${ITEM[racer.item.kind]}${racer.item.uses > 1 ? ` ×${racer.item.uses}` : ''}` : '');
+        put(v.item, 'class', racer.item ? 'item on' : 'item');
+        put(v.place, 'text', racer.finish !== null ? 'FINISH' : ORD[racer.place - 1]);
         const k = racer.k, tier = driftTier(k.driftCharge);
-        v.drift.style.opacity = k.driftDir !== 0 ? '1' : '0';
-        v.drift.style.background = `#${TIER_COLORS[tier].toString(16).padStart(6, '0')}`;
-        v.drift.style.width = `${Math.min(1, k.driftCharge / DRIFT_TIERS[2]) * 30}%`;
+        put(v.drift, 'opacity', k.driftDir !== 0 ? '1' : '0');
+        put(v.drift, 'background', `#${TIER_COLORS[tier].toString(16).padStart(6, '0')}`);
+        put(v.drift, 'width', `${Math.round(Math.min(1, k.driftCharge / DRIFT_TIERS[2]) * 30)}%`);
         const t = race.tick;
-        v.center.textContent = t < COUNTDOWN ? String(3 - Math.floor((t / COUNTDOWN) * 3)) : t < COUNTDOWN + 60 ? 'GO!' : '';
-        v.banner.textContent = st.connected ? '' : `${st.name} reconnecting…`;
+        put(v.center, 'text', t < COUNTDOWN ? String(3 - Math.floor((t / COUNTDOWN) * 3)) : t < COUNTDOWN + 60 ? 'GO!' : '');
+        put(v.banner, 'text', st.connected ? '' : `${st.name} reconnecting…`);
       });
-      for (let i = rects.length; i < views.length; i++) views[i].root.style.display = 'none';
+      for (let i = rects.length; i < views.length; i++) put(views[i].root, 'display', 'none');
     },
     destroy: () => box.remove(),
   };

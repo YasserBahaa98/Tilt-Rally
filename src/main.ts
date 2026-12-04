@@ -18,6 +18,7 @@ import { buildKarts } from './render/karts.ts';
 import { layout } from './render/layout.ts';
 import { buildWorld } from './render/world.ts';
 import { sunset } from './tracks/sunset.ts';
+import { makeStats } from './stats.ts';
 
 const params = new URLSearchParams(location.search);
 const ui = document.getElementById('ui')!;
@@ -48,7 +49,7 @@ const player = (slot: number): Player | undefined => (slot <= 6 ? remote.players
 let lobby: Lobby = { seats: [], startAt: null };
 const act = (a: LobbyAction) => (lobby = lobbyReduce(lobby, a));
 for (let i = 0; i < Math.min(2, Number(params.get('keys') ?? 0)); i++) act({ t: 'join', slot: 101 + i });
-for (let i = 0; i < Math.min(5, Number(params.get('dummies') ?? 0)); i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
+for (let i = 0; i < Math.min(6, Number(params.get('dummies') ?? 0)); i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
 
 type Mode = 'lobby' | 'race' | 'results';
 let mode: Mode = 'lobby';
@@ -170,8 +171,10 @@ mapCam.position.set(mid.x, 600, mid.z);
 mapCam.up.set(0, 0, -1);
 mapCam.lookAt(mid.x, 0, mid.z);
 let acc = 0, last = performance.now(), size = '';
+const stats = params.has('stats') ? makeStats(ui, renderer) : null;
 
 function frame(now: number) {
+  stats?.frame(now - last, now); // reports the previous frame, after its draw calls were counted
   const dt = Math.min(now - last, 250) / 1000;
   last = now;
   const w = innerWidth, h = innerHeight, time = now / 1000;
