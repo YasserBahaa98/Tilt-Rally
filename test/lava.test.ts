@@ -46,3 +46,12 @@ test('the guard wears off after 3 s', () => {
   for (let i = 0; i < 181; i++) stepKart(k, NEUTRAL, v, tr);
   assert.equal(k.guard, 0);
 });
+
+test('while guarded: shots and mines pass through, still there for everyone else', async () => {
+  const { stepShots } = await import('../src/sim/items.ts');
+  const tr = straightTrack(), k = spawnKart(tr, 300, 0);
+  k.guard = GUARD;
+  const shots = [{ kind: 'mine' as const, owner: 5, x: k.x, z: k.z, y: k.y, dx: 0, dz: 0, age: 100, i: k.i, target: -1, route: 0 }];
+  stepShots(shots, [k], tr);
+  assert.equal(shots.length, 1, 'mine still on the road');
+});
