@@ -380,6 +380,7 @@ function warmUp(root: THREE.Object3D, camera: THREE.Camera) {
 
 function endRace() {
   replay?.banner.remove(); replay = null; // Esc during the replay
+  satNow = SAT; post.saturation = SAT; // Esc on the final lap
   hud?.destroy();
   hud = null;
   if (layer) { scene.remove(layer); disposeTree(layer); } // geometries, materials, textures made for this race (shared ones are kept)
@@ -609,6 +610,7 @@ function frame(now: number) {
 /** Photo finish: hide the HUD and play the close finish back slowly, side-on at the line. */
 function startReplay(clip: KartState[][], seats: number[], now: number) {
   hud!.hidden = true;
+  raceAudio?.stop(); phoneAudio?.stop(); // engines and phone hums: quiet while it plays
   const banner = document.createElement('div');
   banner.className = 'photo chunky';
   banner.innerHTML = 'PHOTO FINISH<small>Replay</small>';
@@ -622,6 +624,7 @@ function drawReplay(r: NonNullable<typeof replay>, now: number, w: number, h: nu
   const prevK = r.clip[at.i], next = r.clip[at.i + 1];
   const shown = { ...race!, racers: race!.racers.map((x, j) => ({ ...x, k: next[j] })) } as Race;
   karts!.update(shown, prevK, at.alpha, 1 / 60 * REPLAY_SPEED);
+  fx!.update(shown, prevK, at.alpha, 1 / 60 * REPLAY_SPEED, time, []); // flames and wind lines follow the replayed karts
   // Side-on at the line, looking at the middle of the two who were close.
   const idx = r.seats.map((s) => race!.racers.findIndex((x) => x.seat === s)).filter((j) => j >= 0);
   let mx = 0, my = 0, mz = 0;

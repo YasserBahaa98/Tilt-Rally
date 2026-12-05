@@ -24,6 +24,8 @@ export interface Racer {
   hazardAt: number; // tick of the last knock from a moving hazard
   gasFrom: number | null; // countdown: the tick Gas went down (for the start boost)
   nearAt: number; // tick of the last near-miss bonus
+  trickHeld: boolean; // the trick input last tick (a trick needs a fresh press)
+  draftAt: number; // tick of the last slipstream callout
 }
 export type RaceEvent =
   | { t: 'go' }
@@ -74,7 +76,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100, gasFrom: null, nearAt: -100 };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100, gasFrom: null, nearAt: -100, trickHeld: false, draftAt: -1000 };
     });
   }
 
@@ -100,7 +102,9 @@ export class Race {
       const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle], branchPick(r.seat, r.lap)) : inputs[n] ?? NEUTRAL;
 
       if (r.itemIn > 0) r.itemIn--;
-      const item = input.item || (!!input.trick && !k.air); // a flick on the ground still fires the item
+      const press = !!input.trick && !r.trickHeld; // held keys don't trick on every jump
+      r.trickHeld = !!input.trick;
+      const item = input.item || (press && !k.air); // a flick on the ground still fires the item
       if (item && !r.itemHeld && r.item && r.itemIn === 0) {
         this.use(n, r.item.kind, input.back);
         this.events.push({ t: 'fire', seat: r.seat, kind: r.item.kind });
@@ -110,7 +114,7 @@ export class Race {
       r.itemHeld = item;
 
       const prevS = k.s, prevSpeed = k.speed, prevCharge = k.driftCharge, wasDrifting = k.driftDir !== 0, prevBoost = k.boost;
-      stepKart(k, input, VEHICLES[r.vehicle], this.track);
+      stepKart(k, input.trick === press ? input : { ...input, trick: press }, VEHICLES[r.vehicle], this.track);
       if (wasDrifting && k.driftDir === 0 && k.boost > prevBoost) this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
       if (k.trickLanded) this.events.push({ t: 'trick', seat: r.seat });
       if (k.walled && prevSpeed - k.speed > 2 && this.tick - r.wallAt > 20) { r.wallAt = this.tick; this.events.push({ t: 'wall', seat: r.seat }); }
@@ -178,6 +182,7 @@ export class Race {
       for (const r of this.racers) {
         const k = r.k, past = (((k.s - h.s) % L) + L) % L;
         if (r.finish !== null || k.route !== 0 || k.speed < 15 || this.tick - r.hazardAt < 60 || this.tick - r.nearAt < 60) continue;
+        if (Math.abs(h.lateral) > this.track.halfWidthAt(h.s)) continue; // parked off the road: nothing to dodge
         if (past > 0 && past < hz.wid + 2 && Math.abs(k.lateral - h.lateral) < hz.len + 2.5 && Math.abs(k.lateral - h.lateral) > hz.len + 0.9) this.near(r);
       }
     }
@@ -202,7 +207,7 @@ export class Race {
         return along > DRAFT_MIN && along < DRAFT_MAX && across < DRAFT_SIDE && Math.abs(o.k.y - k.y) < 2;
       });
       k.draft = tucked ? Math.min(1.5, k.draft + DT) : Math.max(0, k.draft - 2 * DT);
-      if (was < DRAFT_ON && k.draft >= DRAFT_ON) this.events.push({ t: 'draft', seat: r.seat });
+      if (was < DRAFT_ON && k.draft >= DRAFT_ON && this.tick - r.draftAt > 180) { r.draftAt = this.tick; this.events.push({ t: 'draft', seat: r.seat }); } // one callout, not one per wobble
     }
   }
 

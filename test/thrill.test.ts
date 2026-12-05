@@ -3,6 +3,7 @@ import test from 'node:test';
 import { DRAFT_ON, DRAFT_TOP, DT, NEUTRAL, TIER_BOOST, TRICK_BOOST, spawnKart, stepKart, type Input } from '../src/sim/kart.ts';
 import { COUNTDOWN, NEAR_BOOST, PHOTO_TICKS, Race, START_BOOST, START_WINDOW } from '../src/sim/race.ts';
 import { VEHICLES } from '../src/sim/vehicles.ts';
+import { hazardAt } from '../src/sim/track.ts';
 import { straightTrack } from './helpers.ts';
 
 const v = VEHICLES.buggy, gas: Input = { ...NEUTRAL, gas: true };
@@ -106,4 +107,44 @@ test('photo finish: the first two over the line within PHOTO_TICKS are recorded;
   const close = run(4);
   assert.ok(close && close.seats[0] === 1 && close.seats[1] === 2 && close.ticks[1] - close.ticks[0] <= PHOTO_TICKS);
   assert.equal(run(40), null);
+});
+
+test('a held trick input does not trick on its own: it has to be pressed in the air', () => {
+  const race = twoKarts();
+  race.phase = 'racing';
+  const k = race.racers[0].k;
+  race.step([{ ...gas, trick: true }, NEUTRAL]); // held on the ground
+  k.air = true; k.y += 4; k.vy = 3;
+  race.step([{ ...gas, trick: true }, NEUTRAL]); // still held at take-off
+  assert.ok(!k.tricked, 'no trick from a held key');
+  race.step([gas, NEUTRAL]);
+  race.step([{ ...gas, trick: true }, NEUTRAL]); // pressed again in the air
+  assert.ok(k.tricked);
+});
+
+test('slipstream: weaving at the edge of it does not repeat the callout', () => {
+  const race = twoKarts();
+  race.phase = 'racing';
+  const [a, b] = race.racers;
+  Object.assign(a.k, spawnKart(race.track, 300, 0), { speed: v.top });
+  Object.assign(b.k, spawnKart(race.track, 308, 0), { speed: v.top });
+  let n = 0;
+  for (let i = 0; i < 150; i++) {
+    if (i > 50 && i % 3 === 0) a.k.draft = DRAFT_ON - 0.01; // dips just under, then refills
+    race.step([gas, gas]);
+    n += race.events.filter((e) => e.t === 'draft' && e.seat === 1).length;
+  }
+  assert.equal(n, 1);
+});
+
+test('near miss: not from a hazard parked off the road', () => {
+  const t = straightTrack();
+  (t.def as { hazards?: unknown }).hazards = [{ kind: 'tram', at: 0.1, period: 10, len: 6, wid: 1.4 }];
+  const race = new Race(t, [{ seat: 1, vehicle: 'buggy' }], 7);
+  race.phase = 'racing';
+  race.tick = 149; // a quarter period: parked off the right of the road
+  const s = 0.1 * t.length, h = hazardAt(t, t.def.hazards![0], 150 * DT);
+  Object.assign(race.racers[0].k, spawnKart(t, s + 0.5, h.lateral - 7.5), { speed: 25 });
+  race.step([gas]);
+  assert.ok(!race.events.some((e) => e.t === 'near'));
 });
