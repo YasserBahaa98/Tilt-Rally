@@ -201,3 +201,10 @@ test('moving hazards: each course has one; it crosses the road, and driving into
 test('no branch runs over a pit', () => {
   for (const { id, def, t } of courses) for (const b of def.branches ?? []) for (let s = b.from * t.length; s < b.to * t.length; s += 1) assert.ok(!t.gapAt(s), id);
 });
+
+test('leaving a branch at its exit onto the main road puts you back on the main road (its zones and hazards apply again)', () => {
+  const t = branched();
+  const s = 595; // near the end the branch's road lies across the main road's
+  assert.equal(t.laneAt(s, t.branchAt(0, s).o, 1)?.route, 0);
+  assert.equal(t.laneAt(400, t.branchAt(0, 400).o, 1)?.route, 1, 'still on it where it is its own road');
+});

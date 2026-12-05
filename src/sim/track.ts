@@ -176,6 +176,8 @@ export function buildTrack(def: TrackDef): Track {
   const overlap = (a: Lane, b: Lane) => a.lo <= b.hi && b.lo <= a.hi;
   function laneAt(d: number, lateral: number, route = 0): Lane | null {
     const ls = lanes(d), own = ls.find((l) => l.route === route) ?? ls[0];
+    // Where a branch overlaps the main road (its mouth and its exit), anyone on the main road's strip is on the main road.
+    if (own.route > 0 && lateral >= ls[0].lo && lateral <= ls[0].hi) return ls[0];
     if (lateral >= own.lo && lateral <= own.hi) return own;
     let best: Lane | null = null;
     for (const l of ls) if (l !== own && lateral >= l.lo && lateral <= l.hi && overlap(l, own) && (!best || Math.abs(lateral - l.centre) < Math.abs(lateral - best.centre))) best = l;

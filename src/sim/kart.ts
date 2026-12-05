@@ -202,7 +202,8 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     if (k.y <= groundY) {
       // Land moving with the road, or a still-falling slope throws us straight back up.
       k.y = groundY;
-      k.vy = (track.at(k.s + 0.5).y - track.at(k.s - 0.5).y) * k.speed;
+      const laneY = (s: number) => track.at(s).y + (k.route > 0 ? track.branchAt(k.route - 1, s).dy : 0);
+      k.vy = (laneY(k.s + 0.5) - laneY(k.s - 0.5)) * k.speed;
       k.air = false;
     }
   }

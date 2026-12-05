@@ -207,8 +207,8 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     const p = track.at(s), x = p.x - p.tz * l, z = p.z + p.tx * l;
     return { x, z, y: ground.surface(x, z), p };
   };
-  // Clear of every bit of road, branches included (the lap loops back near itself in places).
-  const clear = (x: number, z: number, margin: number) => track.clear(x, z, margin);
+  // Clear of every bit of road, branches included (the lap loops back near itself in places), and on dry land (not in the sea or lava).
+  const clear = (x: number, z: number, margin: number) => track.clear(x, z, margin) && ground.height(x, z) > SEA_Y + 0.1;
   const dense = quality === 'high' ? 1 : 0.5;
   function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], colors?: THREE.Color[], ink = 0.05) {
     const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));

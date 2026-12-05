@@ -11,6 +11,7 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
 
 export interface Ground { group: THREE.Group; height(x: number, z: number): number; surface(x: number, z: number): number; sand(x: number, z: number): number; update(time: number): void }
 
+const HUG_FAR = 120; // branches stay within ~40 m of the main road; past this the ground only follows the main road
 /** Extra centre-line points the ground hugs (branches): pad shrinks or grows the hugging distance, y is where it sits. */
 type Hug = { x: number; z: number; y: number; pad: number };
 
@@ -23,6 +24,7 @@ function nearest(track: Track, x: number, z: number, hugs: Hug[] = []): { d: num
     if (d < best) { best = d; y = s[i].y; }
   }
   let d = Math.sqrt(best);
+  if (d > HUG_FAR) return { d, y }; // shortcut: no branch is ever this far from the main road
   for (const h of hugs) {
     const e = Math.hypot(h.x - x, h.z - z) + h.pad;
     if (e < d) { d = e; y = h.y; }

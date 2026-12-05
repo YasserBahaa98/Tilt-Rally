@@ -60,7 +60,7 @@ export function buildHazards(track: Track, group: THREE.Group) {
         it.root.rotation.y = it.facing;
         if (it.h.kind === 'gear') {
           // Roll: angle from distance moved across the road.
-          it.roll += Math.abs(p.lateral - it.last) / 2.6 * (p.dir || 1);
+          it.roll += Math.abs(p.lateral - it.last) / 2.6; // it turns to face its way, so it always rolls forward
           it.mesh.rotation.x = it.roll;
           it.mesh.position.y = 3.2;
         }
