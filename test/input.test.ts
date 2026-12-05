@@ -18,12 +18,13 @@ test('no player, or a disconnected one, gives neutral input (the kart coasts)', 
 
 test('phone: Item no longer counts as gas (Gas has its own thumb); Look back is the Action button', () => {
   const i = fromPlayer(player({ item: true, action: true, drift: true, steer: -0.4 }));
-  assert.deepEqual(i, { steer: -0.4, gas: false, brake: false, drift: true, item: true, back: true });
+  assert.deepEqual(i, { steer: -0.4, gas: false, brake: false, drift: true, item: true, back: true, trick: false });
 });
 
-test('phone: jabbing the phone forward fires the item', () => {
-  assert.equal(fromPlayer(player({ flick: true })).item, true);
-  assert.equal(fromPlayer(player({})).item, false);
+test('phone: a flick is a trick input (the Race turns it into Item on the ground)', () => {
+  assert.equal(fromPlayer(player({ flick: true })).trick, true);
+  assert.equal(fromPlayer(player({ flick: true })).item, false);
+  assert.equal(fromPlayer(player({})).trick, false);
 });
 
 test('SteerFilter: small tilts are dead, a full turn arrives within a few ticks', () => {

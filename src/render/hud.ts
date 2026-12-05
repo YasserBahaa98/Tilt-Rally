@@ -176,5 +176,7 @@ export function mountHud(root: HTMLElement, track: Track) {
     /** A short note in one view's corner (e.g. the camera just changed). */
     note(i: number, text: string) { const v = views[i]; if (v) { v.note = text; v.noteUntil = performance.now() + 1500; } },
     destroy: () => box.remove(),
+    /** Hide or show the whole HUD (the photo-finish replay hides it). */
+    set hidden(h: boolean) { box.style.display = h ? 'none' : ''; },
   };
 }

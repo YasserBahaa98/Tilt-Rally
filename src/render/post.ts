@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { Rect } from './layout.ts';
 
 const MAX_VIEWS = 6;
+export const SAT = 1.12, SAT_FINAL = 1.32; // grade saturation: normal, and on the final lap (stronger colours)
 const quadVert = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 const brightFrag = `
@@ -24,7 +25,7 @@ const blurFrag = `
   }`;
 
 const compositeFrag = `
-  uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform int count; uniform float blurOn; uniform float fxaa; uniform vec2 texel;
+  uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform int count; uniform float blurOn; uniform float fxaa; uniform vec2 texel; uniform float sat;
   uniform vec4 rects[${MAX_VIEWS}]; uniform float speeds[${MAX_VIEWS}];
   varying vec2 vUv;
   float hash(float n) { return fract(sin(n) * 43758.5453); }
@@ -70,7 +71,7 @@ const compositeFrag = `
     col += texture2D(bloom, vUv).rgb * 0.85;
     // Grade: a little more saturation and contrast.
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(l), col, 1.12);
+    col = mix(vec3(l), col, sat);
     col = clamp(col, 0.0, 1.0);
     col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
     // Speed streaks: white lines in polar coordinates around the view's centre, racing outward.
@@ -108,7 +109,7 @@ export class Post {
   private bright = pass(brightFrag, { src: { value: null } });
   private blur = pass(blurFrag, { src: { value: null }, dir: { value: new THREE.Vector2() } });
   private comp = pass(compositeFrag, {
-    scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 }, fxaa: { value: 0 }, texel: { value: new THREE.Vector2() },
+    scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 }, fxaa: { value: 0 }, texel: { value: new THREE.Vector2() }, sat: { value: SAT },
     rects: { value: Array.from({ length: MAX_VIEWS }, () => new THREE.Vector4()) }, speeds: { value: new Array(MAX_VIEWS).fill(0) },
   });
   private w = 1; private h = 1; private scale = 1;
@@ -150,6 +151,8 @@ export class Post {
 
   /** Turn the radial blur on or off (the first thing Low cuts if it's over budget). */
   set blurOn(on: boolean) { this.comp.m.uniforms.blurOn.value = on ? 1 : 0; }
+  /** Colour saturation of the grade: 1 is untouched; SAT normally, SAT_FINAL on the final lap. */
+  set saturation(s: number) { this.comp.m.uniforms.sat.value = s; }
 
   /** Start a frame: clear the off-screen image. */
   begin() {
