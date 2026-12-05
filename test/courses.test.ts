@@ -20,7 +20,7 @@ for (const c of COURSES) {
       const k = spawnKart(t, 0, 0);
       let prev = k.s, dist = 0, i = 0;
       for (; i < 60 * 90 && dist < t.length; i++) {
-        stepKart(k, autopilot(k, t), VEHICLES[id], t);
+        stepKart(k, autopilot(k, t, VEHICLES[id]), VEHICLES[id], t);
         let d = k.s - prev;
         if (d < -t.length / 2) d += t.length;
         assert.ok(d > -5, `${id} went back ${d.toFixed(1)} m at s=${prev.toFixed(0)}`);

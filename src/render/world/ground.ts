@@ -121,7 +121,7 @@ function seaMaterial(): THREE.ShaderMaterial {
   });
 }
 
-type Strip = { from: number; to: number; dy0: number; dy1?: number; uvScale?: number };
+type Strip = { from: number; to: number; dy0: number; dy1?: number; uvScale?: number; uMetres?: boolean };
 
 /** A ribbon along the track between two lateral offsets. u runs across (0..1), v along (metres / uvScale). */
 function ribbon(track: Track, st: Strip, extra?: (x: number, z: number) => number): THREE.BufferGeometry {
@@ -129,7 +129,7 @@ function ribbon(track: Track, st: Strip, extra?: (x: number, z: number) => numbe
   const vScale = st.uvScale ?? 8;
   for (let i = 0; i <= n; i++) {
     const p = s[i % n], v = (i === n ? track.length : p.s) / vScale;
-    for (const [l, dy, u] of [[st.from, st.dy0, 0], [st.to, st.dy1 ?? st.dy0, 1]]) {
+    for (const [l, dy, u] of [[st.from, st.dy0, 0], [st.to, st.dy1 ?? st.dy0, st.uMetres ? (st.to - st.from) / vScale : 1]]) {
       const x = p.x - p.tz * l, z = p.z + p.tx * l;
       pos.push(x, p.y + dy, z); uv.push(u, v);
       if (extra) bl.push(extra(x, z));
@@ -210,7 +210,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   }
 
   // Road: tiled asphalt. Kerbs: red and white, with a raised outer lip.
-  group.add(new THREE.Mesh(ribbon(track, { from: -hw, to: hw, dy0: 0, uvScale: 9 }), toon({ map: TEX.asphalt() })));
+  group.add(new THREE.Mesh(ribbon(track, { from: -hw, to: hw, dy0: 0, uvScale: 7, uMetres: true }), toon({ map: TEX.asphalt() })));
   const kerbTex = kerbOf(kerb[0], kerb[1]);
   const kerbMat = toon({ map: kerbTex });
   for (const side of [-1, 1]) {
@@ -230,7 +230,9 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     c.setHex(color);
     for (let q = 0; q < 6; q++) paintCol.push(c.r, c.g, c.b);
   };
-  for (let s = 6; s < track.length - 4; s += 8) if (!track.gapAt(s - 2) && !track.gapAt(s + 6)) quad(s, s + 4, -0.18, 0.18, 0xf7f3e8);
+  // Centre dashes every 6 m and solid edge lines: they stream past and sell the speed.
+  for (let s = 6; s < track.length - 4; s += 6) if (!track.gapAt(s - 2) && !track.gapAt(s + 5)) quad(s, s + 3, -0.16, 0.16, 0xf7f3e8);
+  for (let s = 3; s < track.length - 1; s += 1) if (!track.gapAt(s) && !track.gapAt(s + 1)) for (const l of [-hw + 0.35, hw - 0.55]) quad(s, s + 1, l, l + 0.2, 0xe9e4d6);
   // Hazard stripes along both lips of each pit.
   for (const gp of track.def.gaps ?? []) for (const s0 of [gp.from * track.length - 1.8, gp.to * track.length + 0.3]) {
     for (let k = 0; k < 10; k++) quad(s0, s0 + 1.5, -hw + k * (2 * hw / 10), -hw + (k + 1) * (2 * hw / 10), k % 2 ? 0x1d1b2e : 0xffc61a);
@@ -244,6 +246,17 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const paintMesh = new THREE.Mesh(pg, TOON.solid);
   paintMesh.renderOrder = 1;
   group.add(paintMesh);
+
+  // Road studs every 4 m along both edges (amber right, white left): bright dots that rush at you at speed.
+  const studAt: [number, number, number, number][] = [];
+  for (let s = 2; s < track.length - 2; s += 4) if (!track.gapAt(s)) for (const side of [-1, 1]) {
+    const p = track.at(s), l = side * (hw - 0.12);
+    studAt.push([p.x - p.tz * l, p.y + 0.04, p.z + p.tx * l, side]);
+  }
+  const studs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.07, 0.32), new THREE.MeshBasicMaterial(), studAt.length);
+  const sm = new THREE.Matrix4(), amber = new THREE.Color(0xffb22e), white = new THREE.Color(0xf4f6ff);
+  studAt.forEach(([x, y, z, side], i) => { studs.setMatrixAt(i, sm.makeTranslation(x, y, z)); studs.setColorAt(i, side > 0 ? amber : white); });
+  group.add(studs);
 
   // The liquid: a big plane to the horizon on its side (sea, or a lava lake).
   const sea = seaMaterial(), lava = lavaMaterial();

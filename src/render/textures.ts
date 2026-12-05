@@ -15,8 +15,19 @@ function canvasTexture(w: number, h: number, paint: Paint, repeat = true): THREE
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = aniso;
+  made.push(t);
   return shared(t);
+}
+
+// Sharp road and textures at grazing angles on High; light on Low.
+const made: THREE.Texture[] = [];
+let aniso = 4;
+/** Anisotropic filtering for every painted texture, now and later (e.g. 16 on High, 2 on Low). */
+export function setAnisotropy(n: number) {
+  if (n === aniso) return;
+  aniso = n;
+  for (const t of made) { t.anisotropy = n; t.needsUpdate = true; }
 }
 
 /** Dots drawn at (x, y) and, near the edges, again on the opposite edge, so the tile has no seams. */
@@ -37,10 +48,14 @@ function speckle(g: CanvasRenderingContext2D, w: number, h: number, rnd: () => n
 const once = <T>(make: () => T) => { let v: T | undefined; return () => (v ??= make()); };
 
 export const TEX = {
-  asphalt: once(() => canvasTexture(256, 256, (g, w, h, rnd) => {
-    g.fillStyle = '#585b6b'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, rnd, 2600, ['#4d505f', '#636678', '#6c6f82', '#464857'], [0.6, 1.6]);
-    speckle(g, w, h, rnd, 90, ['#3b3d4a', '#7a7d90'], [1.5, 3]);
+  // 512 px over 7 m of road: fine grain, a few darker patches, and a cross seam per tile that flicks past at speed.
+  asphalt: once(() => canvasTexture(512, 512, (g, w, h, rnd) => {
+    g.fillStyle = '#4f5260'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, rnd, 26, ['#474a57', '#565968'], [24, 60]);
+    speckle(g, w, h, rnd, 9000, ['#444755', '#5b5e6d', '#666979', '#3d404c'], [0.5, 1.4]);
+    speckle(g, w, h, rnd, 260, ['#34363f', '#777a8b'], [1.2, 2.6]);
+    g.fillStyle = '#2f313a'; g.fillRect(0, 0, w, 3); // tar seam
+    g.fillStyle = '#6a6d7c'; g.fillRect(0, 3, w, 1);
   })),
   kerb: once(() => canvasTexture(128, 32, (g, w, h) => {
     for (let i = 0; i < 2; i++) {

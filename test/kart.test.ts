@@ -90,8 +90,8 @@ test("flat out over Sunset Coast's crest, the kart leaves the ground and lands a
   const { autopilot } = await import('../src/sim/input.ts');
   const t = buildTrack(coast), k = spawnKart(t, 0, 0);
   let air = 0, flights = 0, wasAir = false;
-  for (let i = 0; i < ticks(70); i++) {
-    stepKart(k, autopilot(k, t), v, t);
+  for (let i = 0; i < ticks(34); i++) { // one lap at milestone-2 speeds
+    stepKart(k, autopilot(k, t, v), v, t);
     if (k.air) air++;
     if (k.air && !wasAir) flights++;
     wasAir = k.air;
@@ -141,7 +141,7 @@ test('Buggy and Hot Rod lap Sunset Coast within 5% of each other (wide turns cos
     const k = spawnKart(t, 0, 0);
     let dist = 0, prev = k.s;
     for (let i = 0; i < ticks(200); i++) {
-      stepKart(k, autopilot(k, t), VEHICLES[id], t);
+      stepKart(k, autopilot(k, t, VEHICLES[id]), VEHICLES[id], t);
       let d = k.s - prev;
       if (d < -t.length / 2) d += t.length;
       dist += d; prev = k.s;
@@ -162,7 +162,7 @@ test('all six vehicles lap Clockwork Coast within 7% of the Buggy (each trade-of
     const k = spawnKart(t, 0, 0);
     let dist = 0, prev = k.s;
     for (let i = 0; i < ticks(200); i++) {
-      stepKart(k, autopilot(k, t), VEHICLES[id], t);
+      stepKart(k, autopilot(k, t, VEHICLES[id]), VEHICLES[id], t);
       let d = k.s - prev;
       if (d < -t.length / 2) d += t.length;
       dist += d; prev = k.s;
@@ -173,4 +173,40 @@ test('all six vehicles lap Clockwork Coast within 7% of the Buggy (each trade-of
   const ids = ['buggy', 'hotrod', 'zip', 'hover', 'brick', 'moto'] as const;
   const times = Object.fromEntries(ids.map((id) => [id, lap(id)]));
   for (const id of ids) assert.ok(Math.abs(times[id] - times.buggy) / times.buggy < 0.07, JSON.stringify(times));
+});
+
+test('a held drift is the fastest way round a tight bend: flat out where grip alone must lift', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { autopilot } = await import('../src/sim/input.ts');
+  const points: [number, number, number][] = [];
+  for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; points.push([25 * Math.cos(a), 0, -25 * Math.sin(a)]); }
+  const t = buildTrack({ id: 'tight', name: 'Tight', laps: 3, points, width: 14, shoulder: 6, itemRows: [0.5], props: [] });
+  const lap = (drift: boolean) => {
+    const k = spawnKart(t, 0, 0);
+    k.speed = v.top;
+    let dist = 0, prev = k.s, slowest = Infinity;
+    for (let i = 0; i < ticks(30); i++) {
+      const a = autopilot(k, t, v);
+      stepKart(k, drift ? { ...a, drift: true, gas: true, brake: false } : { ...a, drift: false }, v, t);
+      let d = k.s - prev; if (d < -t.length / 2) d += t.length;
+      dist += d; prev = k.s;
+      if (i > 60) slowest = Math.min(slowest, k.speed);
+      if (dist >= t.length * 2) return { time: i / 60, slowest };
+    }
+    return { time: Infinity, slowest };
+  };
+  const held = lap(true), grip = lap(false);
+  assert.ok(held.time < grip.time * 0.95, `drift ${held.time.toFixed(2)} s vs grip ${grip.time.toFixed(2)} s`);
+  assert.ok(held.slowest > v.top * 0.85, `drift kept its speed (${held.slowest.toFixed(1)})`);
+  assert.ok(grip.slowest < v.top * 0.9, `grip had to lift (${grip.slowest.toFixed(1)})`);
+});
+
+test('at top speed a kart turns about half as tightly as it did in milestone 1', () => {
+  const k = spawnKart(straightTrack(), 300, 0);
+  k.speed = v.top;
+  const h0 = k.heading;
+  for (let i = 0; i < 30; i++) { stepKart(k, { ...NEUTRAL, gas: true, steer: 1 }, v, straightTrack()); k.speed = v.top; }
+  const radius = v.top / (Math.abs(k.heading - h0) / 0.5);
+  const oldRadius = 28.5 / (2.3 * (1 - 0.35)); // milestone 1 buggy at its top speed: about 19 m
+  assert.ok(radius > oldRadius * 1.7 && radius < oldRadius * 2.4, `radius ${radius.toFixed(1)} m vs ${oldRadius.toFixed(1)} m`);
 });

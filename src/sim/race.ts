@@ -77,7 +77,7 @@ export class Race {
     this.racers.forEach((r, n) => {
       const k = r.k;
       // Finished karts take a lap of honour on autopilot.
-      const input = r.finish !== null ? autopilot(k, this.track) : inputs[n] ?? NEUTRAL;
+      const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle]) : inputs[n] ?? NEUTRAL;
 
       if (r.itemIn > 0) r.itemIn--;
       if (input.item && !r.itemHeld && r.item && r.itemIn === 0) {

@@ -74,6 +74,8 @@ export const SFX = {
   },
   tierPing: (a: AudioEngine, tier: number, pan = 0) => tone(a, { type: 'triangle', f: [660, 880, 1175][Math.max(0, Math.min(2, tier - 1))], dur: 0.18, gain: 0.18, pan }),
   boost: (a: AudioEngine, pan = 0) => noise(a, { dur: 0.5, f: 600, f2: 2600, q: 1.5, gain: 0.3, pan, attack: 0.02 }),
+  /** A kart flashing past close by. */
+  whoosh: (a: AudioEngine, pan = 0) => noise(a, { dur: 0.35, f: 500, f2: 1800, q: 1.2, gain: 0.18, pan, attack: 0.06 }),
   thud: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 110, f2: 55, dur: 0.18, gain: 0.35, pan }); noise(a, { dur: 0.08, f: 500, q: 1, gain: 0.15, pan, filter: 'lowpass' }); },
   boing: (a: AudioEngine, pan = 0) => tone(a, { type: 'sine', f: 180, f2: 520, dur: 0.22, gain: 0.2, pan }),
   land: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 90, f2: 45, dur: 0.16, gain: 0.35, pan }); noise(a, { dur: 0.12, f: 700, q: 0.7, gain: 0.15, pan, filter: 'lowpass' }); },
@@ -101,6 +103,26 @@ export function screechVoice(a: AudioEngine, pan: number): { set(on: boolean, ti
       const t = ctx.currentTime;
       g.gain.setTargetAtTime(on ? 0.06 : 0, t, on ? 0.03 : 0.08);
       f.frequency.setTargetAtTime(2000 + tier * 350, t, 0.05);
+    },
+    stop() { g.gain.setTargetAtTime(0, ctx.currentTime, 0.05); src.stop(ctx.currentTime + 0.3); },
+  };
+}
+
+/** Wind past the karts: low-passed noise whose level and brightness follow speed (0..1.3 of top). One per kart, panned. */
+export function windVoice(a: AudioEngine, pan: number): { set(speed01: number): void; stop(): void } | null {
+  const ctx = a.ctx, dest = out(a, pan), buf = a.noise();
+  if (!ctx || !dest || !buf) return null;
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = buf; src.loop = true;
+  f.type = 'bandpass'; f.Q.value = 0.6; f.frequency.value = 400;
+  g.gain.value = 0;
+  src.connect(f); f.connect(g); g.connect(dest);
+  src.start();
+  return {
+    set(v) {
+      const t = ctx.currentTime, x = Math.max(0, v - 0.35) / 0.65; // silent at low speed, rising past a third of top
+      g.gain.setTargetAtTime(Math.min(0.09, 0.07 * x * x), t, 0.15);
+      f.frequency.setTargetAtTime(350 + 1100 * Math.min(1.3, x), t, 0.15);
     },
     stop() { g.gain.setTargetAtTime(0, ctx.currentTime, 0.05); src.stop(ctx.currentTime + 0.3); },
   };
