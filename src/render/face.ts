@@ -1,4 +1,4 @@
-// Which face a robot shows on its screen, from what its kart is doing. Pure, so it's tested.
+// The driver's mood (pose and HUD portrait), from what its kart is doing. Pure, so it's tested.
 import type { KartState } from '../sim/kart.ts';
 
 export type Expression = 'happy' | 'focus' | 'smirk' | 'dizzy' | 'boost' | 'hurt' | 'cheer' | 'static';

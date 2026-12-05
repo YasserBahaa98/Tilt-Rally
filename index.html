@@ -33,9 +33,13 @@
 
     /* Title */
     .title-screen { display: grid; grid-template-rows: auto auto 1fr auto; justify-items: center; background: radial-gradient(ellipse at 50% 30%, transparent 40%, #1d1b2e66); }
-    .logo { margin: 2vh 0 0; font-size: clamp(56px, 10vw, 180px); line-height: 0.9; font-weight: 900; display: flex; gap: 0.02em; }
-    .logo span { display: inline-block; color: var(--c); text-shadow: 0 0.04em 0 #1d1b2e, 0 0.1em 0.12em #0008; }
-    .tagline { margin: 0.5vh 0 0; font-size: clamp(18px, 2vw, 34px); color: #fff; }
+    /* The wordmark: one heavy italic, two tones, a speed stripe underneath. */
+    .logo { position: relative; margin: 2vh 0 0; padding-bottom: 0.12em; font-size: clamp(56px, 10vw, 180px); line-height: 0.9; font-weight: 900; display: flex; gap: 0.18em; letter-spacing: -0.01em; -webkit-text-stroke: 0; text-shadow: 0 0.03em 0 #0b0f1a, 0 0.08em 0.16em #000a; }
+    .logo .w1 { color: #f4f1ea; }
+    .logo .w2 { color: #f2a51a; }
+    .logo::after { content: ''; position: absolute; left: 4%; right: -2%; bottom: 0; height: 0.07em; transform: skewX(-20deg);
+      background: linear-gradient(90deg, transparent, #f4f1ea 12%, #f4f1ea 48%, #f2a51a 52%, #c8321f 100%); }
+    .tagline { margin: 1vh 0 0; font-size: clamp(16px, 1.7vw, 30px); color: #f4f1ea; letter-spacing: 0.3em; text-transform: uppercase; font-weight: 700; }
     .title-screen .join { position: absolute; right: 3vw; bottom: 11vh; display: flex; flex-direction: column; align-items: center; gap: 1vh; padding: 1.2vw; border-radius: 1.4vw; background: #1d1b2ecc; border: 4px solid #fff; max-width: 18vw; text-align: center; }
     .title-screen .join img, .title-screen .join canvas { width: clamp(140px, 13vw, 260px); height: auto; }
     .press { align-self: end; font-size: clamp(24px, 3vw, 54px); color: #fff; animation: blink 1.4s ease-in-out infinite; }

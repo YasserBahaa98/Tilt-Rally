@@ -1,10 +1,8 @@
-// The sky: a gradient dome with a sun, puffy instanced clouds drifting slowly (a few with
-// faces), and floating islands far out on the horizon.
+// The sky: a gradient dome with a sun, puffy instanced clouds drifting slowly, and floating islands far out on the horizon.
 import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
 import { at, merge, paint, shade } from '../geo.ts';
 import { TOON, outlineProp, toon } from '../style.ts';
-import { drawFace } from '../textures.ts';
 import type { SkyTheme } from './theme.ts';
 
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
@@ -76,19 +74,6 @@ export function buildSky(center: THREE.Vector3, quality: 'low' | 'high', theme: 
   };
   place(0);
 
-  // Three clouds have a sleepy smile, facing the track.
-  const faceCanvas = document.createElement('canvas');
-  faceCanvas.width = faceCanvas.height = 128;
-  const g = faceCanvas.getContext('2d')!;
-  drawFace(g, 0, 0, 'happy');
-  const img = g.getImageData(0, 0, 128, 128);
-  for (let i = 0; i < img.data.length; i += 4) { const lit = img.data[i + 1] > 120; img.data.set(lit ? [60, 70, 110, 255] : [0, 0, 0, 0], i); }
-  g.putImageData(img, 0, 0);
-  const faceTex = new THREE.CanvasTexture(faceCanvas);
-  faceTex.colorSpace = THREE.SRGBColorSpace;
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false, fog: false });
-  const faces = (theme.faces ? [0, 13, 27] : []).map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), faceMat); group.add(m); return m; });
-  const toCenter = new THREE.Vector3(), up = new THREE.Vector3();
 
   // Floating islands on the horizon: rock underside, grass top, a palm.
   const isl: THREE.BufferGeometry[] = [];
@@ -110,15 +95,6 @@ export function buildSky(center: THREE.Vector3, quality: 'low' | 'high', theme: 
     group,
     update(time: number) {
       place(time);
-      faces.forEach((f, n) => {
-        const i = [0, 13, 27][n] % count;
-        clouds.getMatrixAt(i, tmp.matrix);
-        tmp.matrix.decompose(tmp.position, tmp.quaternion, tmp.scale);
-        toCenter.set(center.x - tmp.position.x, 0, center.z - tmp.position.z).normalize();
-        f.position.copy(tmp.position).addScaledVector(toCenter, tmp.scale.x * 0.75).add(up.set(0, tmp.scale.y * 0.4, 0));
-        f.scale.setScalar(tmp.scale.x);
-        f.lookAt(center.x, f.position.y, center.z);
-      });
     },
   };
 }

@@ -1,11 +1,11 @@
-// Karts on track: the kart model and its wind-up robot, interpolated between sim ticks and
-// animated from the kart state (wheels, steering, lean, landing squash, key, face).
+// Karts on track: the kart model and its driver, interpolated between sim ticks and
+// animated from the kart state (wheels, steering, lean, landing squash, the driver's reactions).
 import * as THREE from 'three';
 import { DT, type KartState } from '../sim/kart.ts';
 import type { Race } from '../sim/race.ts';
 import { faceFor } from './face.ts';
 import { buildKartModel, type KartModel } from './models/kart.ts';
-import { buildRobot, robotBody, type Robot } from './models/robot.ts';
+import { buildDriver, driverBody, type Driver } from './models/driver.ts';
 import { TEX } from './textures.ts';
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -13,7 +13,10 @@ const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos
 const lerpAngle = (a: number, b: number, t: number) => a + angleDiff(a, b) * t;
 const clamp = THREE.MathUtils.clamp;
 
-interface View { m: KartModel; robot: Robot; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number }
+interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number }
+
+/** The race number on a seat's kart: phones 1-6, keyboards K1/K2, dummies 7 and up. */
+export const raceNumber = (seat: number) => (seat >= 201 ? String(seat - 194) : seat >= 101 ? `K${seat - 100}` : String(seat));
 
 export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) {
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x1d1b2e, map: TEX.soft(), transparent: true, opacity: 0.55, depthWrite: false });
@@ -28,9 +31,9 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
   });
 
   const views: View[] = race.racers.map((r, i) => {
-    const m = buildKartModel(r.vehicle, colors[i], [robotBody(colors[i])]);
-    const robot = buildRobot(colors[i]);
-    m.seat.add(robot.root);
+    const m = buildKartModel(r.vehicle, colors[i], [driverBody(colors[i])], raceNumber(r.seat));
+    const driver = buildDriver(colors[i]);
+    m.seat.add(driver.root);
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.renderOrder = -1;
     m.root.add(shadow);
@@ -40,7 +43,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     scene.add(m.root);
     const hulls: THREE.Object3D[] = [];
     m.root.traverse((o) => { if (o.name === 'outline') hulls.push(o); });
-    return { m, robot, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0 };
+    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0 };
   });
 
   return {
@@ -58,6 +61,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     /** Draw each kart between its previous tick (prev) and the current one. dt is the frame time. */
     update(race: Race, prev: KartState[], alpha: number, dt: number) {
       bubbleMat.uniforms.time.value += dt;
+      const clock = bubbleMat.uniforms.time.value;
       race.racers.forEach((r, i) => {
         const k = r.k, p = prev[i] ?? k, v = views[i], m = v.m;
         m.root.position.set(lerp(p.x, k.x, alpha), lerp(p.y, k.y, alpha), lerp(p.z, k.z, alpha));
@@ -87,11 +91,10 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         m.body.rotation.x = k.air ? clamp(-k.vy * 0.025, -0.3, 0.3) : 0;
 
         // Driver: leans into the turn, head bobs on landings and turns to look.
-        const rb = v.robot;
-        rb.head.position.y = 1.1 - sq * 0.1;
-        rb.head.rotation.set(0, -v.steer * 0.25, v.steer * 0.1);
-
-        rb.setFace(faceFor(k, r.finish !== null, r.place));
+        const rb = v.driver;
+        rb.head.position.y = 0.98 - sq * 0.06;
+        rb.setMood(faceFor(k, r.finish !== null, r.place));
+        rb.animate(dt, v.steer, clock);
 
         // Shadow stays on the road while airborne, shrinking with height.
         const drop = k.air ? Math.max(0, m.root.position.y - race.track.at(k.s).y) : 0;

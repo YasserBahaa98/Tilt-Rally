@@ -30,6 +30,6 @@ export const coastScenery = {
   seaX: -42, // the shoreline runs north-south here: sea to the west, beach up to the road, grass inland
   lighthouse: [0.6, 40] as [number, number], // on the cliff, outside the S-bend
   pier: [0.12, 30] as [number, number], // off the beach straight, out to sea
-  crabs: [0.03, 0.17, 0.95], // giant wind-up crabs scuttling on the sand beside the road
+  bars: [0.03, 0.17, 0.95], // beach bars on the sand beside the road
   kites: [0.08, 0.2, 0.88],
 };

@@ -1,5 +1,5 @@
-// Battery Boulevard's props: a toy-block city at night. Buildings with lit windows line the road,
-// giant batteries glow between them, street lamps light the kerbs.
+// Battery Boulevard's props: a neon city at night. Dark towers with lit windows and neon trim line
+// the road, giant batteries glow between them, street lamps light the kerbs.
 import * as THREE from 'three';
 import type { Track } from '../../sim/track.ts';
 import { merge, paint, rbox } from '../geo.ts';
@@ -8,7 +8,8 @@ import { TEX } from '../textures.ts';
 import type { Ground } from './ground.ts';
 import { bushGeo, propKit } from './props.ts';
 
-const TOY = [0xe53b2c, 0x2a9df4, 0xffc61a, 0x9b5de5, 0x2bb673, 0xff7a1a, 0xff5fa2];
+const FACADE = [0x2b3045, 0x343a52, 0x3b3650, 0x262b3d, 0x403a58, 0x2f3a4a];
+const NEON = [0xff2f8f, 0x2ad8ff, 0xb46bff, 0xffd23f, 0x3dffa8];
 
 export function buildCityProps(track: Track, ground: Ground, quality: 'low' | 'high') {
   const group = new THREE.Group();
@@ -16,21 +17,27 @@ export function buildCityProps(track: Track, ground: Ground, quality: 'low' | 'h
   k.fences(0x2ad8ff, 0x1d1b2e, 0x3a3550);
   k.arch({ pillar: 0x9b5de5, trim: 0x2ad8ff, beam: '#1d1b2e', text: '#ffe14d' });
 
-  // Buildings: toy blocks of all sizes in bright colours, windows lit from inside.
+  // Buildings: dark towers of all sizes, windows lit from inside, a neon band round the roof.
   const lit = toon({ color: 0xffffff });
   lit.emissive.set(0xffffff);
   lit.emissiveMap = TEX.windows();
-  const blocks: THREE.Matrix4[] = [], colors: THREE.Color[] = [];
+  const blocks: THREE.Matrix4[] = [], colors: THREE.Color[] = [], bands: THREE.Matrix4[] = [], bandCol: THREE.Color[] = [];
   for (let s = 0; s < k.L; s += 13 / k.dense) for (const side of [-1, 1]) {
     if (k.rnd() < 0.2) continue;
     const l = side * (k.wall + 10 + k.rnd() * 24), p = k.spot(s + k.rnd() * 6, l);
     if (!k.clear(p.x, p.z, 8)) continue;
     const w = 8 + k.rnd() * 10, h = 10 + k.rnd() * 34;
-    blocks.push(k.mat(p.x, p.y + h / 2 - 0.5, p.z, Math.atan2(p.p.tx, p.p.tz), new THREE.Vector3(w, h, w * (0.8 + k.rnd() * 0.4))));
-    colors.push(new THREE.Color(TOY[(k.rnd() * TOY.length) | 0]).multiplyScalar(0.8));
+    const ry = Math.atan2(p.p.tx, p.p.tz), d = w * (0.8 + k.rnd() * 0.4);
+    blocks.push(k.mat(p.x, p.y + h / 2 - 0.5, p.z, ry, new THREE.Vector3(w, h, d)));
+    colors.push(new THREE.Color(FACADE[(k.rnd() * FACADE.length) | 0]));
+    const neon = new THREE.Color(NEON[(k.rnd() * NEON.length) | 0]);
+    bands.push(k.mat(p.x, p.y + h - 1.6, p.z, ry, new THREE.Vector3(w + 0.3, 0.5, d + 0.3)));
+    bandCol.push(neon);
+    if (k.rnd() < 0.5) { bands.push(k.mat(p.x, p.y + h * 0.4, p.z, ry, new THREE.Vector3(w + 0.3, 0.35, d + 0.3))); bandCol.push(neon); }
   }
   k.instanced(rbox(1, 1, 1, 0.12, 2), lit, blocks, colors, 0.02);
-  k.blocks(TOY, TOY, () => true, quality === 'high' ? 40 : 22, 1.4, lit);
+  k.instanced(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }), bands, bandCol, 0); // neon blooms
+  k.blocks(FACADE, FACADE, () => true, quality === 'high' ? 40 : 22, 1.4, lit);
 
   // Giant batteries: a coloured can, a silver top, and a glowing charge band.
   const can = merge([

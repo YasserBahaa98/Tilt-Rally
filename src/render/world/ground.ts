@@ -43,7 +43,7 @@ function terrainMaterial(theme: GroundTheme): THREE.MeshToonMaterial & { userDat
 ${theme.liquid === 'sea' ? `
         float wet = smoothstep(${(SEA_Y + 0.9).toFixed(2)}, ${(SEA_Y + 0.1).toFixed(2)}, vW.y);
         c *= mix(1.0, 0.82, wet);
-        c = mix(c, vec3(0.16, 0.62, 0.66), smoothstep(${(SEA_Y - 0.1).toFixed(2)}, ${(SEA_Y - 2.5).toFixed(2)}, vW.y) * 0.8);
+        c = mix(c, vec3(0.1, 0.45, 0.52), smoothstep(${(SEA_Y - 0.1).toFixed(2)}, ${(SEA_Y - 2.5).toFixed(2)}, vW.y) * 0.8);
         float line = ${SEA_Y.toFixed(2)} + 0.1 + 0.12 * sin(time * 1.4 + vW.x * 0.13 + vW.z * 0.07);
         float foam = smoothstep(0.22, 0.02, abs(vW.y - line)) * (0.7 + 0.3 * sin(vW.z * 0.9 + time * 2.0));
         c = mix(c, vec3(1.0), clamp(foam, 0.0, 1.0) * 0.9);` : theme.liquid === 'lava' ? `
@@ -111,9 +111,9 @@ function seaMaterial(): THREE.ShaderMaterial {
         float w1 = sin(p.x * 0.09 + p.y * 0.04 + time * 1.1) + sin(p.x * 0.05 - p.y * 0.08 - time * 0.8);
         float band = smoothstep(1.25, 1.45, w1);
         float glint = step(0.985, fract(sin(dot(floor(p * 0.5), vec2(12.9898, 78.233))) * 43758.5453)) * (0.5 + 0.5 * sin(time * 3.0 + p.x));
-        vec3 deep = vec3(0.05, 0.47, 0.72), light = vec3(0.24, 0.78, 0.86);
+        vec3 deep = vec3(0.03, 0.27, 0.45), light = vec3(0.12, 0.52, 0.62);
         vec3 col = mix(deep, light, 0.35 + 0.25 * sin(p.x * 0.02 + p.y * 0.015));
-        col = mix(col, vec3(0.85, 0.97, 1.0), (band * 0.55 + glint * 0.6) * (1.0 - flatSea));
+        col = mix(col, vec3(0.78, 0.9, 0.95), (band * 0.35 + glint * 0.5) * (1.0 - flatSea));
         gl_FragColor = vec4(col, 0.82);
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -268,7 +268,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   }
   if (theme.liquid === 'sea') {
     // The far shallows under the transparent sea: a flat sea floor beyond the terrain grid.
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0f5d86 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0b3f5e }));
     floor.position.set(seaX - 2950 - 200, SEA_Y - 6, (box.min.z + box.max.z) / 2);
     group.add(floor);
   }

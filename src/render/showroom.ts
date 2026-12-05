@@ -6,22 +6,23 @@ import type { Expression } from './face.ts';
 import { disposeTree } from './dispose.ts';
 import { at, merge, paint, rbox } from './geo.ts';
 import { buildKartModel } from './models/kart.ts';
-import { buildRobot, robotBody } from './models/robot.ts';
+import { buildDriver, driverBody } from './models/driver.ts';
 import { TOON, outline } from './style.ts';
 
 export interface DisplayKart { root: THREE.Group; animate(t: number, face: Expression): void; dispose(): void }
 
-/** A kart with its robot, standing still: face set from outside, key spinning. */
-export function displayKart(vehicle: VehicleId, color: string): DisplayKart {
-  const m = buildKartModel(vehicle, color, [robotBody(color)]);
-  const robot = buildRobot(color);
-  m.seat.add(robot.root);
+/** A kart with its driver, standing still: mood set from outside (e.g. 'cheer' on the podium). */
+export function displayKart(vehicle: VehicleId, color: string, label = ''): DisplayKart {
+  const m = buildKartModel(vehicle, color, [driverBody(color)], label);
+  const driver = buildDriver(color);
+  m.seat.add(driver.root);
+  let last = 0;
   return {
     root: m.root,
     animate(t, face) {
-      robot.setFace(face);
-
-      robot.head.rotation.set(0, Math.sin(t * 0.9) * 0.25, Math.sin(t * 1.3) * 0.06);
+      driver.setMood(face);
+      driver.animate(Math.min(0.1, Math.max(0, t - last)), Math.sin(t * 0.9) * 0.6, t); // glancing around while idling
+      last = t;
       m.body.position.y = Math.abs(Math.sin(t * 2.2)) * 0.03; // idling engine shake
     },
     dispose() { m.root.removeFromParent(); disposeTree(m.root); },

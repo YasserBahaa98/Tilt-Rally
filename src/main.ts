@@ -20,7 +20,7 @@ import { setAnisotropy } from './render/textures.ts';
 import { disposeTree } from './render/dispose.ts';
 import { buildFx } from './render/fx.ts';
 import { mountHud, type SeatStatus } from './render/hud.ts';
-import { buildKarts } from './render/karts.ts';
+import { buildKarts, raceNumber } from './render/karts.ts';
 import { layout } from './render/layout.ts';
 import { Post } from './render/post.ts';
 import { Governor, STEPS, type Step } from './render/quality.ts';
@@ -159,9 +159,9 @@ function go(next: Screen) {
   if (next === 'race') { settingsView?.destroy(); settingsView = null; }
   if (next === 'title') {
     titleView = mountTitle(ui, remote.qr());
-    // Three robots idling on the grid behind the logo.
+    // Three karts and drivers idling on the grid behind the logo.
     diorama = [0, 1, 2].map((i) => {
-      const d = displayKart(i === 1 ? 'hotrod' : 'buggy', SLOT_COLORS[i]);
+      const d = displayKart(i === 1 ? 'hotrod' : 'buggy', SLOT_COLORS[i], String([7, 24, 51][i] ?? i + 1));
       const p = track.at(track.length - 6 - (i % 2) * 6), l = (i - 1) * 3.2;
       d.root.position.set(p.x - p.tz * l, p.y, p.z + p.tx * l);
       d.root.rotation.y = Math.atan2(p.tx, p.tz);
@@ -400,7 +400,7 @@ function toResults() {
   stage.scene.add(blocks);
   const spots = [[0, 1.6], [-2.75, 1.1], [2.75, 0.75]];
   const podiumKarts = top.map((r, i) => {
-    const d = displayKart(r.vehicle, seatColor(r.seat, SLOT_COLORS));
+    const d = displayKart(r.vehicle, seatColor(r.seat, SLOT_COLORS), raceNumber(r.seat));
     d.root.position.set(spots[i][0], spots[i][1], 0);
     d.root.rotation.y = (spots[i][0] === 0 ? 0 : -Math.sign(spots[i][0]) * 0.35);
     stage.scene.add(d.root);
@@ -587,13 +587,13 @@ function drawInto(box: HTMLElement, backdrop?: THREE.ColorRepresentation) {
 }
 
 const backdrop = new THREE.Color(), INK_COLOR = new THREE.Color(0x1d1b2e);
-/** Garage: each seat's kart and robot on a turntable, in its card. */
+/** Garage: each seat's kart and driver on a turntable, in its card. */
 function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
   for (const s of lobby.seats) {
     const have = showKarts.get(s.slot);
     if (!have || have.vehicle !== s.vehicle) {
       have?.dk.dispose();
-      const dk = displayKart(s.vehicle, seatColor(s.slot, SLOT_COLORS));
+      const dk = displayKart(s.vehicle, seatColor(s.slot, SLOT_COLORS), raceNumber(s.slot));
       stage.scene.add(dk.root);
       showKarts.set(s.slot, { vehicle: s.vehicle, dk });
     }
