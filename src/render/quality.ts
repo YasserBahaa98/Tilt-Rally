@@ -14,6 +14,7 @@ export const STEPS: Step[] = [
   { quality: 'low', scale: 0.75, cut: 3 },
 ];
 
+const SETTLE_MIN = 60; // frames needed to judge early
 const WINDOW = 180, SLOW = 1.08, SLOW_SHARE = 0.1, AVG = 1.11; // a frame is slow past 108% of the frame interval; average past 111%
 
 export class Governor {
@@ -32,7 +33,18 @@ export class Governor {
   frame(ms: number): number | null {
     if (this.forced || this.step >= STEPS.length - 1) return null;
     this.n++; this.sum += ms; if (ms > this.interval * SLOW) this.slow++;
-    if (this.n < WINDOW) return null;
+    return this.n < WINDOW ? null : this.judge();
+  }
+
+  /** Judge the frames seen so far now, if there are enough (the countdown: a step-down then lands before GO). */
+  settle(): number | null {
+    return this.forced || this.step >= STEPS.length - 1 || this.n < SETTLE_MIN ? null : this.judge();
+  }
+
+  /** Forget the frames seen so far (a new race). */
+  reset() { this.n = this.slow = this.sum = 0; }
+
+  private judge(): number | null {
     const over = this.slow / this.n > SLOW_SHARE || this.sum / this.n > this.interval * AVG;
     this.n = this.slow = this.sum = 0;
     return over ? ++this.step : null;
