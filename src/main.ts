@@ -8,7 +8,7 @@ import { SLOT_COLORS, ThreeRemote, type Button, type Player } from 'remote-three
 import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
 import { chooser, menuReduce, type Menu, type Screen } from './menu.ts';
 import { mountGarage, mountResults, mountSettings, mountTitle, mountTracks, seatColor, seatName, type QualityPref } from './screens.ts';
-import { NEUTRAL, SteerFilter, applyAssist, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
+import { NEUTRAL, SteerFilter, applyAssist, autopilot, branchPick, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
 import { addRace, cupOrder, type Totals } from './cup.ts';
 import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
@@ -411,7 +411,7 @@ function toResults() {
 
 function readInputs(r: Race): Input[] {
   return r.racers.map((x, i) => {
-    const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track, VEHICLES[x.vehicle]) : fromPlayer(player(x.seat));
+    const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track, VEHICLES[x.vehicle], branchPick(x.seat, x.lap)) : fromPlayer(player(x.seat));
     const input = { ...raw, steer: filters[i].next(raw.steer) };
     return assisted[i] ? applyAssist(input, x.k, r.track, VEHICLES[x.vehicle]) : input;
   });

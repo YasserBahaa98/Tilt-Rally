@@ -1,10 +1,10 @@
 // One race: countdown, laps, places, item cubes, shots and kart-to-kart bumps.
 // Plain data in, plain data out, one fixed tick per step(), seeded randomness only.
-import { autopilot } from './input.ts';
-import { BOX_RESPAWN, EMP_RADIUS, EMP_SLOW, MAGNET, SURGE, fire, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
-import { NEUTRAL, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
+import { autopilot, branchPick } from './input.ts';
+import { BOX_RESPAWN, EMP_RADIUS, EMP_SLOW, MAGNET, SURGE, fire, hitKart, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
+import { DT, NEUTRAL, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
 import { makeRng } from './rng.ts';
-import type { Track } from './track.ts';
+import { hazardAt, type Track } from './track.ts';
 import { VEHICLES, type VehicleId } from './vehicles.ts';
 
 export interface Entry { seat: number; vehicle: VehicleId }
@@ -21,6 +21,7 @@ export interface Racer {
   itemIn: number; // ticks until a fresh item can be used (the HUD roulette spins meanwhile)
   magnet: number; // ticks of magnet pull left
   wallAt: number; // tick of the last wall event (they're spaced out, not one per tick of grinding)
+  hazardAt: number; // tick of the last knock from a moving hazard
 }
 export type RaceEvent =
   | { t: 'go' }
@@ -60,7 +61,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100 };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100 };
     });
   }
 
@@ -77,7 +78,7 @@ export class Race {
     this.racers.forEach((r, n) => {
       const k = r.k;
       // Finished karts take a lap of honour on autopilot.
-      const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle]) : inputs[n] ?? NEUTRAL;
+      const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle], branchPick(r.seat, r.lap)) : inputs[n] ?? NEUTRAL;
 
       if (r.itemIn > 0) r.itemIn--;
       if (input.item && !r.itemHeld && r.item && r.itemIn === 0) {
@@ -91,7 +92,7 @@ export class Race {
       const prevS = k.s, prevSpeed = k.speed, prevCharge = k.driftCharge, wasDrifting = k.driftDir !== 0, prevBoost = k.boost;
       stepKart(k, input, VEHICLES[r.vehicle], this.track);
       if (wasDrifting && k.driftDir === 0 && k.boost > prevBoost) this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
-      if (Math.abs(k.lateral) >= this.track.wall - 1e-9 && prevSpeed - k.speed > 2 && this.tick - r.wallAt > 20) { r.wallAt = this.tick; this.events.push({ t: 'wall', seat: r.seat }); }
+      if (k.walled && prevSpeed - k.speed > 2 && this.tick - r.wallAt > 20) { r.wallAt = this.tick; this.events.push({ t: 'wall', seat: r.seat }); }
 
       // Laps from the wrapped distance moved this tick: a jump of more than half a lap means we
       // crossed the line (forward: +1, backward or respawned behind it: -1). Respawns are always
@@ -126,6 +127,18 @@ export class Race {
 
     for (const h of stepShots(this.shots, this.racers.map((r) => r.k), this.track))
       this.events.push({ t: 'hit', seat: this.racers[h.hit].seat, by: this.racers[h.by]?.seat ?? -1 });
+
+    // Moving hazards: drive into one and you spin out (a shield takes it instead).
+    for (const hz of this.track.def.hazards ?? []) {
+      const h = hazardAt(this.track, hz, this.tick * DT);
+      for (const r of this.racers) {
+        const k = r.k, ds = Math.abs(((k.s - h.s + L * 1.5) % L) - L / 2);
+        if (this.tick - r.hazardAt < 60 || k.route !== 0 || ds > hz.wid + 0.9 || Math.abs(k.lateral - h.lateral) > hz.len + 0.9 || Math.abs(k.y - h.y) > 3) continue;
+        r.hazardAt = this.tick; // one knock per pass (a shield soaks it, then you're through)
+        if (hitKart(k)) this.events.push({ t: 'hit', seat: r.seat, by: -1 });
+        else k.speed *= 0.5;
+      }
+    }
 
     const allIn = this.racers.every((r) => r.finish !== null);
     if (allIn || (this.firstFinish !== null && this.tick - this.firstFinish >= FINISH_GRACE)) this.phase = 'done';

@@ -8,6 +8,7 @@ import { disposeTree } from '../dispose.ts';
 import { LOOK } from '../style.ts';
 import { buildCapsules } from './capsules.ts';
 import { buildGround } from './ground.ts';
+import { buildHazards } from './hazards.ts';
 import { buildCityProps } from './props-city.ts';
 import { buildGearProps } from './props-gear.ts';
 import { buildSnowProps } from './props-snow.ts';
@@ -36,6 +37,7 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
     : theme.id === 'gearworks' ? buildGearProps(track, ground, quality)
     : buildProps(track, ground, { ...coastScenery, seaX: theme.ground.liquidX }, quality);
   const capsules = buildCapsules(root);
+  const hazards = buildHazards(track, root);
   root.add(sky.group, ground.group, props.group);
   scene.add(root);
 
@@ -46,6 +48,7 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
       ground.update(time);
       props.update(time);
       capsules.update(race, time);
+      hazards.update(race, time);
     },
     dispose() {
       scene.remove(root);

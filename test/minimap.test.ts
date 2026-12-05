@@ -15,3 +15,16 @@ test('the minimap fits the whole track inside the frame, keeping its shape', () 
   assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > 20);
   assert.match(m.d, /^M[\d.]+ [\d.]+( L[\d.]+ [\d.]+)+ Z$/);
 });
+
+test('the minimap and course drawing show each branch, inside the frame', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { COURSES } = await import('../src/tracks/index.ts');
+  const { courseSvg } = await import('../src/render/minimap.ts');
+  for (const c of COURSES) {
+    const t = buildTrack(c.def!), m = minimapPath(t, 100, 6);
+    const nums = m.routes.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    assert.equal(m.routes.split('M').length - 1, c.def!.branches!.length);
+    assert.ok(nums.every((n) => n >= 0 && n <= 100), c.id);
+    assert.ok(courseSvg(t, 200).includes('road alt'), c.id);
+  }
+});

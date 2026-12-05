@@ -43,12 +43,31 @@ export function fromKeys(down: ReadonlySet<string>, set: number): Input {
 
 const AUTO_V: VehicleStats = VEHICLES.buggy;
 
+/** Which branches a driver takes this lap: bit b set = take branch b. Varies by seat and lap. */
+export const branchPick = (seat: number, lap: number) => ((seat * 2654435761 + lap * 40503) >>> 7) & 0xff;
+
+/** The lateral offset to aim for at lap distance s: the branch we're on, or one we mean to take
+ *  while its mouth is still open; otherwise the main road's centre. */
+function aimLateral(k: KartState, track: Track, s: number, pick: number): number {
+  if (k.route > 0) { const at = track.branchAt(k.route - 1, s); return at.on ? at.o : 0; }
+  for (let b = 0; b < track.routes - 1; b++) {
+    if (!((pick >> b) & 1)) continue;
+    const at = track.branchAt(b, s);
+    if (!at.on) continue;
+    // Only while we can still get in: the branch hasn't split from our road yet where we are.
+    const here = track.lanes(k.s).find((l) => l.route === b + 1);
+    if (!here || track.laneAt(k.s, here.centre, 0)) return at.o;
+  }
+  return 0;
+}
+
 /** Dummies, finishers' lap of honour, and the fairness tests: steer at a point ahead on the centre
  *  line (further ahead when faster), and read the corner coming up. Drift through it when grip alone
- *  can't make it; lift, then brake, when even a drift can't. */
-export function autopilot(k: KartState, track: Track, v: VehicleStats = AUTO_V): Input {
+ *  can't make it; lift, then brake, when even a drift can't. pick: which branches to take (branchPick). */
+export function autopilot(k: KartState, track: Track, v: VehicleStats = AUTO_V, pick = 0): Input {
   const sp = Math.max(0, k.speed);
-  const p = track.at(k.s + 10 + sp * 0.12);
+  const ahead = k.s + 10 + sp * 0.12, c = track.at(ahead), lat = aimLateral(k, track, ahead, pick);
+  const p = { x: c.x - c.tz * lat, z: c.z + c.tx * lat };
   const want = Math.atan2(p.x - k.x, p.z - k.z);
   const diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
   const raw = -diff * 2;

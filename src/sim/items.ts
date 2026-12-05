@@ -39,20 +39,40 @@ export function rollItem(place: number, count: number, rng: () => number): { kin
 
 export interface Box { x: number; z: number; y: number; hidden: number } // hidden: ticks until it reappears
 
-/** 5 cubes across the road at each item row. */
+/** 5 cubes across the road at each item row (3 across a branch's road at each of its rows). */
 export function placeBoxes(track: Track): Box[] {
   const boxes: Box[] = [];
   for (const f of track.def.itemRows) {
-    const p = track.at(f * track.length);
+    const p = track.at(f * track.length), hw = track.halfWidthAt(p.s);
     for (const lat of [-0.7, -0.35, 0, 0.35, 0.7]) {
-      const l = lat * track.halfWidth;
+      const l = lat * hw;
       boxes.push({ x: p.x - p.tz * l, z: p.z + p.tx * l, y: p.y + 1, hidden: 0 });
     }
   }
+  (track.def.branches ?? []).forEach((b, bi) => {
+    for (const u of b.items ?? []) {
+      const s = (b.from + (b.to - b.from) * u) * track.length, p = track.at(s), at = track.branchAt(bi, s);
+      for (const lat of [-0.6, 0, 0.6]) {
+        const l = at.o + lat * b.width / 2;
+        boxes.push({ x: p.x - p.tz * l, z: p.z + p.tx * l, y: p.y + at.dy + 1, hidden: 0 });
+      }
+    }
+  });
   return boxes;
 }
 
-export interface Shot { kind: 'orb' | 'mine' | 'drone'; owner: number; x: number; z: number; y: number; dx: number; dz: number; age: number; i: number; target: number }
+export interface Shot { kind: 'orb' | 'mine' | 'drone'; owner: number; x: number; z: number; y: number; dx: number; dz: number; age: number; i: number; target: number; route: number }
+
+/** Where a shot is: projection, kept on its lane (pushed back off walls; over a drop it just carries on). */
+function onLane(s: Shot, track: Track, inset = 0) {
+  const p = track.project(s.x, s.z, s.i), c = track.confine(p.s, p.lateral, s.route);
+  s.i = p.i; s.route = c.lane.route;
+  let lat = c.lateral;
+  if (!c.lane.drop) lat = Math.min(c.lane.hi - inset, Math.max(c.lane.lo + inset, lat));
+  const t = track.samples[p.i], over = p.lateral - lat;
+  if (over !== 0) { s.x -= -t.tz * over; s.z -= t.tx * over; }
+  return { p, lane: c.lane, side: Math.sign(over) };
+}
 
 /** Hit a kart: a shield soaks it up (and goes), otherwise a spin-out. Returns whether it landed. */
 export function hitKart(k: KartState): boolean {
@@ -72,15 +92,12 @@ export function fire(kind: ItemKind, k: KartState, owner: number, backward: bool
   const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
   const dir = kind === 'mine' || (backward && kind === 'orb') ? -1 : 1;
   const off = kind === 'mine' ? 3 : 2.5;
-  let x = k.x + fx * off * dir, z = k.z + fz * off * dir;
   const speed = kind === 'mine' ? 0 : kind === 'drone' ? DRONE_SPEED : backward ? ORB_SPEED : Math.max(0, k.speed) + ORB_SPEED;
-  const p = track.project(x, z, k.i);
-  if (Math.abs(p.lateral) > track.wall - 0.5) {
-    // Never drop or launch it outside the walls: pull it back onto the track side.
-    const t = track.samples[p.i], side = Math.sign(p.lateral), over = Math.abs(p.lateral) - (track.wall - 0.5);
-    x += t.tz * side * over; z -= t.tx * side * over;
-  }
-  return { kind, owner, x, z, y: p.y + (kind === 'drone' ? 1.5 : 0.5), dx: fx * speed * dir, dz: fz * speed * dir, age: 0, i: p.i, target: kind === 'drone' ? target : -1 };
+  const shot: Shot = { kind, owner, x: k.x + fx * off * dir, z: k.z + fz * off * dir, y: 0, dx: fx * speed * dir, dz: fz * speed * dir, age: 0, i: k.i, target: kind === 'drone' ? target : -1, route: k.route };
+  // Never drop or launch it outside the walls: pull it back onto its lane.
+  const { p, lane } = onLane(shot, track, 0.5);
+  shot.y = p.y + lane.dy + (kind === 'drone' ? 1.5 : 0.5);
+  return shot;
 }
 
 /** Advance shots one tick: move and bounce orbs, arm mines, apply hits. Mutates shots and karts. */
@@ -98,25 +115,19 @@ export function stepShots(shots: Shot[], karts: KartState[], track: Track): { hi
         s.dx = (dx / d) * DRONE_SPEED; s.dz = (dz / d) * DRONE_SPEED;
       }
       s.x += s.dx * DT; s.z += s.dz * DT;
-      const p = track.project(s.x, s.z, s.i);
-      s.i = p.i;
-      if (!track.gapAt(p.s)) s.y = p.y + 1.5;
-      if (Math.abs(p.lateral) > track.wall) { const tt = track.samples[p.i], side = Math.sign(p.lateral), over = Math.abs(p.lateral) - track.wall; s.x += tt.tz * side * over; s.z -= tt.tx * side * over; }
+      const { p, lane } = onLane(s, track);
+      if (!track.gapAt(p.s) || s.route > 0) s.y = p.y + lane.dy + 1.5;
     } else if (s.kind === 'orb') {
       if (s.age > ORB_LIFE) { shots.splice(n, 1); continue; }
       s.x += s.dx * DT;
       s.z += s.dz * DT;
-      const p = track.project(s.x, s.z, s.i);
-      s.i = p.i;
-      if (!track.gapAt(p.s)) s.y = p.y + 0.5; // over a pit it glides across at lip height, not down into the lava
-      if (Math.abs(p.lateral) > track.wall) {
-        // Mirror the sideways part of the velocity and step back inside.
-        const t = track.samples[p.i], rx = -t.tz, rz = t.tx, side = Math.sign(p.lateral);
+      const { p, lane, side } = onLane(s, track);
+      if (!track.gapAt(p.s) || s.route > 0) s.y = p.y + lane.dy + 0.5; // over a pit it glides across at lip height, not down into the lava
+      if (side !== 0) {
+        // Mirror the sideways part of the velocity off the wall.
+        const t = track.samples[p.i], rx = -t.tz, rz = t.tx;
         const vr = s.dx * rx + s.dz * rz;
         if (vr * side > 0) { s.dx -= 2 * vr * rx; s.dz -= 2 * vr * rz; }
-        const over = Math.abs(p.lateral) - track.wall;
-        s.x -= rx * side * over;
-        s.z -= rz * side * over;
       }
     }
     const armed = s.kind === 'mine' ? s.age >= MINE_ARM : true;

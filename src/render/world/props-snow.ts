@@ -20,7 +20,7 @@ function pineGeo(): THREE.BufferGeometry {
 const GROOMER_RED = 0xc23a2a, STEEL = 0x8c96a3, DARK = 0x23262d;
 
 /** A snow groomer facing +z: tracked body, glazed cab, front blade and the tiller behind. */
-function groomerGeo(): THREE.BufferGeometry {
+export function groomerGeo(): THREE.BufferGeometry {
   const parts = [
     paint(rbox(2.6, 1.3, 4.2, 0.25).translate(0, 1.55, 0), GROOMER_RED),
     paint(rbox(2.2, 1.3, 2.0, 0.2).translate(0, 2.85, 0.3), GROOMER_RED), // cab

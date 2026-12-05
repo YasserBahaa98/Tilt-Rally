@@ -66,7 +66,8 @@ export function mountHud(root: HTMLElement, track: Track) {
     const place = el('place', r), face = el('face', place), ord = el('ord chunky', place);
     const mm = el('minimap', r);
     // The outline is drawn once; the dots are separate layers moved with transforms (no repaint).
-    mm.innerHTML = `<svg viewBox="0 0 100 100"><path d="${map.d}" class="edge"/><path d="${map.d}" class="road"/></svg>${Array.from({ length: n }, () => '<i><b></b></i>').join('')}`;
+    const alt = map.routes ? `<path d="${map.routes}" class="edge"/><path d="${map.routes}" class="road alt"/>` : '';
+    mm.innerHTML = `<svg viewBox="0 0 100 100">${alt}<path d="${map.d}" class="edge"/><path d="${map.d}" class="road"/></svg>${Array.from({ length: n }, () => '<i><b></b></i>').join('')}`;
     const speedo = el('speedo', r);
     speedo.innerHTML = '<svg viewBox="0 0 100 60"><path d="M10 55 A40 40 0 0 1 90 55" class="bg" pathLength="100"/><path d="M10 55 A40 40 0 0 1 90 55" class="fg" pathLength="100"/></svg><b class="chunky"></b>';
     const strip = el('standings', r);
