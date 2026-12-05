@@ -5,10 +5,11 @@ import type { Track } from './track.ts';
 
 export { NEUTRAL, type Input } from './kart.ts';
 
-/** A phone that has dropped gives neutral input, so its kart coasts to a stop. Item also counts as gas. */
+/** A phone that has dropped gives neutral input, so its kart coasts to a stop. Gas is held by its own thumb
+ *  (the layout lets you press Item or Drift without letting go); jabbing the phone forward also fires the item. */
 export function fromPlayer(p: Player | undefined): Input {
   if (!p?.connected) return NEUTRAL;
-  return { steer: p.steer, gas: p.gas || p.item, brake: p.brake, drift: p.drift, item: p.item, back: p.action };
+  return { steer: p.steer, gas: p.gas, brake: p.brake, drift: p.drift, item: p.item || p.flick, back: p.action };
 }
 
 const DEADZONE = 0.04;

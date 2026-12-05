@@ -220,18 +220,25 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
 
 export type QualityPref = 'auto' | 'high' | 'low';
 /** Settings, over whatever screen is showing. Mouse only (phones keep to racing). */
-export function mountSettings(root: HTMLElement) {
+export function mountSettings(root: HTMLElement, colors: readonly string[]) {
   const box = el('div', 'screen settings');
   const panel = el('div', 'panel');
-  const quality = el('div', 'opts');
+  const quality = el('div', 'opts'), sound = el('div', 'opts');
   panel.append(el('h2', 'title chunky', 'SETTINGS'), el('h3', 'label', 'Graphics quality'), quality,
     el('p', 'note', 'Auto starts on High and steps down by itself if the race runs slow (and uses Low for 5–6 players).'),
+    el('h3', 'label', 'Sound on each phone'), sound,
+    el('p', 'note', 'Your own hits, sparks, boosts and laps play on your phone. On iPhone, flip the silent switch off and turn the volume up.'),
     btn('button', 'race chunky', 'Done', 'settings'));
   box.append(panel);
   root.append(box);
   return {
-    render(q: QualityPref) {
+    render(q: QualityPref, phone: readonly boolean[]) {
       quality.replaceChildren(...(['auto', 'high', 'low'] as const).map((v) => btn('button', 'opt' + (v === q ? ' on' : ''), v[0].toUpperCase() + v.slice(1), 'quality', { v })));
+      sound.replaceChildren(...phone.map((on, i) => {
+        const b = btn('button', 'opt' + (on ? ' on' : ''), `P${i + 1} ${on ? 'On' : 'Off'}`, 'phonesound', { slot: String(i + 1) });
+        b.style.borderColor = colors[i];
+        return b;
+      }));
     },
     destroy: () => box.remove(),
   };
