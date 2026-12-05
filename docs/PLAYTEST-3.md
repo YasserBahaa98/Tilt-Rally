@@ -35,7 +35,7 @@
 - **Left thumb:** Item (top), Drift (bottom).
 - **Right thumb:** Gas (top, big), Brake (under it).
 - **Middle:** Look back, plus Recenter and Camera under it.
-- **Flick the phone up** (a quick tip of the top edge toward you): a jump trick in the air, the item on the ground.
+- **Flick the phone** (a quick, sharp tip of its top edge, either way): a jump trick in the air, the item on the ground.
 
 ## Steps and what to report
 
@@ -49,7 +49,7 @@
 | 6 | Press **Camera** on the phone a few times during the race. | Four cameras: Standard, Far, Close, Bumper. Which one would you keep as the default? Is the chosen camera kept for your next race? |
 | 7 | Drive fast and feel the speed. | Does it feel fast but controllable? Is the camera too low or too high? Rate the speed feel 1–5. |
 | 8 | Hold a long drift until the sparks turn their third colour, then let go. | Does the top tier's boost feel worth the risk (bigger star burst, a longer boost)? |
-| 9 | Take every jump. While in the air, **flick the phone up** once. | Did the kart do a barrel roll and boost on landing (**TRICK!**)? Did a flick on the ground fire your item instead? How often did a trick happen when you didn't mean one, or fail when you did? This decides the flick threshold. |
+| 9 | Take every jump. While in the air, **flick the phone** once. | Did the kart do a barrel roll and boost on landing (**TRICK!**)? Did a flick on the ground fire your item instead? How often did a trick happen when you didn't mean one, or fail when you did? This decides the flick threshold. |
 | 10 | Find the **Cliff path** (the left fork after the start). | Did you see the fork in time? Is the cliff path faster or slower than the main road? Did falling off feel fair? |
 | 11 | Drive past the **lifeguard jeep** as it crosses. Pass it closely without touching once. | Could you see it coming? Did a close pass give **CLOSE ONE!** and a small boost? Did a hit feel fair? |
 | 12 | Tuck in right behind another kart on a straight (with a friend, or behind the field). | White wind lines and **SLIPSTREAM**? Did you catch up and pass? |
