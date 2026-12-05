@@ -49,7 +49,7 @@ export function buildTrack(def: TrackDef): Track {
   });
   const halfWidth = def.width / 2;
   const frac = (d: number) => (((d / length) % 1) + 1) % 1;
-  const gapAt = (d: number) => { const f = frac(d); return (def.gaps ?? []).some((g) => f >= g.from && f <= g.to); };
+  const gapAt = (d: number) => { const f = frac(d); return (def.gaps ?? []).some((g) => (g.from <= g.to ? f >= g.from && f <= g.to : f >= g.from || f <= g.to)); };
   // Pits: the ground inside drops to `depth` below the lower lip, with sheer sides.
   for (const g of def.gaps ?? []) {
     const lip = (f: number) => samples[((Math.round(f * n) % n) + n) % n].y;

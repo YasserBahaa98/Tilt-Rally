@@ -353,10 +353,8 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     embers.frustumCulled = false;
     group.add(embers);
   }
-  const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb347 }), Math.max(1, bubbleSpots.length));
-  bubbles.count = bubbleSpots.length;
-  bubbles.frustumCulled = false;
-  if (bubbleSpots.length) group.add(bubbles);
+  const bubbles = bubbleSpots.length ? new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb347 }), bubbleSpots.length) : null;
+  if (bubbles) { bubbles.frustumCulled = false; group.add(bubbles); }
   const bm = new THREE.Object3D();
 
   return {
@@ -368,9 +366,9 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
         bm.position.copy(sp);
         bm.scale.set(0.2 + a * 1.4, (0.2 + a * 1.4) * (a > 0.92 ? 0.2 : 0.8), 0.2 + a * 1.4);
         bm.updateMatrix();
-        bubbles.setMatrixAt(i, bm.matrix);
+        bubbles!.setMatrixAt(i, bm.matrix);
       });
-      if (bubbleSpots.length) bubbles.instanceMatrix.needsUpdate = true;
+      if (bubbles) bubbles.instanceMatrix.needsUpdate = true;
       terrainMat.userData.time.value = time; sea.uniforms.time.value = time; lava.uniforms.time.value = time;
       sea.uniforms.flatSea.value = LOOK.flatSea ? 1 : 0;
       beltTex.offset.y = -time * 1.6; // belts run along the track

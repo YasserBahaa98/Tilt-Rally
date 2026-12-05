@@ -149,3 +149,10 @@ test('coming up short of a pit puts you back before it, never up onto the far li
   for (let i = 0; i < 240 && !back; i++) { stepKart(k, gas, v, t); back = k.s < 290; assert.ok(!(k.s > 330 && k.s < 340 && !k.air), 'climbed onto the far lip'); }
   assert.ok(back);
 });
+
+test('a pit can wrap past the start line, like a zone', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const t0 = straightTrack();
+  const t = buildTrack({ ...t0.def, gaps: [{ from: 0.99, to: 0.01, depth: 5 }] });
+  assert.ok(t.gapAt(0) && t.gapAt(t.length * 0.995) && !t.gapAt(t.length * 0.5));
+});

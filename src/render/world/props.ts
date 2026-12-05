@@ -208,7 +208,7 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     const posts: THREE.Matrix4[] = [];
     for (let s = 6; s < L - 6; s += quality === 'high' ? 4 : 8) for (const side of [-1, 1]) {
       const f = spot(s, side * (wall + 0.9));
-      if (clear(f.x, f.z, 0.5) && !track.gapAt(s)) posts.push(mat(f.x, f.p.y - 0.05, f.z, Math.atan2(f.p.tx, f.p.tz), 1));
+      if (clear(f.x, f.z, 0.5) && !track.gapAt(s - 1.5) && !track.gapAt(s + 1.5)) posts.push(mat(f.x, f.p.y - 0.05, f.z, Math.atan2(f.p.tx, f.p.tz), 1));
     }
     instanced(merge([paint(at(new THREE.CylinderGeometry(0.16, 0.18, 1.1, 6, 1, true), 0, 0.55, 0), post), paint(at(new THREE.SphereGeometry(0.2, 6, 4), 0, 1.15, 0), top)]), TOON.solid, posts, undefined, 0);
     // Rails: one closed loop, or open runs that stop at each pit's edges.
