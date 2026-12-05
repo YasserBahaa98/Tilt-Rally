@@ -29,3 +29,16 @@ test('ticksToRun: one tick per 1/60 s, at most 5 after a stall', () => {
   assert.equal(r.ticks, 2);
   assert.ok(Math.abs(r.accMs - (40 - 2000 / 60)) < 1e-9);
 });
+
+test('course drawings: jumps found on the track match each course card, and the drawing marks the start and each jump', async () => {
+  const { COURSES } = await import('../src/tracks/index.ts');
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { jumpsOf, courseSvg } = await import('../src/render/minimap.ts');
+  for (const c of COURSES) {
+    const t = buildTrack(c.def!);
+    assert.equal(jumpsOf(t).length, c.jumps, c.name);
+    const svg = courseSvg(t, 200);
+    assert.ok(svg.startsWith('<svg') && svg.includes('class="start"'));
+    assert.equal((svg.match(/class="jump"/g) ?? []).length, c.jumps);
+  }
+});

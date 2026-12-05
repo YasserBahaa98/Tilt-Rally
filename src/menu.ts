@@ -11,9 +11,13 @@ export function chooser(seats: Seat[]): number | null {
   return c[0] ?? null;
 }
 
-/** next/prev browse open courses (wrapping); laps cycles 1, 2, 3, 5. */
-export function menuReduce(m: Menu, a: { t: 'next' | 'prev' | 'laps' }, open: boolean[]): Menu {
+export type MenuAction = { t: 'next' | 'prev' | 'laps' } | { t: 'pick'; i: number } | { t: 'setLaps'; n: number };
+
+/** next/prev browse open courses (wrapping); laps cycles 1, 2, 3, 5; pick and setLaps are mouse clicks. */
+export function menuReduce(m: Menu, a: MenuAction, open: boolean[]): Menu {
   if (a.t === 'laps') return { ...m, laps: LAP_CHOICES[(LAP_CHOICES.indexOf(m.laps) + 1) % LAP_CHOICES.length] };
+  if (a.t === 'pick') return open[a.i] && a.i !== m.track ? { ...m, track: a.i } : m;
+  if (a.t === 'setLaps') return LAP_CHOICES.includes(a.n) && a.n !== m.laps ? { ...m, laps: a.n } : m;
   const n = open.length, d = a.t === 'next' ? 1 : -1;
   for (let k = 1; k <= n; k++) {
     const i = (((m.track + d * k) % n) + n) % n;

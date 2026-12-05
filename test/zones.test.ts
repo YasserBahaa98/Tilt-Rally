@@ -76,7 +76,7 @@ test('falling in the Gearworks lava never traps you: you come back fast enough t
   const { gearworks } = await import('../src/tracks/gearworks.ts');
   const { autopilot } = await import('../src/sim/input.ts');
   const t = buildTrack(gearworks);
-  const lavaEnd = (gearworks.zones!.find((z) => z.kind === 'lava')!.to) * t.length;
+  const lavaEnd = gearworks.gaps![0].to * t.length;
   for (const id of Object.keys(VEHICLES) as (keyof typeof VEHICLES)[]) {
     const k = spawnKart(t, lavaEnd - 60, 0);
     k.speed = 12; k.shrink = 10; // crawling up to the jump in low-power mode: it will fall in
@@ -98,4 +98,54 @@ test('a conveyor belt speeds you up even at top speed', () => {
     return k.speed;
   };
   assert.ok(run(true) > run(false) + 2);
+});
+
+/** Drive at the Gearworks pit from 120 m out at a top-speed factor: past it without a respawn? */
+async function jump(id: keyof typeof VEHICLES, mul: number, pad: boolean) {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { gearworks } = await import('../src/tracks/gearworks.ts');
+  const { autopilot } = await import('../src/sim/input.ts');
+  const g = gearworks.gaps![0];
+  const t = buildTrack({ ...gearworks, zones: pad ? gearworks.zones : gearworks.zones!.filter((z) => z.kind !== 'boost') });
+  const veh = { ...VEHICLES[id], top: VEHICLES[id].top * mul };
+  const k = spawnKart(t, g.from * t.length - 120, 0);
+  k.speed = veh.top;
+  for (let i = 0; i < 60 * 8; i++) {
+    const before = k.s;
+    stepKart(k, autopilot(k, t), veh, t);
+    if (k.s < before - 10) return false;
+    if (k.s > g.to * t.length + 20 && !k.air) return true;
+  }
+  return false;
+}
+
+test('the Gearworks pit is a real hole: the road inside drops well below the lip, lava wall to wall', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const { gearworks } = await import('../src/tracks/gearworks.ts');
+  const t = buildTrack(gearworks), g = gearworks.gaps![0], mid = ((g.from + g.to) / 2) * t.length;
+  assert.ok(t.at(g.from * t.length - 2).y - t.at(mid).y > 6);
+  assert.ok(t.gapAt(mid) && !t.gapAt(g.from * t.length - 3));
+  assert.equal(t.zoneAt(mid, t.wall), 'lava');
+});
+
+test('Gearworks pit: every vehicle clears it at full speed, with the run-up pad and (only just) without', async () => {
+  for (const id of Object.keys(VEHICLES) as (keyof typeof VEHICLES)[]) {
+    assert.ok(await jump(id, 1, true), `${id} fell in with the pad`);
+    assert.ok(await jump(id, 1, false), `${id} fell in at full speed`);
+  }
+});
+
+test('Gearworks pit: at 80% of top speed without the pad, you fall in', async () => {
+  for (const id of Object.keys(VEHICLES) as (keyof typeof VEHICLES)[]) assert.ok(!(await jump(id, 0.8, false)), `${id} cleared it at 80%`);
+});
+
+test('coming up short of a pit puts you back before it, never up onto the far lip', async () => {
+  const { buildTrack } = await import('../src/sim/track.ts');
+  const t0 = straightTrack();
+  const t = buildTrack({ ...t0.def, gaps: [{ from: 300 / t0.length, to: 330 / t0.length, depth: 7 }] });
+  const k = spawnKart(t, 290, 0);
+  k.speed = 12;
+  let back = false;
+  for (let i = 0; i < 240 && !back; i++) { stepKart(k, gas, v, t); back = k.s < 290; assert.ok(!(k.s > 330 && k.s < 340 && !k.air), 'climbed onto the far lip'); }
+  assert.ok(back);
 });

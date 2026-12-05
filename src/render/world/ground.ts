@@ -230,7 +230,11 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     c.setHex(color);
     for (let q = 0; q < 6; q++) paintCol.push(c.r, c.g, c.b);
   };
-  for (let s = 6; s < track.length - 4; s += 8) quad(s, s + 4, -0.18, 0.18, 0xf7f3e8);
+  for (let s = 6; s < track.length - 4; s += 8) if (!track.gapAt(s - 2) && !track.gapAt(s + 6)) quad(s, s + 4, -0.18, 0.18, 0xf7f3e8);
+  // Hazard stripes along both lips of each pit.
+  for (const gp of track.def.gaps ?? []) for (const s0 of [gp.from * track.length - 1.8, gp.to * track.length + 0.3]) {
+    for (let k = 0; k < 10; k++) quad(s0, s0 + 1.5, -hw + k * (2 * hw / 10), -hw + (k + 1) * (2 * hw / 10), k % 2 ? 0x1d1b2e : 0xffc61a);
+  }
   const cols = 10, cw = (2 * hw) / cols;
   for (let r = 0; r < 3; r++) for (let k = 0; k < cols; k++) quad(r * 1.0, r * 1.0 + 1.0, -hw + k * cw, -hw + (k + 1) * cw, (r + k) % 2 ? 0x1d1b2e : 0xffffff);
   const pg = new THREE.BufferGeometry();
@@ -284,9 +288,89 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     group.add(mesh);
   }
 
+  // Pits: a pool of lava down in the hole (the road and verges drop into it on their own), with bubbles swelling and popping,
+  // a curtain of heat glow rising out of it (so you see it coming over the crest) and embers drifting up.
+  const bubbleSpots: THREE.Vector3[] = [], glowTime = { value: 0 };
+  const glowMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    uniforms: { time: glowTime },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float time; varying vec2 vUv;
+      void main() {
+        float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+        float flick = 0.75 + 0.25 * sin(time * 3.0 + vUv.x * 18.0) * sin(time * 1.7 - vUv.x * 7.0);
+        float a = pow(1.0 - vUv.y, 1.6) * edge * flick;
+        vec3 c = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.85, 0.45), pow(1.0 - vUv.y, 5.0));
+        gl_FragColor = vec4(c * a * 1.5, 1.0);
+      }`,
+  });
+  const emberPos: number[] = [], emberPhase: number[] = [];
+  for (const gp of track.def.gaps ?? []) {
+    const s0 = gp.from * track.length - 1, s1 = gp.to * track.length + 1, w = wall + 14;
+    const floor = track.at((s0 + s1) / 2).y, pos: number[] = [], idx: number[] = [];
+    const steps = Math.ceil(s1 - s0);
+    for (let k = 0; k <= steps; k++) {
+      const p = track.at(s0 + ((s1 - s0) * k) / steps);
+      for (const l of [-w, w]) pos.push(p.x - p.tz * l, floor + 2, p.z + p.tx * l);
+    }
+    for (let k = 0; k < steps; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    group.add(new THREE.Mesh(g, lava));
+    for (let b = 0; b < 10; b++) {
+      const p = track.at(s0 + 2 + ((b * 7.3) % (s1 - s0 - 4))), l = ((b * 5.7) % (2 * wall)) - wall;
+      bubbleSpots.push(new THREE.Vector3(p.x - p.tz * l, floor + 2, p.z + p.tx * l));
+    }
+    for (const f of [0.2, 0.5, 0.8]) {
+      const p = track.at(s0 + (s1 - s0) * f), lipY = track.at(s0 - 2).y;
+      const curtain = new THREE.Mesh(new THREE.PlaneGeometry(2 * (wall + 4), lipY - floor + 9), glowMat);
+      curtain.position.set(p.x, (floor + 2 + lipY + 9) / 2, p.z);
+      curtain.rotation.y = Math.atan2(p.tx, p.tz);
+      curtain.renderOrder = 4;
+      group.add(curtain);
+    }
+    for (let e = 0; e < 80; e++) {
+      const p = track.at(s0 + ((e * 0.618) % 1) * (s1 - s0)), l = (((e * 0.377) % 1) * 2 - 1) * (wall + 2);
+      emberPos.push(p.x - p.tz * l, floor + 2, p.z + p.tx * l);
+      emberPhase.push(((e * 0.731) % 1) * 18);
+    }
+  }
+  if (emberPos.length) {
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', new THREE.Float32BufferAttribute(emberPos, 3));
+    eg.setAttribute('phase', new THREE.Float32BufferAttribute(emberPhase, 1));
+    const embers = new THREE.Points(eg, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, uniforms: { time: glowTime },
+      vertexShader: `uniform float time; attribute float phase; varying float vA;
+        void main() {
+          vec3 p = position; float h = mod(phase + time * 2.2, 18.0); // rise from the lava and start again
+          p.y += h; p.x += sin(time + position.z) * 0.6; vA = 1.0 - h / 18.0;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(120.0 / -mv.z, 1.5, 6.0);
+        }`,
+      fragmentShader: 'varying float vA; void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(vec3(1.0, 0.6, 0.2) * vA * 1.4, 1.0); }',
+    }));
+    embers.frustumCulled = false;
+    group.add(embers);
+  }
+  const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb347 }), Math.max(1, bubbleSpots.length));
+  bubbles.count = bubbleSpots.length;
+  bubbles.frustumCulled = false;
+  if (bubbleSpots.length) group.add(bubbles);
+  const bm = new THREE.Object3D();
+
   return {
     group, height, surface, sand,
     update(time: number) {
+      glowTime.value = time;
+      bubbleSpots.forEach((sp, i) => {
+        const a = (time * 0.6 + i * 0.37) % 1; // each swells for a while, then pops and starts again
+        bm.position.copy(sp);
+        bm.scale.set(0.2 + a * 1.4, (0.2 + a * 1.4) * (a > 0.92 ? 0.2 : 0.8), 0.2 + a * 1.4);
+        bm.updateMatrix();
+        bubbles.setMatrixAt(i, bm.matrix);
+      });
+      if (bubbleSpots.length) bubbles.instanceMatrix.needsUpdate = true;
       terrainMat.userData.time.value = time; sea.uniforms.time.value = time; lava.uniforms.time.value = time;
       sea.uniforms.flatSea.value = LOOK.flatSea ? 1 : 0;
       beltTex.offset.y = -time * 1.6; // belts run along the track

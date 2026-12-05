@@ -13,6 +13,8 @@ export interface TrackDef {
   props: { kind: 'palm' | 'rock' | 'hut'; every: number; offset: number }[]; // instanced along both sides
   /** Surface zones: boost pads, ice, conveyor belts, lava. from/to: lap fractions (to < from wraps); lat: lateral range, default the road (lava: wall to wall). */
   zones?: { kind: ZoneKind; from: number; to: number; lat?: [number, number] }[];
+  /** Pits across the whole road: the ground drops `depth` metres below the lower lip into lava between from and to (lap fractions). Jump them. */
+  gaps?: { from: number; to: number; depth: number }[];
 }
 export type ZoneKind = 'boost' | 'ice' | 'belt' | 'lava';
 /** (tx, tz) is the unit tangent in the ground plane; s is the distance along the lap. */
@@ -28,6 +30,8 @@ export interface Track {
   project(x: number, z: number, hint?: number): Projection;
   at(s: number): Sample;
   zoneAt(s: number, lateral: number): ZoneKind | null;
+  /** Inside a pit (at any lateral position)? */
+  gapAt(s: number): boolean;
 }
 
 const WINDOW = 40;
@@ -44,6 +48,14 @@ export function buildTrack(def: TrackDef): Track {
     return { x: p.x, y: p.y, z: p.z, tx: dx / d, tz: dz / d, s: i * step };
   });
   const halfWidth = def.width / 2;
+  const frac = (d: number) => (((d / length) % 1) + 1) % 1;
+  const gapAt = (d: number) => { const f = frac(d); return (def.gaps ?? []).some((g) => f >= g.from && f <= g.to); };
+  // Pits: the ground inside drops to `depth` below the lower lip, with sheer sides.
+  for (const g of def.gaps ?? []) {
+    const lip = (f: number) => samples[((Math.round(f * n) % n) + n) % n].y;
+    const floor = Math.min(lip(g.from - 2 / n), lip(g.to + 2 / n)) - g.depth;
+    for (const p of samples) if (gapAt(p.s)) p.y = floor;
+  }
 
   const dist2 = (i: number, x: number, z: number) => (samples[i].x - x) ** 2 + (samples[i].z - z) ** 2;
 
@@ -79,8 +91,9 @@ export function buildTrack(def: TrackDef): Track {
   const wall = halfWidth + def.shoulder;
   function zoneAt(s: number, lateral: number): ZoneKind | null {
     const zs = def.zones;
+    if (gapAt(s) && Math.abs(lateral) <= wall + 1) return 'lava';
     if (!zs) return null;
-    const f = (((s / length) % 1) + 1) % 1;
+    const f = frac(s);
     for (const z of zs) {
       const inS = z.from <= z.to ? f >= z.from && f <= z.to : f >= z.from || f <= z.to;
       const [lo, hi] = z.lat ?? (z.kind === 'lava' ? [-wall - 1, wall + 1] : [-halfWidth, halfWidth]);
@@ -89,5 +102,5 @@ export function buildTrack(def: TrackDef): Track {
     return null;
   }
 
-  return { def, samples, length, halfWidth, wall, project, at, zoneAt };
+  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt };
 }

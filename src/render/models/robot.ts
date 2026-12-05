@@ -9,11 +9,11 @@ import { TEX } from '../textures.ts';
 export interface Robot {
   root: THREE.Group;
   head: THREE.Object3D;
-  key: THREE.Object3D;
+
   setFace(e: Expression): void;
 }
 
-const SHELL = 0xeef1f6, DARK = 0x2a2b36, BRASS = 0xe0a92a;
+const SHELL = 0xeef1f6, DARK = 0x2a2b36;
 
 /** The robot's body and arms, in seat space. The kart merges it into its own shell (one draw call). */
 export function robotBody(color: string): THREE.BufferGeometry {
@@ -32,7 +32,7 @@ export function robotBody(color: string): THREE.BufferGeometry {
   ]);
 }
 
-/** The head (with its screen face) and the wind-up key: the parts that move on their own. */
+/** The head (with its screen face): the part that moves on its own. */
 export function buildRobot(color: string): Robot {
   const c = new THREE.Color(color);
   const root = new THREE.Group();
@@ -61,17 +61,6 @@ export function buildRobot(color: string): Robot {
   head.add(screen);
   root.add(head);
 
-  // Wind-up key: a shaft out of the back and a two-loop bow. Spins around its shaft (z).
-  const key = new THREE.Group();
-  key.position.set(0, 0.5, -0.27);
-  const keyMesh = new THREE.Mesh(merge([
-    paint(at(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 8), 0, 0, -0.14, 0, Math.PI / 2), BRASS),
-    paint(at(new THREE.TorusGeometry(0.12, 0.04, 5, 12), 0.15, 0, -0.3), BRASS),
-    paint(at(new THREE.TorusGeometry(0.12, 0.04, 5, 12), -0.15, 0, -0.3), BRASS),
-    paint(at(new THREE.SphereGeometry(0.06, 8, 6), 0, 0, -0.3), shade(BRASS, -0.1)),
-  ]), TOON.solid);
-  key.add(keyMesh);
-  root.add(key);
 
   let shown: Expression | null = null;
   const setFace = (e: Expression) => {
@@ -81,5 +70,5 @@ export function buildRobot(color: string): Robot {
     tex.offset.set(col / 4, 1 - (row + 1) / 2); // canvas row 0 is the top of the image
   };
   setFace('happy');
-  return { root, head, key, setFace };
+  return { root, head, setFace };
 }

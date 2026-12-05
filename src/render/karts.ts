@@ -13,7 +13,7 @@ const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos
 const lerpAngle = (a: number, b: number, t: number) => a + angleDiff(a, b) * t;
 const clamp = THREE.MathUtils.clamp;
 
-interface View { m: KartModel; robot: Robot; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; key: number; wheel: number }
+interface View { m: KartModel; robot: Robot; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number }
 
 export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) {
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x1d1b2e, map: TEX.soft(), transparent: true, opacity: 0.55, depthWrite: false });
@@ -40,7 +40,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     scene.add(m.root);
     const hulls: THREE.Object3D[] = [];
     m.root.traverse((o) => { if (o.name === 'outline') hulls.push(o); });
-    return { m, robot, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, key: 0, wheel: 0 };
+    return { m, robot, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0 };
   });
 
   return {
@@ -90,10 +90,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         const rb = v.robot;
         rb.head.position.y = 1.1 - sq * 0.1;
         rb.head.rotation.set(0, -v.steer * 0.25, v.steer * 0.1);
-        // Key: ticks along when cruising, whirs on boost, unwinds backwards when hit.
-        const rate = k.spin > 0 ? -14 : (1 + Math.max(0, k.speed) / 10) * (k.boost > 0 ? 4 : 1);
-        v.key += rate * dt;
-        rb.key.rotation.z = v.key;
+
         rb.setFace(faceFor(k, r.finish !== null, r.place));
 
         // Shadow stays on the road while airborne, shrinking with height.

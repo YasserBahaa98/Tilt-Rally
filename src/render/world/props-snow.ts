@@ -1,11 +1,11 @@
-// Snowglobe Summit's props: snowy pines, cabins, snowman robots with wind-up keys, falling snow,
+// Snowglobe Summit's props: snowy pines, cabins, snowman robots, falling snow,
 // and the giant glass globe the whole course sits inside.
 import * as THREE from 'three';
 import type { Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox } from '../geo.ts';
 import { TOON, outlineProp } from '../style.ts';
 import type { Ground } from './ground.ts';
-import { keyGeo, paintBy, propKit, rockGeo } from './props.ts';
+import { paintBy, propKit, rockGeo } from './props.ts';
 
 function pineGeo(): THREE.BufferGeometry {
   const parts = [paint(new THREE.CylinderGeometry(0.25, 0.35, 1.6, 7).translate(0, 0.8, 0), 0x7a5232)];
@@ -26,7 +26,7 @@ function snowmanGeo(): THREE.BufferGeometry {
     paint(new THREE.SphereGeometry(0.12, 8, 6).translate(-0.22, 4.6, 0.62), 0x5ff2ff),
     paint(new THREE.SphereGeometry(0.12, 8, 6).translate(0.22, 4.6, 0.62), 0x5ff2ff),
     paint(new THREE.TorusGeometry(0.75, 0.16, 8, 20).rotateX(Math.PI / 2).translate(0, 3.6, 0), 0xe53b2c), // scarf
-    paint(at(keyGeo(), 0, 2.6, -1.0, 0, -Math.PI / 2), 0xe0a92a),
+
   ]);
 }
 

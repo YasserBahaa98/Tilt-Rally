@@ -1,7 +1,7 @@
 import type { TrackDef } from '../sim/track.ts';
 
 // Gearworks Volcano: a factory on a volcano. Conveyor belts speed you down the straights, giant gears
-// turn overhead, and a kicker throws you over a river of lava (miss it and you're put back).
+// turn overhead, and a kicker throws you over a lava pit (hit the boost pad on the run-up; fall in and you're put back).
 export const gearworks: TrackDef = {
   id: 'gearworks',
   name: 'Gearworks Volcano',
@@ -17,7 +17,7 @@ export const gearworks: TrackDef = {
   ],
   zones: [
     { kind: 'belt', from: 0.02, to: 0.15 },
-    { kind: 'belt', from: 0.72, to: 0.8 },
-    { kind: 'lava', from: 0.6616, to: 0.6733 }, // under the jump: at racing speed every vehicle clears it
+    { kind: 'boost', from: 0.6233, to: 0.6326 }, // on the run-up: hit it and you clear the pit with room to spare
   ],
+  gaps: [{ from: 0.6593, to: 0.6779, depth: 7 }], // the lava pit past the kicker's lip: 16 m, only just clearable at full speed without the pad
 };

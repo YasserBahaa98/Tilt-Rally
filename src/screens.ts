@@ -7,10 +7,28 @@ import { VEHICLES } from './sim/vehicles.ts';
 import { COURSES } from './tracks/index.ts';
 import { fmtTime } from './render/hud.ts';
 import { CUP_POINTS, type Totals } from './cup.ts';
+import { buildTrack, type TrackDef } from './sim/track.ts';
+import { courseSvg } from './render/minimap.ts';
+
+const maps = new Map<string, string>();
+/** A course's drawing (cached: building the track takes a few ms). */
+function courseMap(def: TrackDef, kind: 'big' | 'mini') {
+  const key = def.id + kind;
+  if (!maps.has(key)) maps.set(key, `<div class="map-${kind}">${courseSvg(buildTrack(def), 200)}${kind === 'mini' ? `<span>${def.name}</span>` : ''}</div>`);
+  return maps.get(key)!;
+}
 
 export const seatColor = (slot: number, colors: string[]) => (slot >= 201 ? colors[(slot - 201) % colors.length] : slot >= 101 ? (slot === 101 ? '#ffffff' : '#9aa0a6') : colors[slot - 1]);
 export const seatName = (slot: number) => (slot >= 201 ? `CPU${slot - 200}` : slot >= 101 ? `K${slot - 100}` : `P${slot}`);
 const el = (tag: string, cls: string, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+/** A mouse target: main.ts handles clicks on anything with data-act (plus its data-* details). */
+const btn = (tag: string, cls: string, text: string, act: string, data: Record<string, string | number> = {}) => {
+  const b = el(tag, cls + ' click', text);
+  b.dataset.act = act;
+  for (const [k, v] of Object.entries(data)) b.dataset[k] = String(v);
+  return b;
+};
+const gear = () => btn('button', 'gear', '⚙ Settings', 'settings');
 const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 
 function bar(label: string, value: number) {
@@ -33,9 +51,9 @@ export function mountTitle(root: HTMLElement, qr: HTMLElement) {
   'TILT RALLY'.split('').forEach((c, i) => { const s = el('span', '', c === ' ' ? ' ' : c); s.style.setProperty('--i', String(i)); s.style.setProperty('--c', toy[i]); logo.append(s); });
   const join = el('div', 'join');
   join.append(qr, el('p', 'hint', 'Scan with your iPhone camera, open in Safari, tap Start.'));
-  const press = el('div', 'press chunky', 'Press Gas to start');
+  const press = btn('div', 'press chunky', 'Press Gas or click to start', 'start');
   const seats = el('div', 'chips');
-  box.append(logo, el('p', 'tagline chunky', 'Wind-Up Isles Grand Prix'), join, press, seats, hints(['Gas', 'Start'], ['Tilt', 'Steer']));
+  box.append(logo, el('p', 'tagline chunky', 'Wind-Up Isles Grand Prix'), join, press, seats, gear(), hints(['Gas', 'Start'], ['Tilt', 'Steer']));
   root.append(box);
   let shown = '';
   return {
@@ -54,7 +72,7 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
   const head = el('div', 'head');
   const side = el('div', 'side');
   side.append(qr, el('p', 'hint', 'Scan to join'));
-  head.append(el('h2', 'title chunky', 'GARAGE'), side);
+  head.append(el('h2', 'title chunky', 'GARAGE'), side, gear());
   const grid = el('div', 'seats');
   const go = el('div', 'go chunky');
   box.append(head, grid, go, hints(['Tilt', 'Pick kart'], ['Drift', 'Assist'], ['Gas', 'Ready'], ['Brake', 'Not ready']));
@@ -72,18 +90,27 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
       grid.replaceChildren(...Array.from({ length: maxSeats }, (_, i) => {
         const s = l.seats[i];
         const card = el('div', 'seat' + (s ? (s.connected ? (s.ready ? ' ready' : '') : ' away') : ' empty'));
-        if (!s) { card.append(el('div', 'name', 'Scan to join')); return card; }
+        if (!s) {
+          card.append(el('div', 'name', 'Scan to join'));
+          // The first free card offers the laptop's keyboard and mouse as a player (P1 when no phone is here).
+          if (i === l.seats.length && !l.seats.some((x) => x.slot === 101)) card.append(btn('button', 'small', 'or play with keyboard', 'joinkeys'));
+          return card;
+        }
         const v = VEHICLES[s.vehicle];
         card.style.setProperty('--c', seatColor(s.slot, colors));
         const stage = el('div', 'stage');
         stages.set(s.slot, stage);
         // The stage box stays see-through: the kart's turntable is drawn behind it, in the canvas.
         const info = el('div', 'info');
-        info.append(el('div', 'name chunky', `◀ ${v.name} ▶`),
+        const name = el('div', 'name chunky');
+        name.append(btn('b', 'arrow', '◀', 'prev', { slot: s.slot }), el('span', '', v.name), btn('b', 'arrow', '▶', 'next', { slot: s.slot }));
+        info.append(name,
           bar('Speed', (v.top - 22) / 12), bar('Accel', v.accel / 16), bar('Handling', v.turn / 2.6), bar('Weight', v.weight / 1.3),
-          el('div', 'state chunky', s.connected ? (s.ready ? 'READY!' : 'press Gas') : 'reconnecting…'));
+          !s.connected ? el('div', 'state chunky', 'reconnecting…')
+            : s.ready ? btn('button', 'state ready chunky', 'READY!', 'unready', { slot: s.slot }) : btn('button', 'state chunky', 'Ready', 'ready', { slot: s.slot }));
         const who = el('div', 'who chunky', seatName(s.slot));
-        if (s.assist) who.append(el('span', 'assist', 'ASSIST')); // gentle steering help, a little less top speed
+        // Assist: gentle steering help, a little less top speed. Dim when off, so it can be clicked on.
+        who.append(btn('span', 'assist' + (s.assist ? ' on' : ''), s.assist ? 'ASSIST ON' : 'ASSIST', 'assist', { slot: s.slot }));
         card.append(who, stage, info);
         return card;
       }));
@@ -98,9 +125,14 @@ export function mountTracks(root: HTMLElement) {
   const box = el('div', 'screen tracks');
   const panel = el('div', 'panel');
   const name = el('h2', 'cname chunky'), blurb = el('p', 'blurb'), stats = el('div', 'cstats'), laps = el('div', 'laps chunky'), who = el('div', 'who chunky');
-  panel.append(who, name, blurb, stats, laps);
+  const map = el('div', 'cmap');
+  const go = el('div', 'go-row');
+  go.append(btn('button', 'back chunky', 'Back', 'back'), btn('button', 'race chunky', 'Race!', 'race'));
+  panel.append(who, name, blurb, map, stats, laps, go);
   const row = el('div', 'courses');
-  box.append(el('h2', 'title chunky', 'CHOOSE A COURSE'), panel, row, hints(['Tilt', 'Course'], ['Item', 'Laps'], ['Gas', 'Race!'], ['Brake', 'Back']));
+  const head = el('div', 'head');
+  head.append(el('h2', 'title chunky', 'CHOOSE A COURSE'), gear());
+  box.append(head, panel, row, hints(['Tilt', 'Course'], ['Item', 'Laps'], ['Gas', 'Race!'], ['Brake', 'Back']));
   root.append(box);
   let shown = '';
   return {
@@ -118,12 +150,14 @@ export function mountTracks(root: HTMLElement) {
       const rows = isCup ? [['Courses', String(COURSES.length)], ['Length', `${(total / 1000).toFixed(1)} km`], ['Points', CUP_POINTS.slice(0, 3).join('-') + '…']]
         : [['Length', c.def ? `${Math.round(lengthOf(c.def.points))} m` : '—'], ['Jumps', String(c.jumps)], ['Tricky', '★'.repeat(c.trick) + '☆'.repeat(5 - c.trick)]];
       stats.replaceChildren(...rows.map(([k, v]) => { const d = el('div', ''); d.append(el('span', '', k), el('b', '', v)); return d; }));
-      laps.replaceChildren(el('span', '', 'LAPS'), ...LAP_CHOICES.map((n) => el('b', n === m.laps ? 'on' : '', String(n))));
+      laps.replaceChildren(el('span', '', 'LAPS'), ...LAP_CHOICES.map((n) => btn('b', n === m.laps ? 'on' : '', String(n), 'laps', { n })));
+      map.innerHTML = isCup ? COURSES.filter((x) => x.def).map((x) => courseMap(x.def!, 'mini')).join('') : c.def ? courseMap(c.def, 'big') : '';
+      map.classList.toggle('cup', isCup);
       row.replaceChildren(...COURSES.map((x, i) => {
-        const card = el('div', 'course' + (i === m.track ? ' on' : '') + (x.def ? '' : ' soon'));
+        const card = btn('div', 'course' + (i === m.track ? ' on' : '') + (x.def ? '' : ' soon'), '', 'pick', { i });
         card.append(el('b', 'chunky', x.name), el('span', '', x.def ? '' : 'Coming soon'));
         return card;
-      }), (() => { const card = el('div', 'course cup' + (isCup ? ' on' : '')); card.append(el('b', 'chunky', '🏆 Wind-Up Cup'), el('span', '', 'all four')); return card; })());
+      }), (() => { const card = btn('div', 'course cup' + (isCup ? ' on' : ''), '', 'pick', { i: COURSES.length }); card.append(el('b', 'chunky', '🏆 Wind-Up Cup'), el('span', '', 'all four')); return card; })());
     },
     destroy: () => box.remove(),
   };
@@ -141,7 +175,7 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
   const box = el('div', 'screen results');
   const stage = el('div', 'stage podium');
   const list = el('div', 'standings');
-  const hint = el('p', 'hint chunky');
+  const hint = btn('p', 'hint chunky', '', 'continue');
   const title = !cup ? 'RESULTS' : cup.final ? 'WIND-UP CUP: FINAL STANDINGS' : `RACE ${cup.race} OF ${cup.of}`;
   box.append(el('h2', 'title chunky', title), stage, list, hint);
   const confetti = el('div', 'confetti');
@@ -168,7 +202,7 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
           row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(seat)), el('span', 'veh', `+${earned.get(seat) ?? 0}`), el('span', 'time chunky', `${cup.totals[seat] ?? 0} pts`));
           return row;
         }));
-        hint.textContent = !canLeave ? '' : cup.final ? 'Press Gas to go back to the garage' : 'Press Gas for the next course';
+        hint.textContent = !canLeave ? '' : cup.final ? 'Press Gas or click to go back to the garage' : 'Press Gas or click for the next course';
         return;
       }
       list.replaceChildren(...standings.map((r, i) => {
@@ -178,7 +212,26 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
         row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(r.seat)), el('span', 'veh', VEHICLES[r.vehicle].name), el('span', 'time', time));
         return row;
       }));
-      hint.textContent = canLeave ? 'Press Gas to go back to the garage' : '';
+      hint.textContent = canLeave ? 'Press Gas or click to go back to the garage' : '';
+    },
+    destroy: () => box.remove(),
+  };
+}
+
+export type QualityPref = 'auto' | 'high' | 'low';
+/** Settings, over whatever screen is showing. Mouse only (phones keep to racing). */
+export function mountSettings(root: HTMLElement) {
+  const box = el('div', 'screen settings');
+  const panel = el('div', 'panel');
+  const quality = el('div', 'opts');
+  panel.append(el('h2', 'title chunky', 'SETTINGS'), el('h3', 'label', 'Graphics quality'), quality,
+    el('p', 'note', 'Auto starts on High and steps down by itself if the race runs slow (and uses Low for 5–6 players).'),
+    btn('button', 'race chunky', 'Done', 'settings'));
+  box.append(panel);
+  root.append(box);
+  return {
+    render(q: QualityPref) {
+      quality.replaceChildren(...(['auto', 'high', 'low'] as const).map((v) => btn('button', 'opt' + (v === q ? ' on' : ''), v[0].toUpperCase() + v.slice(1), 'quality', { v })));
     },
     destroy: () => box.remove(),
   };
