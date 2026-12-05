@@ -44,3 +44,15 @@ test('a 144 Hz screen still judges against 60 fps (the game aims for 60)', () =>
   const g = new Governor(0, false); g.setInterval(1000 / 144);
   assert.deepEqual(feed(g, 15, 2000), []);
 });
+
+test('settle: judges a part window early (the countdown), so a step-down lands before GO', () => {
+  const slow = new Governor(0, false);
+  feed(slow, 25, 90);
+  assert.equal(slow.settle(), 1);
+  const fine = new Governor(0, false);
+  feed(fine, 12, 90);
+  assert.equal(fine.settle(), null);
+  const few = new Governor(0, false);
+  feed(few, 25, 20);
+  assert.equal(few.settle(), null, 'too few frames to judge');
+});

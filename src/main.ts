@@ -13,7 +13,7 @@ import { NEUTRAL, SteerFilter, applyAssist, autopilot, branchPick, fromKeys, fro
 import { addRace, cupOrder, type Totals } from './cup.ts';
 import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
-import { Race, type RaceEvent, type Racer } from './sim/race.ts';
+import { COUNTDOWN, Race, type RaceEvent, type Racer } from './sim/race.ts';
 import { buildTrack, type Track } from './sim/track.ts';
 import { VEHICLES, type VehicleId } from './sim/vehicles.ts';
 import { CAM_PRESETS, ChaseCam } from './render/camera.ts';
@@ -72,8 +72,10 @@ let step = STEPS[governor.step];
 let world = buildWorld(track, scene, step.quality);
 const post = new Post(renderer, step.quality);
 const scaleParam = params.has('scale') ? Math.min(1, Math.max(0.5, Number(params.get('scale')))) : null;
-let raceFrames = 0;
-function applyStep(s: Step) {
+let raceFrames = 0, settled = false;
+const SKIP = 30; // race frames not judged after a start or a step (compiles, the swap's own hitch)
+/** swapWorld false (mid-race): only cheap changes now; a Low world is built at the next screen change (no mid-race hitch). */
+function applyStep(s: Step, swapWorld = true) {
   step = s;
   setAnisotropy(s.quality === 'high' ? Math.min(16, renderer.capabilities.getMaxAnisotropy()) : 2);
   post.setQuality(s.quality);
@@ -82,13 +84,16 @@ function applyStep(s: Step) {
   LOOK.flatSea = s.cut >= 3;
   // Dropping to Low swaps in a world with fewer props and no scenery outlines (a one-off hitch).
   // Build the new world before freeing the old one (shared shaders stay compiled), and don't judge the hitch frames.
-  if (world.quality !== s.quality) {
-    const old = world;
-    world = buildWorld(track, scene, s.quality);
-    old.dispose();
-    if (cams[0]) warmUp(scene, cams[0].camera);
-  }
-  raceFrames = Math.min(raceFrames, 180);
+  if (swapWorld) syncWorld();
+  raceFrames = 0;
+}
+/** Build the world for the current quality if it was left behind (stepped down mid-race). */
+function syncWorld() {
+  if (world.quality === step.quality) return;
+  const old = world;
+  world = buildWorld(track, scene, step.quality);
+  old.dispose();
+  if (cams[0]) warmUp(scene, cams[0].camera);
 }
 applyStep(step);
 
@@ -346,7 +351,7 @@ function startRace() {
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
   speedFx = race.racers.map(() => 0);
-  raceFrames = 0;
+  raceFrames = 0; settled = false;
   // Compile every shader now (orbs, mines, flames, sparks...), not mid-race the first time one shows up.
   renderer.compile(scene, cams[0].camera);
   warmUp(scene, cams[0].camera);
@@ -379,6 +384,7 @@ function warmUp(root: THREE.Object3D, camera: THREE.Camera) {
 }
 
 function endRace() {
+  syncWorld(); // a step to Low mid-race: its world now, between screens
   replay?.banner.remove(); replay = null; // Esc during the replay
   satNow = SAT; post.saturation = SAT; // Esc on the final lap
   hud?.destroy();
@@ -512,8 +518,11 @@ function frame(now: number) {
 
   world.update(race, time);
   if (race && karts && fx) {
-    // Judge the machine on race frames only, after the countdown (warm-up, and every kart bunched in every view).
-    if (++raceFrames > 240) { const s = governor.frame(dt * 1000); if (s !== null) applyStep(STEPS[s]); }
+    // Judge the machine from early in the countdown, and settle it just before GO: a step to Low swaps the world
+    // (a hitch of a few hundred ms), so it happens under the countdown. Later step-downs leave the world for the next screen.
+    const counting = race.phase === 'countdown';
+    if (++raceFrames > SKIP && (!counting || race.tick >= 30)) { const s = governor.frame(dt * 1000); if (s !== null) applyStep(STEPS[s], counting); }
+    if (counting && !settled && race.tick >= COUNTDOWN - 20) { settled = true; const s = governor.settle(); if (s !== null) applyStep(STEPS[s]); }
     const run = ticksToRun(acc + dt * 1000);
     acc = run.accMs;
     frameEvents.length = 0;
