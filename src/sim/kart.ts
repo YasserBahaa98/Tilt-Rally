@@ -4,8 +4,9 @@
 import type { Track } from './track.ts';
 import type { VehicleStats } from './vehicles.ts';
 
-export interface Input { steer: number; gas: boolean; brake: boolean; drift: boolean; item: boolean; back: boolean }
-export const NEUTRAL: Input = { steer: 0, gas: false, brake: false, drift: false, item: false, back: false };
+/** trick: the phone flicked up. In the air it's a jump trick; on the ground the Race treats it as Item. */
+export interface Input { steer: number; gas: boolean; brake: boolean; drift: boolean; item: boolean; back: boolean; trick?: boolean }
+export const NEUTRAL: Input = { steer: 0, gas: false, brake: false, drift: false, item: false, back: false, trick: false };
 
 export interface KartState {
   x: number; y: number; z: number;
@@ -26,12 +27,18 @@ export interface KartState {
   route: number; // 0: the main road, b + 1: on branch b
   offroad: boolean;
   walled: boolean; // pushed off a wall this tick
+  draft: number; // seconds tucked in behind another kart (the Race sets it); a slipstream from DRAFT_ON
+  trick: number; // seconds of jump-trick spin left (for the look)
+  tricked: boolean; // a trick done this jump: boost on landing
+  trickLanded: boolean; // landed a trick this tick
   safeS: number; // last on-road, on-ground distance: where a lost kart respawns
 }
 
 export const DT = 1 / 60;
 export const DRIFT_TIERS = [0.6, 1.3, 2.2];
-export const TIER_BOOST = [0, 0.5, 0.9, 1.4];
+export const TIER_BOOST = [0, 0.5, 0.9, 2.0]; // the top spark tier pays much more (milestone 2)
+export const DRAFT_ON = 0.6, DRAFT_TOP = 1.08; // seconds in a slipstream before it pulls you; top speed while it does
+export const TRICK_TIME = 0.5, TRICK_BOOST = 0.9; // the spin's length; boost for landing a trick
 const GRAVITY = 50; // scaled with top speed squared (x1.3 in milestone 2): jump arcs keep their shape in metres
 const BRAKE = 36;
 const REVERSE_MAX = 8;
@@ -64,6 +71,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
     driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0, pull: 0,
     i: 0, s: p.s, lateral, route: 0, offroad: Math.abs(lateral) > track.halfWidthAt(p.s), walled: false, safeS: p.s,
+    draft: 0, trick: 0, tricked: false, trickLanded: false,
   };
   k.i = track.project(k.x, k.z).i;
   return k;
@@ -105,10 +113,15 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   k.slow = Math.max(0, k.slow - DT);
   k.shrink = Math.max(0, k.shrink - DT);
   k.pull = Math.max(0, k.pull - DT);
+  k.trick = Math.max(0, k.trick - DT);
+  k.trickLanded = false;
+  // Jump trick: flick the phone up while airborne (once per jump), land it for a boost.
+  if (input.trick && k.air && !k.tricked && k.spin === 0) { k.tricked = true; k.trick = TRICK_TIME; }
 
   // Speed
   const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1) * (k.slow > 0 ? EMP_TOP : 1) * (k.shrink > 0 ? SHRINK_TOP : 1)
-    * (zone === 'belt' ? BELT_TOP : 1) * (k.pull > 0 ? MAGNET_TOP : 1); // belts and magnets raise the ceiling, so they work at full speed too
+    * (zone === 'belt' ? BELT_TOP : 1) * (k.pull > 0 ? MAGNET_TOP : 1) // belts and magnets raise the ceiling, so they work at full speed too
+    * (k.draft >= DRAFT_ON ? DRAFT_TOP : 1); // and so does a slipstream
   if (zone === 'belt' && k.speed < topNow) k.speed = Math.min(topNow, k.speed + BELT * DT);
   if (k.boost > 0) k.boost = Math.max(0, k.boost - DT); // boost lifts top speed and grip on gas; it doesn't press gas for you
   if (gas) {
@@ -205,6 +218,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       const laneY = (s: number) => track.at(s).y + (k.route > 0 ? track.branchAt(k.route - 1, s).dy : 0);
       k.vy = (laneY(k.s + 0.5) - laneY(k.s - 0.5)) * k.speed;
       k.air = false;
+      if (k.tricked) { k.tricked = false; k.trickLanded = true; k.boost = Math.max(k.boost, TRICK_BOOST); }
     }
   }
   if (k.y < road - (overDrop ? 7 : 10)) {

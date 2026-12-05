@@ -3,7 +3,7 @@
 // shots on the track. Particles are camera-facing sprites in two fixed pools (glowing and plain),
 // emitted once per sim tick so the amount doesn't depend on the screen's refresh rate.
 import * as THREE from 'three';
-import { driftTier, type KartState } from '../sim/kart.ts';
+import { DRAFT_ON, driftTier, type KartState } from '../sim/kart.ts';
 import type { Race, RaceEvent } from '../sim/race.ts';
 import { exhaustsFor } from './models/kart.ts';
 import { LOOK, TOON } from './style.ts';
@@ -139,8 +139,11 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
     paint(new THREE.BoxGeometry(0.4, 0.18, 0.05).translate(0, 0.02, 0.31), 0x12202f),
   ]);
   const drones = new THREE.InstancedMesh(droneGeo, TOON.solid, 16);
-  for (const m of [flames, cores, orbs, mines, mineLights, drones]) { m.frustumCulled = false; m.count = 0; }
-  scene.add(flames, cores, orbs, mines, mineLights, drones);
+  // Slipstream: thin white wind lines streaming past a kart that's tucked in behind another.
+  const WIND = 8;
+  const winds = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1.6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }), kartCount * WIND);
+  for (const m of [flames, cores, orbs, mines, mineLights, drones, winds]) { m.frustumCulled = false; m.count = 0; }
+  scene.add(flames, cores, orbs, mines, mineLights, drones, winds);
 
   const tmp = new THREE.Object3D(), col = new THREE.Color(), red = new THREE.Color(0xff2a2a), dim = new THREE.Color(0x551111), grey = new THREE.Color(0x888888);
   const CONFETTI = [0xe63946, 0x2a9df4, 0x2bb673, 0xf4b400, 0x9b5de5, 0xff5fa2, 0xffffff];
@@ -188,6 +191,12 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         const k = race.racers.find((r) => r.seat === e.seat)?.k;
         if (k) for (let n = 0; n < 14; n++) emit(k.x, k.y + 1.6, k.z, (Math.random() - 0.5) * 7, 2 + Math.random() * 4, (Math.random() - 0.5) * 7, { color: e.kind === 'surge' ? 0xffe14d : 0xc77dff, life: 0.5, size: 0.7, shape: SHAPE.star, glow: true, grav: 6 });
       }
+      // Landing a trick, a top-tier mini-turbo, a perfect start: a burst of stars in the moment's colour.
+      for (const e of events) if (e.t === 'trick' || e.t === 'start' || (e.t === 'boost' && e.tier === 3)) {
+        const k = race.racers.find((r) => r.seat === e.seat)?.k;
+        const color = e.t === 'trick' ? 0xffd23f : e.t === 'start' ? 0x7dff8a : TIER_COLORS[3];
+        if (k) for (let n = 0; n < 18; n++) { const a = (n / 18) * Math.PI * 2; emit(k.x, k.y + 0.8, k.z, Math.cos(a) * 6, 2 + Math.random() * 2, Math.sin(a) * 6, { color, life: 0.5, size: 0.6, shape: SHAPE.star, glow: true, grav: 4, drag: 2 }); }
+      }
       for (const e of events) if (e.t === 'finish') {
         const k = race.racers.find((r) => r.seat === e.seat)!.k;
         for (let n = 0; n < 70; n++)
@@ -210,7 +219,8 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         (q.glow ? glow : plain).add(q.x, q.y, q.z, size, q.spin * age, q.shape, col.setHex(q.color), a);
       }
 
-      // Per-frame things that follow a kart: flames and hit stars.
+      // Per-frame things that follow a kart: flames, wind lines and hit stars.
+      let wn = 0;
       race.racers.forEach((r, i) => {
         const k = r.k, p = prev[i] ?? k;
         const x = p.x + (k.x - p.x) * alpha, y = p.y + (k.y - p.y) * alpha, z = p.z + (k.z - p.z) * alpha;
@@ -226,6 +236,16 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
           tmp.updateMatrix();
           cores.setMatrixAt(i * 2 + n, tmp.matrix);
         });
+        // Slipstream: lines rushing back past the kart, from its nose to well behind it.
+        if (k.draft >= DRAFT_ON) for (let n = 0; n < WIND; n++) {
+          const side = n % 2 ? 1 : -1, lat = side * (0.9 + (n % 4 > 1 ? 0.5 : 0)), h = 0.35 + ((n * 0.37) % 1) * 1.1;
+          const back = 2 - ((time * 22 + n * 1.3) % 9); // streams from 2 m ahead to 7 m behind
+          tmp.position.set(x + fx * back + rx * lat, y + h, z + fz * back + rz * lat);
+          tmp.rotation.set(0, k.heading, 0);
+          tmp.scale.set(1, 1, 0.6 + ((n * 0.61) % 1) * 0.8);
+          tmp.updateMatrix();
+          winds.setMatrixAt(wn++, tmp.matrix);
+        }
         // EMP'd: crackling purple sparks. Magnet: a red-and-white pull trail out in front.
         if (k.slow > 0 && Math.random() < 0.5) glow.add(x + (Math.random() - 0.5) * 1.6, y + 0.5 + Math.random(), z + (Math.random() - 0.5) * 1.6, 0.35, time * 9, SHAPE.star, col.setHex(0xc77dff), 1);
         if (r.magnet > 0) for (let n = 1; n <= 3; n++) { const d = ((time * 3 + n / 3) % 1) * 4; glow.add(x + fx * (1.5 + d), y + 0.7, z + fz * (1.5 + d), 0.45, 0, SHAPE.soft, col.setHex(n % 2 ? 0xff4d3d : 0xffffff), 1 - d / 4); }
@@ -237,6 +257,8 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
       });
       flames.count = cores.count = race.racers.length * 2;
       flames.instanceMatrix.needsUpdate = cores.instanceMatrix.needsUpdate = true;
+      winds.count = wn;
+      if (wn) winds.instanceMatrix.needsUpdate = true;
 
       // Shots.
       let o = 0, m = 0, dr = 0;

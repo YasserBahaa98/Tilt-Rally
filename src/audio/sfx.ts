@@ -81,6 +81,9 @@ export const SFX = {
   land: (a: AudioEngine, pan = 0) => { tone(a, { type: 'sine', f: 90, f2: 45, dur: 0.16, gain: 0.35, pan }); noise(a, { dur: 0.12, f: 700, q: 0.7, gain: 0.15, pan, filter: 'lowpass' }); },
   lap: (a: AudioEngine) => notes(a, [[988, 0, 0.12], [1319, 0.1, 0.3]], 'triangle', 0.18),
   finalLap: (a: AudioEngine) => notes(a, [[784, 0, 0.12], [988, 0.12, 0.12], [1175, 0.24, 0.12], [1568, 0.36, 0.45]], 'square', 0.1),
+  trick: (a: AudioEngine) => notes(a, [[880, 0, 0.07], [1175, 0.06, 0.07], [1568, 0.12, 0.16]], 'triangle', 0.12),
+  perfectStart: (a: AudioEngine) => notes(a, [[1047, 0, 0.08], [1568, 0.07, 0.22]], 'square', 0.1),
+  nearMiss: (a: AudioEngine, pan = 0) => noise(a, { dur: 0.25, f: 2400, f2: 600, q: 2, gain: 0.25, pan, filter: 'bandpass' }),
   finish: (a: AudioEngine) => notes(a, [[523, 0, 0.15], [659, 0.15, 0.15], [784, 0.3, 0.15], [1047, 0.45, 0.6], [784, 0.45, 0.6], [659, 0.45, 0.6]], 'square', 0.1),
   // Menus (Stage B screens use these too).
   move: (a: AudioEngine) => tone(a, { type: 'triangle', f: 700, dur: 0.05, gain: 0.12 }),

@@ -70,6 +70,10 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
           case 'wall': SFX.thud(a, pan(e.seat)); break;
           case 'lap': (e.lap === race.laps - 1 ? SFX.finalLap : SFX.lap)(a); break;
           case 'finish': SFX.finish(a); break;
+          case 'trick': SFX.trick(a); SFX.boost(a, pan(e.seat)); break;
+          case 'start': SFX.perfectStart(a); break;
+          case 'near': SFX.nearMiss(a, pan(e.seat)); break;
+          case 'draft': SFX.whoosh(a, pan(e.seat)); break;
         }
       }
     },

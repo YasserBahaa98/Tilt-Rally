@@ -2,7 +2,7 @@
 // Plain data in, plain data out, one fixed tick per step(), seeded randomness only.
 import { autopilot, branchPick } from './input.ts';
 import { BOX_RESPAWN, EMP_RADIUS, EMP_SLOW, MAGNET, SURGE, fire, hitKart, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
-import { DT, NEUTRAL, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
+import { DRAFT_ON, DT, NEUTRAL, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
 import { makeRng } from './rng.ts';
 import { hazardAt, type Track } from './track.ts';
 import { VEHICLES, type VehicleId } from './vehicles.ts';
@@ -22,6 +22,8 @@ export interface Racer {
   magnet: number; // ticks of magnet pull left
   wallAt: number; // tick of the last wall event (they're spaced out, not one per tick of grinding)
   hazardAt: number; // tick of the last knock from a moving hazard
+  gasFrom: number | null; // countdown: the tick Gas went down (for the start boost)
+  nearAt: number; // tick of the last near-miss bonus
 }
 export type RaceEvent =
   | { t: 'go' }
@@ -32,12 +34,21 @@ export type RaceEvent =
   | { t: 'hit'; seat: number; by: number }
   | { t: 'zap'; seat: number; by: number; kind: 'emp' | 'surge' } // EMP slowdown or Power Surge shrink (blocked by a shield: no event)
   | { t: 'boost'; seat: number; tier: number }
-  | { t: 'wall'; seat: number };
+  | { t: 'wall'; seat: number }
+  | { t: 'start'; seat: number } // a perfect start
+  | { t: 'draft'; seat: number } // caught a slipstream
+  | { t: 'trick'; seat: number } // landed a jump trick
+  | { t: 'near'; seat: number }; // a near miss (a shot or a hazard, just missed)
 
 export const COUNTDOWN = 180; // ticks
 export const FINISH_GRACE = 30 * 60; // ticks after the first finisher
 export const ROULETTE = 60; // ticks a fresh item spins before it can be used
 const KART_GAP = 1.8;
+export const START_WINDOW = 20; // ticks before GO: press Gas in here (and hold it) for a start boost
+export const START_BOOST = 1.2; // seconds
+export const NEAR_BOOST = 0.4, NEAR_MISS = 3.5; // seconds of boost; metres
+export const PHOTO_TICKS = 45; // first two over the line within this: a photo finish (replayed)
+const DRAFT_MIN = 3, DRAFT_MAX = 16, DRAFT_SIDE = 1.6, DRAFT_SPEED = 15; // metres behind, metres across, m/s
 
 export class Race {
   readonly track: Track;
@@ -50,6 +61,8 @@ export class Race {
   events: RaceEvent[] = [];
   private rng: () => number;
   private firstFinish: number | null = null;
+  /** The first two finishers crossed within PHOTO_TICKS: their seats and finish ticks. */
+  photo: { seats: [number, number]; ticks: [number, number] } | null = null;
   private finished = 0;
 
   constructor(track: Track, entries: Entry[], seed: number, laps = track.def.laps) {
@@ -61,7 +74,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100 };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100, gasFrom: null, nearAt: -100 };
     });
   }
 
@@ -70,7 +83,13 @@ export class Race {
     this.tick++;
     if (this.phase === 'done') return;
     if (this.phase === 'countdown') {
-      if (this.tick >= COUNTDOWN) { this.phase = 'racing'; this.events.push({ t: 'go' }); }
+      // Start boost: Gas pressed in the last moment before GO and still held at GO. Held from earlier: nothing.
+      this.racers.forEach((r, n) => { if (inputs[n]?.gas) r.gasFrom ??= this.tick; else r.gasFrom = null; });
+      if (this.tick >= COUNTDOWN) {
+        this.phase = 'racing';
+        this.events.push({ t: 'go' });
+        for (const r of this.racers) if (r.gasFrom !== null && r.gasFrom >= COUNTDOWN - START_WINDOW) { r.k.boost = START_BOOST; this.events.push({ t: 'start', seat: r.seat }); }
+      }
       return;
     }
     const L = this.track.length;
@@ -81,17 +100,19 @@ export class Race {
       const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle], branchPick(r.seat, r.lap)) : inputs[n] ?? NEUTRAL;
 
       if (r.itemIn > 0) r.itemIn--;
-      if (input.item && !r.itemHeld && r.item && r.itemIn === 0) {
+      const item = input.item || (!!input.trick && !k.air); // a flick on the ground still fires the item
+      if (item && !r.itemHeld && r.item && r.itemIn === 0) {
         this.use(n, r.item.kind, input.back);
         this.events.push({ t: 'fire', seat: r.seat, kind: r.item.kind });
         r.item = --r.item.uses > 0 ? r.item : null;
       }
       if (r.magnet > 0) { r.magnet--; this.pull(n); }
-      r.itemHeld = input.item;
+      r.itemHeld = item;
 
       const prevS = k.s, prevSpeed = k.speed, prevCharge = k.driftCharge, wasDrifting = k.driftDir !== 0, prevBoost = k.boost;
       stepKart(k, input, VEHICLES[r.vehicle], this.track);
       if (wasDrifting && k.driftDir === 0 && k.boost > prevBoost) this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
+      if (k.trickLanded) this.events.push({ t: 'trick', seat: r.seat });
       if (k.walled && prevSpeed - k.speed > 2 && this.tick - r.wallAt > 20) { r.wallAt = this.tick; this.events.push({ t: 'wall', seat: r.seat }); }
 
       // Laps from the wrapped distance moved this tick: a jump of more than half a lap means we
@@ -103,12 +124,17 @@ export class Race {
         if (r.lap > 0) this.events.push({ t: 'lap', seat: r.seat, lap: r.lap });
         if (r.lap === this.laps && r.finish === null) {
           r.finish = this.tick;
+          if (this.finished === 1 && this.firstFinish !== null && this.tick - this.firstFinish <= PHOTO_TICKS) {
+            const first = this.racers.find((x) => x.finish === this.firstFinish && x !== r)!;
+            this.photo = { seats: [first.seat, r.seat], ticks: [this.firstFinish, this.tick] };
+          }
           this.firstFinish ??= this.tick;
           this.events.push({ t: 'finish', seat: r.seat, place: ++this.finished });
         }
       } else if (moved > L / 2) r.lap--;
     });
 
+    this.slipstreams();
     this.bump();
     this.standings().forEach((r, i) => (r.place = i + 1));
 
@@ -127,6 +153,16 @@ export class Race {
 
     for (const h of stepShots(this.shots, this.racers.map((r) => r.k), this.track))
       this.events.push({ t: 'hit', seat: this.racers[h.hit].seat, by: this.racers[h.by]?.seat ?? -1 });
+    // Near misses: a shot that came close and is now going away without hitting you.
+    for (const s of this.shots) this.racers.forEach((r, j) => {
+      const k = r.k;
+      if (j === s.owner || r.finish !== null || this.tick - r.nearAt < 60 || k.spin > 0) return;
+      const dx = s.x - k.x, dz = s.z - k.z, d2 = dx * dx + dz * dz;
+      if (d2 > NEAR_MISS ** 2 || d2 < 2.2 ** 2 || Math.abs(s.y - k.y) > 2.5) return;
+      const vx = s.dx - Math.sin(k.heading) * k.speed, vz = s.dz - Math.cos(k.heading) * k.speed;
+      if (dx * vx + dz * vz <= 0) return; // still closing in
+      this.near(r);
+    });
 
     // Moving hazards: drive into one and you spin out (a shield takes it instead).
     for (const hz of this.track.def.hazards ?? []) {
@@ -138,10 +174,36 @@ export class Race {
         if (hitKart(k)) this.events.push({ t: 'hit', seat: r.seat, by: -1 });
         else k.speed *= 0.5;
       }
+      // Near miss: just past it (within a few metres), at speed, untouched on this pass.
+      for (const r of this.racers) {
+        const k = r.k, past = (((k.s - h.s) % L) + L) % L;
+        if (r.finish !== null || k.route !== 0 || k.speed < 15 || this.tick - r.hazardAt < 60 || this.tick - r.nearAt < 60) continue;
+        if (past > 0 && past < hz.wid + 2 && Math.abs(k.lateral - h.lateral) < hz.len + 2.5 && Math.abs(k.lateral - h.lateral) > hz.len + 0.9) this.near(r);
+      }
     }
 
     const allIn = this.racers.every((r) => r.finish !== null);
     if (allIn || (this.firstFinish !== null && this.tick - this.firstFinish >= FINISH_GRACE)) this.phase = 'done';
+  }
+
+  private near(r: Racer) {
+    r.nearAt = this.tick;
+    r.k.boost = Math.max(r.k.boost, NEAR_BOOST);
+    this.events.push({ t: 'near', seat: r.seat });
+  }
+
+  /** Slipstream: tucked in close behind another kart at speed charges k.draft; out of it, it drains fast. */
+  private slipstreams() {
+    for (const r of this.racers) {
+      const k = r.k, fx = Math.sin(k.heading), fz = Math.cos(k.heading), was = k.draft;
+      const tucked = k.speed > DRAFT_SPEED && !k.air && this.racers.some((o) => {
+        if (o === r) return false;
+        const dx = o.k.x - k.x, dz = o.k.z - k.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
+        return along > DRAFT_MIN && along < DRAFT_MAX && across < DRAFT_SIDE && Math.abs(o.k.y - k.y) < 2;
+      });
+      k.draft = tucked ? Math.min(1.5, k.draft + DT) : Math.max(0, k.draft - 2 * DT);
+      if (was < DRAFT_ON && k.draft >= DRAFT_ON) this.events.push({ t: 'draft', seat: r.seat });
+    }
   }
 
   /** Use an item: shots and self-effects via fire(); EMP, Magnet and Power Surge act on the field here. */

@@ -30,6 +30,9 @@ export const LAYOUT: Layout = {
     lap: [{ wave: 'sine', f0: 880, f1: 880, ms: 120, gain: 0.3 }, { wave: 'sine', f0: 1320, f1: 1320, ms: 180, gain: 0.3, delay: 130 }],
     final: [{ wave: 'square', f0: 660, f1: 660, ms: 110, gain: 0.2 }, { wave: 'square', f0: 880, f1: 880, ms: 110, gain: 0.2, delay: 120 }, { wave: 'square', f0: 1320, f1: 1320, ms: 260, gain: 0.22, delay: 240 }],
     finish: [523, 659, 784, 1047].map((f, i) => ({ wave: 'triangle' as const, f0: f, f1: f, ms: i === 3 ? 500 : 140, gain: 0.3, delay: i * 140 })),
+    trick: [880, 1175, 1568].map((f, i) => ({ wave: 'triangle' as const, f0: f, f1: f * 1.05, ms: i === 2 ? 180 : 70, gain: 0.28, delay: i * 65 })),
+    start: [{ wave: 'square', f0: 1047, f1: 1047, ms: 80, gain: 0.22 }, { wave: 'square', f0: 1568, f1: 1568, ms: 220, gain: 0.22, delay: 75 }],
+    near: [{ wave: 'noise', f0: 2600, f1: 500, ms: 240, gain: 0.45 }],
   },
 };
 
@@ -45,6 +48,9 @@ export function cueFor(e: RaceEvent, laps: number): { seat: number; name: string
     case 'wall': return { seat: e.seat, name: 'wall' };
     case 'lap': return { seat: e.seat, name: e.lap === laps - 1 ? 'final' : 'lap' };
     case 'finish': return { seat: e.seat, name: 'finish' };
+    case 'trick': return { seat: e.seat, name: 'trick' };
+    case 'start': return { seat: e.seat, name: 'start' };
+    case 'near': return { seat: e.seat, name: 'near' };
     default: return null;
   }
 }

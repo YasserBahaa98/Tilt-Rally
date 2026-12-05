@@ -8,6 +8,7 @@ import { SLOT_COLORS, ThreeRemote, type Button, type Player } from 'remote-three
 import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
 import { chooser, menuReduce, type Menu, type Screen } from './menu.ts';
 import { mountGarage, mountResults, mountSettings, mountTitle, mountTracks, seatColor, seatName, type QualityPref } from './screens.ts';
+import { Recorder, PHOTO_AFTER, PHOTO_BEFORE, REPLAY_SPEED, replayAt } from './replay.ts';
 import { NEUTRAL, SteerFilter, applyAssist, autopilot, branchPick, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
 import { addRace, cupOrder, type Totals } from './cup.ts';
 import type { KartState } from './sim/kart.ts';
@@ -22,7 +23,7 @@ import { buildFx } from './render/fx.ts';
 import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts, raceNumber } from './render/karts.ts';
 import { layout } from './render/layout.ts';
-import { Post } from './render/post.ts';
+import { Post, SAT, SAT_FINAL } from './render/post.ts';
 import { Governor, STEPS, type Step } from './render/quality.ts';
 import { Stage, displayKart, podiumBlocks, type DisplayKart } from './render/showroom.ts';
 import { speedAmount } from './render/speed.ts';
@@ -313,6 +314,14 @@ let prev: KartState[] = [];
 let speedFx: number[] = [];
 let finalStandings: Racer[] = [];
 const frameEvents: RaceEvent[] = []; // every tick's events this frame (a frame can run several ticks)
+let satNow = SAT; // the grade's saturation, eased toward the final-lap boost
+// Photo finish: a rolling record of the race, the clip cut from it, and the replay playing it.
+const recorder = new Recorder();
+let photoClip: KartState[][] | null = null;
+let replay: { clip: KartState[][]; seats: number[]; started: number; banner: HTMLElement } | null = null;
+const replayCam = new THREE.PerspectiveCamera(38, 1, 0.1, 1200);
+/** Thrills called out in the player's own view. */
+const CALLOUTS: Partial<Record<RaceEvent['t'], string>> = { start: 'PERFECT START!', trick: 'TRICK!', near: 'CLOSE ONE!', draft: 'SLIPSTREAM' };
 const snap = (k: KartState) => ({ ...k });
 const at = { x: 0, y: 0, z: 0, heading: 0 }; // a view's interpolated kart pose (reused every frame)
 
@@ -324,6 +333,7 @@ function startRace() {
   else if (qualityPref === 'auto' && seats.length <= 4 && crowdDrop) { governor = makeGovernor('auto'); crowdDrop = false; applyStep(STEPS[0]); }
   governor.setInterval(menuInterval()); // judge the race against this screen's refresh rate
   go('race');
+  recorder.clear(); photoClip = null;
   race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0, menu.laps);
   assisted = seats.map((s) => s.assist);
   layer = new THREE.Group();
@@ -369,6 +379,7 @@ function warmUp(root: THREE.Object3D, camera: THREE.Camera) {
 }
 
 function endRace() {
+  replay?.banner.remove(); replay = null; // Esc during the replay
   hud?.destroy();
   hud = null;
   if (layer) { scene.remove(layer); disposeTree(layer); } // geometries, materials, textures made for this race (shared ones are kept)
@@ -510,19 +521,35 @@ function frame(now: number) {
       inputs = readInputs(race);
       race.step(inputs);
       frameEvents.push(...race.events);
+      recorder.push(race.tick, race.racers.map((r) => r.k));
+      const ph = race.photo;
+      if (ph && !photoClip && race.tick >= ph.ticks[1] + PHOTO_AFTER) photoClip = recorder.clip(ph.ticks[0] - PHOTO_BEFORE, ph.ticks[1] + PHOTO_AFTER);
       // Camera shake: walls, hits, and hard landings.
       for (const e of race.events) {
         const i = race.racers.findIndex((r) => r.seat === (e as { seat?: number }).seat);
         if (i >= 0 && e.t === 'wall') cams[i].shake(0.2);
         if (i >= 0 && e.t === 'hit') cams[i].shake(0.5);
+        // Call out the thrills in that player's view.
+        const call = CALLOUTS[e.t];
+        if (i >= 0 && call) hud?.note(i, call);
       }
       race.racers.forEach((r, i) => { if (prev[i].air && !r.k.air && prev[i].vy < -6) cams[i].shake(0.25); });
     }
     // Music: lower under the countdown, a touch faster once the leader is on the final lap.
     music.duck(race.phase === 'countdown');
-    music.rate(race.racers.some((r) => r.lap >= race!.laps - 1) && race.laps > 1 ? FINAL_LAP_RATE : 1);
-    if (race.phase === 'done') toResults(); // this frame then draws the results (no blank frame)
+    const finalLap = race.racers.some((r) => r.lap >= race!.laps - 1) && race.laps > 1 && race.phase === 'racing';
+    music.rate(finalLap ? FINAL_LAP_RATE : 1);
+    // Stronger colours on the final lap, eased in.
+    satNow += ((finalLap ? SAT_FINAL : SAT) - satNow) * (1 - Math.exp(-dt * 2));
+    post.saturation = satNow;
+    if (race.phase === 'done' && !replay) {
+      satNow = SAT; post.saturation = SAT;
+      const ph = race.photo, clip = ph && (photoClip ?? recorder.clip(ph.ticks[0] - PHOTO_BEFORE, ph.ticks[1] + PHOTO_AFTER)); // all in already: cut what there is
+      if (ph && clip && clip.length > 1) startReplay(clip, ph.seats, now); // a close finish: watch it again, slowly
+      else toResults(); // this frame then draws the results (no blank frame)
+    }
   }
+  if (race && karts && replay) { drawReplay(replay, now, w, h, time); return; }
   if (race && karts && fx) {
     const alpha = acc / STEP_MS;
 
@@ -576,6 +603,37 @@ function frame(now: number) {
     stage.camera.lookAt(0, 1.7, 0);
     drawInto(resultsView.stage);
   }
+  post.end([{ rect: { x: 0, y: 0, w, h }, speed: 0 }], time);
+}
+
+/** Photo finish: hide the HUD and play the close finish back slowly, side-on at the line. */
+function startReplay(clip: KartState[][], seats: number[], now: number) {
+  hud!.hidden = true;
+  const banner = document.createElement('div');
+  banner.className = 'photo chunky';
+  banner.innerHTML = 'PHOTO FINISH<small>Replay</small>';
+  ui.append(banner);
+  replay = { clip, seats, started: now, banner };
+}
+
+function drawReplay(r: NonNullable<typeof replay>, now: number, w: number, h: number, time: number) {
+  const at = replayAt(r.clip.length, (now - r.started) / 1000);
+  if (!at) { r.banner.remove(); replay = null; hud!.hidden = false; toResults(); return; }
+  const prevK = r.clip[at.i], next = r.clip[at.i + 1];
+  const shown = { ...race!, racers: race!.racers.map((x, j) => ({ ...x, k: next[j] })) } as Race;
+  karts!.update(shown, prevK, at.alpha, 1 / 60 * REPLAY_SPEED);
+  // Side-on at the line, looking at the middle of the two who were close.
+  const idx = r.seats.map((s) => race!.racers.findIndex((x) => x.seat === s)).filter((j) => j >= 0);
+  let mx = 0, my = 0, mz = 0;
+  for (const j of idx) { const a = prevK[j], b = next[j]; mx += a.x + (b.x - a.x) * at.alpha; my += a.y + (b.y - a.y) * at.alpha; mz += a.z + (b.z - a.z) * at.alpha; }
+  mx /= idx.length; my /= idx.length; mz /= idx.length;
+  const line = race!.track.at(0), side = race!.track.halfWidthAt(0) + 6;
+  replayCam.position.set(line.x - line.tz * side, line.y + 2.2, line.z + line.tx * side);
+  replayCam.lookAt(mx, my + 0.6, mz);
+  replayCam.aspect = w / h; replayCam.updateProjectionMatrix();
+  post.view(0, 0, w, h);
+  karts!.lod(replayCam, 0);
+  renderer.render(scene, replayCam);
   post.end([{ rect: { x: 0, y: 0, w, h }, speed: 0 }], time);
 }
 

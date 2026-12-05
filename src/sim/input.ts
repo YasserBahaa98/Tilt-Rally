@@ -7,10 +7,11 @@ import type { Track } from './track.ts';
 export { NEUTRAL, type Input } from './kart.ts';
 
 /** A phone that has dropped gives neutral input, so its kart coasts to a stop. Gas is held by its own thumb
- *  (the layout lets you press Item or Drift without letting go); jabbing the phone forward also fires the item. */
+ *  (the layout lets you press Item or Drift without letting go). A flick of the phone is a jump trick in
+ *  the air, and fires the item on the ground (the Race decides which). */
 export function fromPlayer(p: Player | undefined): Input {
   if (!p?.connected) return NEUTRAL;
-  return { steer: p.steer, gas: p.gas, brake: p.brake, drift: p.drift, item: p.item || p.flick, back: p.action };
+  return { steer: p.steer, gas: p.gas, brake: p.brake, drift: p.drift, item: p.item, back: p.action, trick: p.flick };
 }
 
 const DEADZONE = 0.04;
@@ -29,15 +30,15 @@ export class SteerFilter {
 }
 
 export const KEYSETS = [
-  { left: 'ArrowLeft', right: 'ArrowRight', gas: 'ArrowUp', brake: 'ArrowDown', drift: 'ShiftRight', item: 'Enter', back: 'Slash', camera: 'Period' },
-  { left: 'KeyA', right: 'KeyD', gas: 'KeyW', brake: 'KeyS', drift: 'KeyQ', item: 'KeyE', back: 'KeyR', camera: 'KeyC' },
+  { left: 'ArrowLeft', right: 'ArrowRight', gas: 'ArrowUp', brake: 'ArrowDown', drift: 'ShiftRight', item: 'Enter', back: 'Slash', camera: 'Period', trick: 'ControlRight' },
+  { left: 'KeyA', right: 'KeyD', gas: 'KeyW', brake: 'KeyS', drift: 'KeyQ', item: 'KeyE', back: 'KeyR', camera: 'KeyC', trick: 'KeyF' },
 ];
 
 export function fromKeys(down: ReadonlySet<string>, set: number): Input {
   const k = KEYSETS[set];
   return {
     steer: (down.has(k.right) ? 1 : 0) - (down.has(k.left) ? 1 : 0),
-    gas: down.has(k.gas) || down.has(k.item), brake: down.has(k.brake), drift: down.has(k.drift), item: down.has(k.item), back: down.has(k.back),
+    gas: down.has(k.gas) || down.has(k.item), brake: down.has(k.brake), drift: down.has(k.drift), item: down.has(k.item), back: down.has(k.back), trick: down.has(k.trick),
   };
 }
 

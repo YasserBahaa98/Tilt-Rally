@@ -1,7 +1,7 @@
 // Karts on track: the kart model and its driver, interpolated between sim ticks and
 // animated from the kart state (wheels, steering, lean, landing squash, the driver's reactions).
 import * as THREE from 'three';
-import { DT, type KartState } from '../sim/kart.ts';
+import { DT, TRICK_TIME, type KartState } from '../sim/kart.ts';
 import type { Race } from '../sim/race.ts';
 import { faceFor } from './face.ts';
 import { buildKartModel, type KartModel } from './models/kart.ts';
@@ -87,7 +87,8 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         v.squash = Math.max(0, v.squash - dt);
         const sq = v.squash > 0 ? Math.sin((v.squash / 0.14) * Math.PI) : 0;
         m.body.scale.set(1 + sq * 0.08, 1 - sq * 0.15, 1 + sq * 0.08);
-        m.body.rotation.z = clamp(-v.steer * 0.06 - k.driftDir * 0.08, -0.2, 0.2);
+        m.body.rotation.z = clamp(-v.steer * 0.06 - k.driftDir * 0.08, -0.2, 0.2)
+          + (k.trick > 0 ? (1 - k.trick / TRICK_TIME) ** 0.7 * Math.PI * 2 : 0); // jump trick: one barrel roll
         m.body.rotation.x = k.air ? clamp(-k.vy * 0.025, -0.3, 0.3) : 0;
 
         // Driver: leans into the turn, head bobs on landings and turns to look.

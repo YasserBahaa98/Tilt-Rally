@@ -48,3 +48,13 @@ test('drift sparks ping each time the colour steps up, once', () => {
   for (let c = 0; c < 3; c += 0.05) { k.driftCharge = c; pa.update(race, [], 0); }
   assert.deepEqual(sent, ['spark1', 'spark2', 'spark3']);
 });
+
+test('the new thrills ring on your phone: trick, perfect start, near miss (each one a sound the layout defines)', async () => {
+  const { cueFor, LAYOUT } = await import('../src/phone.ts');
+  for (const t of ['trick', 'start', 'near'] as const) {
+    const c = cueFor({ t, seat: 3 }, 3);
+    assert.deepEqual(c, { seat: 3, name: t });
+    assert.ok(LAYOUT.sounds![t], t);
+  }
+  assert.ok(Object.keys(LAYOUT.sounds!).length <= 24, 'Wii-Phone accepts at most 24 sounds');
+});
