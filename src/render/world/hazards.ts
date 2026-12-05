@@ -1,0 +1,71 @@
+// Moving hazards, drawn where the sim has them (hazardAt): a jeep, a tram, a snow groomer, a rolling gear.
+// Each faces the way it's crossing; the gear rolls.
+import * as THREE from 'three';
+import { DT } from '../../sim/kart.ts';
+import type { Race } from '../../sim/race.ts';
+import { hazardAt, type HazardDef, type Track } from '../../sim/track.ts';
+import { at, merge, paint, rbox } from '../geo.ts';
+import { TOON, outlineProp } from '../style.ts';
+import { groomerGeo } from './props-snow.ts';
+
+const DARK = 0x23262d;
+
+function wheels(x: number, z: number[], r: number) {
+  return z.flatMap((zz) => [-1, 1].map((s) => paint(at(new THREE.CylinderGeometry(r, r, 0.35, 12), s * x, r, zz, 0, 0, Math.PI / 2), DARK)));
+}
+
+/** Each model faces +z, the way it moves. */
+function model(kind: HazardDef['kind']): THREE.BufferGeometry {
+  if (kind === 'jeep') return merge([
+    paint(rbox(2.0, 0.9, 4.0, 0.25).translate(0, 1.05, 0), 0xd9a423),
+    paint(rbox(1.9, 0.75, 2.0, 0.15).translate(0, 1.85, -0.4), 0xd9a423),
+    paint(rbox(1.95, 0.5, 1.6, 0.08, 1).translate(0, 1.95, -0.2), 0x1c2a38),
+    paint(rbox(2.1, 0.3, 0.3, 0.1, 1).translate(0, 0.9, 2.05), DARK), // bumper
+    paint(new THREE.CylinderGeometry(0.15, 0.15, 0.3, 8).translate(0, 2.35, -0.4), 0xe53b2c), // light bar
+    ...wheels(0.95, [-1.3, 1.3], 0.45),
+  ]);
+  if (kind === 'tram') return merge([
+    paint(rbox(2.6, 2.8, 12, 0.5).translate(0, 1.9, 0), 0xe6e1d6),
+    paint(rbox(2.65, 0.9, 11.4, 0.1, 1).translate(0, 2.4, 0), 0x1c2a38), // windows
+    paint(rbox(2.66, 0.35, 12.05, 0.1, 1).translate(0, 1.2, 0), 0x2ad8ff), // neon stripe
+    paint(rbox(0.8, 0.12, 2.0, 0.05, 1).translate(0, 3.5, 0), DARK), // pantograph base
+    paint(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 5).rotateX(0.9).translate(0, 4.4, 0.4), DARK),
+    ...wheels(1.05, [-4, -2.8, 2.8, 4], 0.4),
+  ]);
+  if (kind === 'groomer') return groomerGeo();
+  // A gear standing on edge (axle across, so it rolls along z), with teeth.
+  const parts = [paint(new THREE.CylinderGeometry(2.6, 2.6, 1.1, 24).rotateZ(Math.PI / 2), 0xa0442c), paint(new THREE.CylinderGeometry(0.7, 0.7, 1.4, 12).rotateZ(Math.PI / 2), DARK)];
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    parts.push(paint(rbox(0.9, 0.7, 0.7, 0.1, 1).rotateX(a).translate(0, Math.cos(a) * 2.85, Math.sin(a) * 2.85), 0x7a3220));
+  }
+  return merge(parts); // centred on the axle: raised by the mesh, so it rolls in place
+}
+
+export function buildHazards(track: Track, group: THREE.Group) {
+  const items = (track.def.hazards ?? []).map((h) => {
+    const root = new THREE.Group(), mesh = new THREE.Mesh(model(h.kind), TOON.solid);
+    outlineProp(mesh, 0.05);
+    root.add(mesh);
+    group.add(root);
+    return { h, root, mesh, facing: 0, roll: 0, last: 0 };
+  });
+  return {
+    update(race: Race | null, time: number) {
+      const t = race ? race.tick * DT : time;
+      for (const it of items) {
+        const p = hazardAt(track, it.h, t);
+        it.root.position.set(p.x, p.y, p.z);
+        if (p.dir !== 0) it.facing = p.heading + (p.dir < 0 ? Math.PI : 0);
+        it.root.rotation.y = it.facing;
+        if (it.h.kind === 'gear') {
+          // Roll: angle from distance moved across the road.
+          it.roll += Math.abs(p.lateral - it.last) / 2.6 * (p.dir || 1);
+          it.mesh.rotation.x = it.roll;
+          it.mesh.position.y = 3.2;
+        }
+        it.last = p.lateral;
+      }
+    },
+  };
+}

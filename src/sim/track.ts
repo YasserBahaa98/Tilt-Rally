@@ -15,8 +15,28 @@ export interface TrackDef {
   zones?: { kind: ZoneKind; from: number; to: number; lat?: [number, number] }[];
   /** Pits across the whole road: the ground drops `depth` metres below the lower lip into lava between from and to (lap fractions). Jump them. */
   gaps?: { from: number; to: number; depth: number }[];
+  /** Alternate routes beside the main road (see BranchDef). Never over a pit. */
+  branches?: BranchDef[];
+  /** Narrower stretches of the main road: `width` between from and to (lap fractions), easing in and out over ~20 m. */
+  narrows?: { from: number; to: number; width: number }[];
+  /** Moving hazards: something crossing the road at `at` (lap fraction), side to side every `period` seconds. */
+  hazards?: HazardDef[];
 }
+/** A second road beside the main one between from and to (lap fractions, from < to). It swings out to
+ *  `offset` metres (+ right of travel) and back, rising `rise` m once it's clear of the main road. Lap
+ *  distance on it is the main road's, so progress, places and laps just work. edge 'drop': no walls,
+ *  go over the side and you fall (into lava if `lava`). zones and items: fractions along the branch. */
+export interface BranchDef {
+  name: string; from: number; to: number; offset: number; width: number; rise?: number; ramp?: number;
+  edge?: 'wall' | 'drop'; lava?: boolean;
+  zones?: { kind: ZoneKind; from: number; to: number }[];
+  items?: number[];
+}
+/** len: half its length across the road (the way it moves), wid: half its width along the road. */
+export interface HazardDef { kind: 'jeep' | 'tram' | 'groomer' | 'gear'; at: number; period: number; len: number; wid: number }
 export type ZoneKind = 'boost' | 'ice' | 'belt' | 'lava';
+/** A drivable strip across the track at some s: lo..hi lateral (walls or drops at the ends), raised dy m. */
+export interface Lane { route: number; lo: number; hi: number; centre: number; half: number; dy: number; drop: boolean; lava: boolean }
 /** (tx, tz) is the unit tangent in the ground plane; s is the distance along the lap. */
 export interface Sample { x: number; y: number; z: number; tx: number; tz: number; s: number }
 /** lateral: + is right of travel. The right of travel is (-tz, tx) with y up, as in three.js. */
@@ -29,10 +49,30 @@ export interface Track {
   wall: number;
   project(x: number, z: number, hint?: number): Projection;
   at(s: number): Sample;
-  zoneAt(s: number, lateral: number): ZoneKind | null;
+  zoneAt(s: number, lateral: number, route?: number): ZoneKind | null;
   /** Inside a pit (at any lateral position)? */
   gapAt(s: number): boolean;
+  /** Route 0 is the main road, route b + 1 is branch b. */
+  routes: number;
+  /** Main road half width at s (narrows included). */
+  halfWidthAt(s: number): number;
+  /** Main road wall distance from the centre at s (narrows included). */
+  wallAt(s: number): number;
+  /** Every lane at s: the main road, then any branch that is there. */
+  lanes(s: number): Lane[];
+  /** The lane at (s, lateral), staying on `route` where it can and only switching where lanes overlap. Null: between lanes. */
+  laneAt(s: number, lateral: number, route?: number): Lane | null;
+  /** Keep a point on its lane: clamps lateral to the lane's edge (side: which edge, 0 = inside). A drop edge isn't clamped. */
+  confine(s: number, lateral: number, route?: number): { lane: Lane; lateral: number; side: -1 | 0 | 1 };
+  /** Branch centre offset and rise at s (0, 0 outside it). */
+  branchAt(b: number, s: number): { o: number; dy: number; on: boolean };
+  /** Not on any road (and its shoulder) within margin m: for scenery. */
+  clear(x: number, z: number, margin: number): boolean;
 }
+
+const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const BRANCH_SHOULDER = 1.2; // a branch's drivable strip past its road edge
+const NARROW_SHOULDER = 1.5; // the shoulder left in a narrow stretch
 
 const WINDOW = 40;
 
@@ -89,7 +129,78 @@ export function buildTrack(def: TrackDef): Track {
   }
 
   const wall = halfWidth + def.shoulder;
-  function zoneAt(s: number, lateral: number): ZoneKind | null {
+
+  // Narrow stretches: the road narrows and the walls close in (the shoulder shrinks to NARROW_SHOULDER).
+  const narrowAt = (d: number) => { // { k: 0..1 how far into a narrow, w: its road width }
+    let best = { k: 0, w: def.width };
+    for (const nr of def.narrows ?? []) {
+      const s0 = nr.from * length, s1 = nr.to * length, x = (((d - s0) % length) + length) % length, span = (((s1 - s0) % length) + length) % length;
+      const xs = x > span + 20 ? x - length : x, k = smoothstep(-20, 0, xs) * smoothstep(-20, 0, span - xs);
+      if (k > best.k) best = { k, w: nr.width };
+    }
+    return best;
+  };
+  const halfWidthAt = (d: number) => { const n = narrowAt(d); return (def.width + (n.w - def.width) * n.k) / 2; };
+  const wallAt = (d: number) => halfWidthAt(d) + def.shoulder + (NARROW_SHOULDER - def.shoulder) * narrowAt(d).k;
+
+  // Branches: offset swings out over `ramp` of the branch and back; the rise only starts once the
+  // branch is clear of the main road, so where the two overlap they're level.
+  const branches = (def.branches ?? []).map((b) => {
+    const s0 = b.from * length, s1 = b.to * length, ramp = b.ramp ?? 0.3, half = b.width / 2 + BRANCH_SHOULDER;
+    const ease = (u: number) => smoothstep(0, ramp, u) * smoothstep(0, ramp, 1 - u);
+    let sep = 0.5;
+    for (let u = 0; u <= 0.5; u += 0.002) if (Math.abs(b.offset) * ease(u) - half > halfWidth + def.shoulder + 3) { sep = u; break; } // the divider starts 3 m wide
+    if (b.rise && sep >= 0.5) throw new Error(`branch ${b.name} never clears the main road`);
+    const lift = (u: number) => smoothstep(sep, sep + 0.1, u) * smoothstep(sep, sep + 0.1, 1 - u);
+    return { def: b, s0, s1, half, ease, lift, sep };
+  });
+  function branchAt(bi: number, d: number) {
+    const b = branches[bi], w = ((d % length) + length) % length;
+    if (!b || w <= b.s0 || w >= b.s1) return { o: 0, dy: 0, on: false };
+    const u = (w - b.s0) / (b.s1 - b.s0);
+    return { o: b.def.offset * b.ease(u), dy: (b.def.rise ?? 0) * b.lift(u), on: true };
+  }
+  function lanes(d: number): Lane[] {
+    const hw = halfWidthAt(d), wl = wallAt(d), out: Lane[] = [{ route: 0, lo: -wl, hi: wl, centre: 0, half: hw, dy: 0, drop: false, lava: false }];
+    branches.forEach((b, bi) => {
+      const at = branchAt(bi, d);
+      if (!at.on) return;
+      let lo = at.o - b.half, hi = at.o + b.half;
+      // The mouth (until the divider starts): the branch funnels in from the main road's edge, so there's never a gap to fall in.
+      const u = (((d % length) + length) % length - b.s0) / (b.s1 - b.s0);
+      if (u < b.sep || u > 1 - b.sep) { if (b.def.offset > 0) lo = Math.min(lo, out[0].hi); else hi = Math.max(hi, out[0].lo); }
+      out.push({ route: bi + 1, lo, hi, centre: at.o, half: b.def.width / 2, dy: at.dy, drop: b.def.edge === 'drop', lava: !!b.def.lava });
+    });
+    return out;
+  }
+  const overlap = (a: Lane, b: Lane) => a.lo <= b.hi && b.lo <= a.hi;
+  function laneAt(d: number, lateral: number, route = 0): Lane | null {
+    const ls = lanes(d), own = ls.find((l) => l.route === route) ?? ls[0];
+    if (lateral >= own.lo && lateral <= own.hi) return own;
+    let best: Lane | null = null;
+    for (const l of ls) if (l !== own && lateral >= l.lo && lateral <= l.hi && overlap(l, own) && (!best || Math.abs(lateral - l.centre) < Math.abs(lateral - best.centre))) best = l;
+    return best;
+  }
+  function confine(d: number, lateral: number, route = 0): { lane: Lane; lateral: number; side: -1 | 0 | 1 } {
+    const hit = laneAt(d, lateral, route);
+    if (hit) return { lane: hit, lateral, side: 0 };
+    const ls = lanes(d), own = ls.find((l) => l.route === route) ?? ls[0];
+    const side = lateral < own.lo ? -1 : 1;
+    return { lane: own, lateral: own.drop ? lateral : side < 0 ? own.lo : own.hi, side };
+  }
+  const clear = (x: number, z: number, margin: number) => {
+    const p = project(x, z);
+    return lanes(p.s).every((l) => p.lateral < l.lo - margin || p.lateral > l.hi + margin);
+  };
+
+  function zoneAt(s: number, lateral: number, route = 0): ZoneKind | null {
+    if (route > 0) {
+      const b = branches[route - 1], at = b && branchAt(route - 1, s);
+      if (!b || !at.on) return zoneAt(s, lateral, 0);
+      const u = (((s % length) + length) % length - b.s0) / (b.s1 - b.s0);
+      for (const z of b.def.zones ?? []) if (u >= z.from && u <= z.to && Math.abs(lateral - at.o) <= b.def.width / 2) return z.kind;
+      return null;
+    }
     const zs = def.zones;
     if (gapAt(s) && Math.abs(lateral) <= wall + 1) return 'lava';
     if (!zs) return null;
@@ -102,5 +213,13 @@ export function buildTrack(def: TrackDef): Track {
     return null;
   }
 
-  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt };
+  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt, routes: branches.length + 1, halfWidthAt, wallAt, lanes, laneAt, confine, branchAt, clear };
+}
+
+/** Where a moving hazard is at time t (s): it waits off one side of the road, crosses, waits off the other. */
+export function hazardAt(track: Track, h: HazardDef, t: number) {
+  const s = h.at * track.length, p = track.at(s), reach = track.halfWidthAt(s) + track.def.shoulder + 6;
+  const phase = Math.sin((t / h.period) * Math.PI * 2), lateral = reach * Math.max(-1, Math.min(1, phase * 1.6));
+  const moving = Math.cos((t / h.period) * Math.PI * 2) * (Math.abs(phase * 1.6) < 1 ? 1 : 0);
+  return { x: p.x - p.tz * lateral, y: p.y, z: p.z + p.tx * lateral, s, lateral, dir: Math.sign(moving), heading: Math.atan2(-p.tz, p.tx) };
 }

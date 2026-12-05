@@ -23,7 +23,9 @@ export interface KartState {
   shrink: number; // seconds of Power Surge low-power mode left (small and slower)
   pull: number; // seconds of Magnet pull left (a higher top speed)
   i: number; s: number; lateral: number; // track projection
+  route: number; // 0: the main road, b + 1: on branch b
   offroad: boolean;
+  walled: boolean; // pushed off a wall this tick
   safeS: number; // last on-road, on-ground distance: where a lost kart respawns
 }
 
@@ -47,6 +49,7 @@ const BOOST_PAD = 0.8; // seconds of boost from a pad
 const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
 const ICE_GRIP = 0.45;
 const LAVA_BACK = 40; // metres before the last safe spot: before the run-up boost pad
+const DROP_BACK = 12; // metres back after going over a drop edge (put back on the main road)
 const EMP_TOP = 0.6, SHRINK_TOP = 0.8; // top speed while EMP'd / shrunk by a Power Surge
 const BELT_TOP = 1.15, MAGNET_TOP = 1.15, LAVA_BOOST = 0.6;
 
@@ -60,7 +63,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
     x: p.x - p.tz * lateral, y: p.y, z: p.z + p.tx * lateral,
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
     driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0, pull: 0,
-    i: 0, s: p.s, lateral, offroad: Math.abs(lateral) > track.halfWidth, safeS: p.s,
+    i: 0, s: p.s, lateral, route: 0, offroad: Math.abs(lateral) > track.halfWidthAt(p.s), walled: false, safeS: p.s,
   };
   k.i = track.project(k.x, k.z).i;
   return k;
@@ -85,7 +88,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   let { steer, gas, brake } = input;
   // The surface under us (from last tick's position): boost pads, ice, conveyor belts.
-  const zone = k.air ? null : track.zoneAt(k.s, k.lateral);
+  const zone = k.air ? null : track.zoneAt(k.s, k.lateral, k.route);
   if (zone === 'boost') k.boost = Math.max(k.boost, BOOST_PAD);
   steer = Math.max(-1, Math.min(1, Number.isFinite(steer) ? steer : 0));
 
@@ -151,19 +154,23 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   k.z += (fz * k.speed + fx * k.slip) * DT;
   k.slip *= 0.85;
 
-  // Where on the track?
+  // Where on the track, and on which lane (main road or a branch)?
   const p = track.project(k.x, k.z, k.i);
-  if (Math.abs(p.lateral) > track.wall + 5) return respawn(k, track);
-  k.i = p.i; k.s = p.s; k.lateral = p.lateral;
+  const c = track.confine(p.s, p.lateral, k.route), lane = c.lane;
+  const overDrop = c.side !== 0 && lane.drop; // off the side of a road with no walls: falling
+  if (c.side !== 0 && !overDrop && Math.abs(p.lateral - c.lateral) > 5) return respawn(k, track);
+  k.i = p.i; k.s = p.s; k.lateral = p.lateral; k.route = lane.route;
+  k.walled = false;
 
   // Walls push back along the track's right vector and kill the drift. Speed lost scales with the
   // impact angle (a graze costs almost nothing, head-on costs a lot), and the kart is turned to
   // slide along the wall, so it doesn't stick there losing speed every tick.
-  if (Math.abs(p.lateral) > track.wall) {
-    const t = track.samples[p.i], side = Math.sign(p.lateral), over = Math.abs(p.lateral) - track.wall;
+  if (c.side !== 0 && !overDrop) {
+    const t = track.samples[p.i], side = c.side, over = (p.lateral - c.lateral) * side;
     k.x -= -t.tz * side * over;
     k.z -= t.tx * side * over;
-    k.lateral = side * track.wall;
+    k.lateral = c.lateral;
+    k.walled = true;
     const tangent = Math.atan2(t.tx, t.tz);
     const backwards = Math.cos(k.heading - tangent) < 0;
     const along = tangent + (backwards ? Math.PI : 0); // parallel to the wall, the way we were facing
@@ -173,35 +180,39 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     k.slip = 0;
     endDrift(k);
   }
-  k.offroad = Math.abs(k.lateral) > track.halfWidth;
+  k.offroad = Math.abs(k.lateral - lane.centre) > lane.half;
 
   // Height: follow the ground; leave it when it falls away faster than gravity would pull us down.
+  const road = p.y + lane.dy, groundY = overDrop ? road - 60 : road;
   if (!k.air) {
     const free = k.y + k.vy * DT - 0.5 * GRAVITY * DT * DT;
-    if (p.y < free - 0.04) { // tiny crests don't launch you (no one-tick hops and landing thuds at speed)
+    if (groundY < free - 0.04) { // tiny crests don't launch you (no one-tick hops and landing thuds at speed)
       k.air = true;
       k.y = free;
       k.vy -= GRAVITY * DT;
     } else {
-      k.vy = (p.y - k.y) / DT;
-      k.y = p.y;
+      k.vy = (groundY - k.y) / DT;
+      k.y = groundY;
     }
   } else {
     k.vy -= GRAVITY * DT;
     k.y += k.vy * DT;
     // Came up short of a pit and met its far wall: into the lava, not onto the far lip.
-    if (p.y - k.y > 1.5 && track.gapAt(k.s - 4)) return lavaRespawn(k, v, track);
-    if (k.y <= p.y) {
+    if (k.route === 0 && p.y - k.y > 1.5 && track.gapAt(k.s - 4)) return lavaRespawn(k, v, track);
+    if (k.y <= groundY) {
       // Land moving with the road, or a still-falling slope throws us straight back up.
-      k.y = p.y;
+      k.y = groundY;
       k.vy = (track.at(k.s + 0.5).y - track.at(k.s - 0.5).y) * k.speed;
       k.air = false;
     }
   }
-  if (k.y < p.y - 10) return respawn(k, track);
+  if (k.y < road - (overDrop ? 7 : 10)) {
+    if (overDrop && lane.lava) return lavaRespawn(k, v, track);
+    return respawn(k, track, overDrop ? DROP_BACK : 0);
+  }
 
   // Lava: touch it on the ground and you're put back at the last safe spot.
-  const under = track.zoneAt(k.s, k.lateral);
+  const under = track.zoneAt(k.s, k.lateral, k.route);
   if (!k.air && under === 'lava') return lavaRespawn(k, v, track);
   if (!k.air) k.safeS = k.s; // anywhere drivable (the shoulder too), so a respawn never sends you far back
 }

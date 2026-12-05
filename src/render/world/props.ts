@@ -207,8 +207,8 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     const p = track.at(s), x = p.x - p.tz * l, z = p.z + p.tx * l;
     return { x, z, y: ground.surface(x, z), p };
   };
-  // Clear of every bit of road (the lap loops back near itself in places).
-  const clear = (x: number, z: number, margin: number) => Math.abs(track.project(x, z).lateral) > wall + margin;
+  // Clear of every bit of road, branches included (the lap loops back near itself in places).
+  const clear = (x: number, z: number, margin: number) => track.clear(x, z, margin);
   const dense = quality === 'high' ? 1 : 0.5;
   function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], colors?: THREE.Color[], ink = 0.05) {
     const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
@@ -227,33 +227,55 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     tmp.updateMatrix();
     return tmp.matrix.clone();
   };
-  /** Rounded posts with two rails, just outside both walls. */
+  /** Rounded posts with two rails just outside every wall: both sides of the main road (in where it narrows,
+   *  open at a branch's mouth and across pits) and both sides of every walled branch. */
   function fences(top: number, low: number, post = WHITE) {
-    const posts: THREE.Matrix4[] = [];
-    for (let s = 6; s < L - 6; s += quality === 'high' ? 4 : 8) for (const side of [-1, 1]) {
-      const f = spot(s, side * (wall + 0.9));
-      if (clear(f.x, f.z, 0.5) && !track.gapAt(s - 1.5) && !track.gapAt(s + 1.5)) posts.push(mat(f.x, f.p.y - 0.05, f.z, Math.atan2(f.p.tx, f.p.tz), 1));
+    // Each wall line: lateral and height along s, and where it stands.
+    type Line = { lat: (s: number) => number; dy: (s: number) => number; stands: (s: number) => boolean; s0: number; s1: number; loop: boolean };
+    const lines: Line[] = [];
+    const open = (s: number, side: number) => track.lanes(s).some((l) => l.route > 0 && Math.sign(track.def.branches![l.route - 1].offset) === side
+      && (side > 0 ? l.lo <= track.wallAt(s) + 0.01 : l.hi >= -track.wallAt(s) - 0.01));
+    // A gap where a moving hazard crosses.
+    const crossing = (s: number) => (track.def.hazards ?? []).some((h) => Math.abs(((s - h.at * L + L * 1.5) % L) - L / 2) < h.wid + 3);
+    for (const side of [-1, 1]) lines.push({ lat: (s) => side * (track.wallAt(s) + 0.9), dy: () => 0, stands: (s) => !track.gapAt(s - 1.5) && !track.gapAt(s + 1.5) && !open(s, side) && !crossing(s), s0: 0, s1: L, loop: true });
+    (track.def.branches ?? []).forEach((b, bi) => {
+      if (b.edge === 'drop') return;
+      for (const side of [-1, 1]) lines.push({
+        lat: (s) => track.branchAt(bi, s).o + side * (b.width / 2 + 1.2 + 0.9), dy: (s) => track.branchAt(bi, s).dy,
+        // Only out past the main road's walls; the inner side only once the divider has started (no wall across the mouth).
+        stands: (s) => {
+          const lane = track.lanes(s).find((l) => l.route === bi + 1), w = track.wallAt(s);
+          if (!lane || Math.abs(lane.centre + side * (lane.half + 2.1)) <= w + 0.5) return false;
+          return Math.sign(b.offset) === side || (b.offset > 0 ? lane.lo > w : lane.hi < -w);
+        },
+        s0: b.from * L, s1: b.to * L, loop: false,
+      });
+    });
+    const posts: THREE.Matrix4[] = [], rails: THREE.BufferGeometry[] = [];
+    for (const ln of lines) {
+      for (let s = ln.s0 + 6; s < ln.s1 - 6; s += quality === 'high' ? 4 : 8) {
+        if (!ln.stands(s)) continue;
+        const f = spot(s, ln.lat(s));
+        posts.push(mat(f.x, f.p.y + ln.dy(s) - 0.05, f.z, Math.atan2(f.p.tx, f.p.tz), 1));
+      }
+      // Rails: runs of standing points, every 3 m (one closed loop if it stands all the way round).
+      const runs: THREE.Vector3[][] = [];
+      let run: THREE.Vector3[] = [], all = true;
+      for (let s = ln.s0; s <= ln.s1 - (ln.loop ? 3 : 0); s += 3) {
+        if (ln.stands(s)) { const p = track.at(s), l = ln.lat(s); run.push(new THREE.Vector3(p.x - p.tz * l, p.y + ln.dy(s), p.z + p.tx * l)); }
+        else { all = false; if (run.length) { runs.push(run); run = []; } }
+      }
+      if (run.length) {
+        if (ln.loop && !all && runs.length && ln.stands(ln.s0)) runs[0] = [...run, ...runs[0]]; // join across the start line
+        else runs.push(run);
+      }
+      for (const pts of runs) for (const [h, color] of [[0.95, top], [0.5, low]] as const) {
+        if (pts.length < 2) continue;
+        const up = pts.map((p) => p.clone().setY(p.y + h));
+        rails.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(up, ln.loop && all), up.length, 0.09, 6, ln.loop && all), color));
+      }
     }
     instanced(merge([paint(at(new THREE.CylinderGeometry(0.16, 0.18, 1.1, 6, 1, true), 0, 0.55, 0), post), paint(at(new THREE.SphereGeometry(0.2, 6, 4), 0, 1.15, 0), top)]), TOON.solid, posts, undefined, 0);
-    // Rails: one closed loop, or open runs that stop at each pit's edges.
-    const every = track.samples.filter((_, i) => i % 3 === 0), solid = (p: Sample) => !track.gapAt(p.s - 1.5) && !track.gapAt(p.s + 1.5);
-    const runs: Sample[][] = [];
-    if (every.every(solid)) runs.push(every);
-    else {
-      const start = every.findIndex((p, i) => solid(p) && !solid(every[(i - 1 + every.length) % every.length]));
-      let run: Sample[] = [];
-      for (let k = 0; k < every.length; k++) {
-        const p = every[(start + k) % every.length];
-        if (solid(p)) run.push(p); else if (run.length) { runs.push(run); run = []; }
-      }
-      if (run.length) runs.push(run);
-    }
-    const rails: THREE.BufferGeometry[] = [];
-    for (const side of [-1, 1]) for (const [h, color] of [[0.95, top], [0.5, low]] as const) for (const run of runs) {
-      if (run.length < 2) continue;
-      const pts = run.map((p) => new THREE.Vector3(p.x - p.tz * side * (wall + 0.9), p.y + h, p.z + p.tx * side * (wall + 0.9)));
-      rails.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, runs.length === 1 && run === every), pts.length, 0.09, 6, true), color));
-    }
     group.add(new THREE.Mesh(merge(rails), TOON.solid));
   }
   /** Start / finish arch over the line, with the TILT RALLY sign on both faces. */

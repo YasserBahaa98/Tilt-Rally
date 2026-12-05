@@ -15,6 +15,10 @@ export const snowglobe: TrackDef = {
     [84, 17, 52], [56, 19, 22], [62, 21, -14], [100, 23, -32], [140, 23, -26], // switchback to the summit
     [170, 19, -54], [168, 13, -110], [140, 8, -158], [88, 4, -186], [32, 1, -176], // icy descent
   ],
+  // The frozen lake: cut across the inside of the opening bend on sheet ice, or drive round the shore.
+  branches: [{ name: 'Frozen lake', from: 0.02, to: 0.23, offset: -25, width: 12, rise: -0.6, ramp: 0.4, zones: [{ kind: 'ice', from: 0.25, to: 0.75 }, { kind: 'boost', from: 0.8, to: 0.83 }] }],
+  narrows: [{ from: 0.485, to: 0.56, width: 9 }], // the summit switchback
+  hazards: [{ kind: 'groomer', at: 0.4, period: 11, len: 2.6, wid: 1.6 }], // a snow groomer crossing the piste
   zones: [
     { kind: 'ice', from: 0.62, to: 0.7 },
     { kind: 'ice', from: 0.78, to: 0.84 },

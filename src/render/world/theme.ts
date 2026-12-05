@@ -48,7 +48,7 @@ export const THEMES: Record<string, Theme> = {
     sky: { top: 0x2a1222, mid: 0x7a2e2a, low: 0xe8823e, sun: 0xffb060, glow: 1.4, stars: false, clouds: 0.6, cloudTint: 0x3a2020 },
     fog: 0x6e3a30, fogDensity: 0.0024,
     light: { sky: 0xffb08a, ground: 0x3a2228, hemi: 1.35, sun: 0xffc68a, sunI: 2.0 },
-    ground: { a: TEX.ash, b: TEX.rock, liquid: 'lava', liquidX: -60, hills: 8, blend: (x, z) => patches(x, z, 0.015) },
+    ground: { a: TEX.ash, b: TEX.rock, liquid: 'lava', liquidX: -34, hills: 8, blend: (x, z) => patches(x, z, 0.015) },
     kerb: ['#ffc61a', '#1d1b2e'],
   },
 };
