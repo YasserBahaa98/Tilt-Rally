@@ -24,12 +24,12 @@ function groomerGeo(): THREE.BufferGeometry {
   const parts = [
     paint(rbox(2.6, 1.3, 4.2, 0.25).translate(0, 1.55, 0), GROOMER_RED),
     paint(rbox(2.2, 1.3, 2.0, 0.2).translate(0, 2.85, 0.3), GROOMER_RED), // cab
-    paint(rbox(2.25, 0.8, 1.6, 0.1).translate(0, 2.95, 0.45), 0x1c2a38), // glass all round
-    paint(rbox(2.3, 0.12, 2.1, 0.05).translate(0, 3.55, 0.3), 0xf4f8ff), // snow on the roof
-    paint(rbox(4.6, 1.1, 0.3, 0.1).rotateX(-0.25).translate(0, 0.8, 3.0), STEEL), // front blade
-    paint(rbox(0.3, 0.3, 1.2, 0.08).translate(-1.0, 1.0, 2.3), DARK), paint(rbox(0.3, 0.3, 1.2, 0.08).translate(1.0, 1.0, 2.3), DARK),
+    paint(rbox(2.25, 0.8, 1.6, 0.1, 1).translate(0, 2.95, 0.45), 0x1c2a38), // glass all round
+    paint(rbox(2.3, 0.12, 2.1, 0.05, 1).translate(0, 3.55, 0.3), 0xf4f8ff), // snow on the roof
+    paint(rbox(4.6, 1.1, 0.3, 0.1, 1).rotateX(-0.25).translate(0, 0.8, 3.0), STEEL), // front blade
+    paint(rbox(0.3, 0.3, 1.2, 0.08, 1).translate(-1.0, 1.0, 2.3), DARK), paint(rbox(0.3, 0.3, 1.2, 0.08, 1).translate(1.0, 1.0, 2.3), DARK),
     paint(rbox(3.2, 0.7, 1.0, 0.25).translate(0, 0.55, -3.0), STEEL), // tiller
-    paint(rbox(0.5, 0.5, 0.2, 0.05).translate(-0.7, 2.2, 2.12), 0xffe9a8), paint(rbox(0.5, 0.5, 0.2, 0.05).translate(0.7, 2.2, 2.12), 0xffe9a8), // lamps
+    paint(rbox(0.5, 0.5, 0.2, 0.05, 1).translate(-0.7, 2.2, 2.12), 0xffe9a8), paint(rbox(0.5, 0.5, 0.2, 0.05, 1).translate(0.7, 2.2, 2.12), 0xffe9a8), // lamps
     paint(new THREE.CylinderGeometry(0.12, 0.12, 0.25, 8).translate(0, 3.75, 0.3), 0xffa21a), // beacon
   ];
   for (const s of [-1, 1]) parts.push(paint(rbox(1.1, 1.0, 4.6, 0.45).translate(s * 1.45, 0.5, 0), DARK)); // tracks
@@ -95,7 +95,7 @@ export function buildSnowProps(track: Track, ground: Ground, quality: 'low' | 'h
     else groomers.push(k.mat(p.x, p.y - 0.1, p.z, face + (i % 2 ? 0.6 : -0.6), 1)); // parked at an angle
   }
   k.instanced(groomerGeo(), TOON.solid, groomers, undefined, 0.05);
-  const lift = cableCar(track, k, group);
+  const lift = cableCar(k, group);
   k.instanced(cabinGeo(), TOON.solid, cabins, undefined, 0.06);
   k.blocks([0xe8eef6, 0xdfe7f2, 0xf4f8ff], [0xffffff, 0xe8eef6], () => true, quality === 'high' ? 40 : 22, 1.2);
 
@@ -154,7 +154,7 @@ export function buildSnowProps(track: Track, ground: Ground, quality: 'low' | 'h
 }
 
 /** A cable car strung across the course on two pylons, cabins going both ways. Null if nowhere is clear. */
-function cableCar(track: Track, k: ReturnType<typeof propKit>, group: THREE.Group) {
+function cableCar(k: ReturnType<typeof propKit>, group: THREE.Group) {
   const near = k.wall + 22, far = k.wall + 115;
   for (const f of [0.3, 0.45, 0.7, 0.15, 0.85, 0.55]) {
     const ends = [-far, -near, near, far].map((l) => k.spot(f * k.L, l));

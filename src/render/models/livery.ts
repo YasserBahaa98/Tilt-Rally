@@ -3,6 +3,7 @@
 // Every part of the kart samples it (plain parts point at a white patch), so a kart stays one draw call.
 import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
+import { followAnisotropy } from '../textures.ts';
 
 const S = 512;
 type Region = readonly [x0: number, y0: number, x1: number, y1: number]; // canvas pixels
@@ -52,10 +53,23 @@ export function skinTyre(g: THREE.BufferGeometry, r: number, w: number): THREE.B
 }
 
 /** The atlas for one kart: its colour and race number. Not shared: freed with the race. */
-export function liveryTexture(color: string, label: string, anisotropy = 4): THREE.CanvasTexture {
+export function liveryTexture(color: string, label: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = S;
-  const g = c.getContext('2d')!, rnd = makeRng(label.length * 97 + color.length);
+  const g = c.getContext('2d')!;
+  const t = followAnisotropy(new THREE.CanvasTexture(c));
+  t.colorSpace = THREE.SRGBColorSpace;
+  paintLivery(g, color, label);
+  // The numbers use the web font: if it isn't in yet, paint again once it is.
+  const fonts = ['italic 800 20px "Barlow Condensed"', 'italic 700 20px "Barlow Condensed"'];
+  if (typeof document.fonts?.check === 'function' && !fonts.every((f) => document.fonts.check(f))) {
+    Promise.all(fonts.map((f) => document.fonts.load(f))).then(() => { paintLivery(g, color, label); t.needsUpdate = true; }, () => {});
+  }
+  return t;
+}
+
+function paintLivery(g: CanvasRenderingContext2D, color: string, label: string) {
+  const rnd = makeRng(label.length * 97 + color.length);
   const base = new THREE.Color(color), dark = '#' + base.clone().multiplyScalar(0.45).getHexString(), trim = '#f2f0ea';
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
 
@@ -92,9 +106,4 @@ export function liveryTexture(color: string, label: string, anisotropy = 4): THR
   g.fillStyle = '#26252e'; g.fillRect(0, 320, 512, 64);
   g.strokeStyle = '#121218'; g.lineWidth = 5;
   for (let x = -16; x < 528; x += 16) { g.beginPath(); g.moveTo(x, 324); g.lineTo(x + 10, 352); g.lineTo(x, 380); g.stroke(); }
-
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = anisotropy;
-  return t;
 }

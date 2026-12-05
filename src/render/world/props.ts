@@ -380,6 +380,7 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
       boat.rotation.set(Math.sin(t * 1.1) * 0.06, pier.rotation.y + 0.4, Math.sin(t * 0.9) * 0.08);
       for (const b of boats) {
         const u = (((t * b.speed) / span + b.phase) % 1 + 1) % 1;
+        b.m.scale.setScalar(Math.min(1, Math.min(u, 1 - u) / 0.04)); // shrink away at the ends of the run, so the wrap never shows
         b.m.position.set(b.x, SEA_Y + 0.15 + Math.sin(t * 2.3 + b.phase * 9) * 0.12, z0 + (b.dir > 0 ? u : 1 - u) * span);
         b.m.rotation.set(-0.06, b.dir > 0 ? 0 : Math.PI, Math.sin(t * 1.7 + b.phase * 5) * 0.05);
       }

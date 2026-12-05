@@ -5,7 +5,6 @@ import type { VehicleId } from '../../sim/vehicles.ts';
 import { at, merge, paint, rbox as rbox2, shade, tyre } from '../geo.ts';
 import { shared } from '../dispose.ts';
 import { outline, toon } from '../style.ts';
-import { currentAnisotropy } from '../textures.ts';
 import { BRUSHED, CARBON, LIVERY, ROUNDEL, decal, liveryTexture, skin, skinTyre } from './livery.ts';
 
 // Rounder than the world's boxes: karts are seen up close.
@@ -208,7 +207,7 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   // This kart's paint job: one atlas, one material for its shell and wheels (freed with the race).
-  const mat = toon({ map: liveryTexture(color, label, currentAnisotropy()), vertexColors: true });
+  const mat = toon({ map: liveryTexture(color, label), vertexColors: true });
   // The steering wheel is part of the shell too: tilted on its column.
   const wheel = merge([skin(paint(new THREE.TorusGeometry(0.17, 0.035, 6, 16), DARK)), skin(paint(rbox(0.3, 0.05, 0.04, 0.02), DARK))]).rotateX(-0.9).translate(0, spec.steer[0], spec.steer[1]);
   const decals: THREE.BufferGeometry[] = [];

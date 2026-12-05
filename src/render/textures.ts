@@ -22,9 +22,15 @@ function canvasTexture(w: number, h: number, paint: Paint, repeat = true): THREE
 
 // Sharp road and textures at grazing angles on High; light on Low.
 const made: THREE.Texture[] = [];
+/** Have a texture made elsewhere follow the quality's anisotropy until it is disposed. */
+export function followAnisotropy<T extends THREE.Texture>(t: T): T {
+  t.anisotropy = aniso;
+  made.push(t);
+  t.addEventListener('dispose', () => { const i = made.indexOf(t); if (i >= 0) made.splice(i, 1); });
+  return t;
+}
 let aniso = 4;
 /** Anisotropic filtering for every painted texture, now and later (e.g. 16 on High, 2 on Low). */
-export const currentAnisotropy = () => aniso;
 export function setAnisotropy(n: number) {
   if (n === aniso) return;
   aniso = n;
