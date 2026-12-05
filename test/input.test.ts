@@ -7,7 +7,7 @@ import { VEHICLES } from '../src/sim/vehicles.ts';
 import { circleTrack } from './helpers.ts';
 
 const player = (o: Partial<Player>): Player => ({
-  slot: 1, id: 'abcdefgh', connected: true, steer: 0, gas: false, brake: false, action: false, drift: false, item: false,
+  slot: 1, id: 'abcdefgh', connected: true, steer: 0, gas: false, brake: false, action: false, drift: false, item: false, camera: false, flick: false,
   quaternion: [0, 0, 0, 1], path: 'direct', rtt: 5, ...o,
 });
 
@@ -16,9 +16,14 @@ test('no player, or a disconnected one, gives neutral input (the kart coasts)', 
   assert.deepEqual(fromPlayer(player({ connected: false, gas: true, steer: 1 })), NEUTRAL);
 });
 
-test('Item also counts as gas; Look back is the Action button', () => {
+test('phone: Item no longer counts as gas (Gas has its own thumb); Look back is the Action button', () => {
   const i = fromPlayer(player({ item: true, action: true, drift: true, steer: -0.4 }));
-  assert.deepEqual(i, { steer: -0.4, gas: true, brake: false, drift: true, item: true, back: true });
+  assert.deepEqual(i, { steer: -0.4, gas: false, brake: false, drift: true, item: true, back: true });
+});
+
+test('phone: jabbing the phone forward fires the item', () => {
+  assert.equal(fromPlayer(player({ flick: true })).item, true);
+  assert.equal(fromPlayer(player({})).item, false);
 });
 
 test('SteerFilter: small tilts are dead, a full turn arrives within a few ticks', () => {

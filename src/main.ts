@@ -33,6 +33,7 @@ import { AudioEngine } from './audio/engine.ts';
 import { FINAL_LAP_RATE, Music, musicFor } from './audio/music.ts';
 import { makeRaceAudio } from './audio/race-audio.ts';
 import { SFX } from './audio/sfx.ts';
+import { LAYOUT, makePhoneAudio } from './phone.ts';
 
 const params = new URLSearchParams(location.search);
 const ui = document.getElementById('ui')!;
@@ -40,7 +41,10 @@ const ui = document.getElementById('ui')!;
 const remote = new ThreeRemote({
   server: import.meta.env.VITE_SERVER ?? 'ws://localhost:8787',
   controller: import.meta.env.VITE_CONTROLLER ?? 'http://localhost:5174/',
+  layout: LAYOUT,
 });
+// Phone sound, per player (Settings). On unless that player turned it off; kept between visits.
+const phoneSound: boolean[] = (() => { try { const v = JSON.parse(localStorage.getItem('tilt.phoneSound') ?? '[]'); return Array.from({ length: 6 }, (_, i) => v[i] !== false); } catch { return Array(6).fill(true); } })();
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
@@ -211,14 +215,21 @@ function setQuality(p: QualityPref) {
   governor = makeGovernor(p);
   crowdDrop = false;
   applyStep(STEPS[governor.step]);
-  settingsView?.render(p);
+  settingsView?.render(p, phoneSound);
 }
 function click(what: string, d: DOMStringMap) {
   const slot = Number(d.slot), picker = chooser(lobby.seats);
   if (what === 'settings') {
     SFX.move(audio);
-    if (settingsView) { settingsView.destroy(); settingsView = null; } else { settingsView = mountSettings(ui); settingsView.render(qualityPref); }
+    if (settingsView) { settingsView.destroy(); settingsView = null; } else { settingsView = mountSettings(ui, SLOT_COLORS); settingsView.render(qualityPref, phoneSound); }
   } else if (what === 'quality') { SFX.confirm(audio); setQuality(d.v as QualityPref); }
+  else if (what === 'phonesound' && slot >= 1 && slot <= 6) {
+    SFX.move(audio);
+    phoneSound[slot - 1] = !phoneSound[slot - 1];
+    try { localStorage.setItem('tilt.phoneSound', JSON.stringify(phoneSound)); } catch { /* just for this visit */ }
+    if (!phoneSound[slot - 1]) remote.hum(slot, 0, 0);
+    settingsView?.render(qualityPref, phoneSound);
+  }
   else if (what === 'start') press(0, 'gas');
   else if (what === 'joinkeys' && !lobby.seats.some((s) => s.slot === 101)) { SFX.confirm(audio); act({ t: 'join', slot: 101 }); }
   else if (mode === 'garage' && (what === 'prev' || what === 'next')) press(slot, what);
@@ -319,7 +330,9 @@ function startRace() {
   // Each engine is panned by its view's screen column.
   const rects = layout(race.racers.length, innerWidth, innerHeight);
   raceAudio = makeRaceAudio(audio, race.racers.length, (i) => (rects[i] ? ((rects[i].x + rects[i].w / 2) / innerWidth * 2 - 1) * 0.7 : 0));
+  phoneAudio = makePhoneAudio(remote, (slot) => phoneSound[slot - 1]);
 }
+let phoneAudio: ReturnType<typeof makePhoneAudio> | null = null;
 
 // Draw everything once into a scrap target, hidden and off-screen things too (shields, drones, sparks, the far
 // side of the course): otherwise each uploads and builds its GPU draw state mid-race the first time it shows,
@@ -346,6 +359,8 @@ function endRace() {
   hud = null;
   if (layer) { scene.remove(layer); disposeTree(layer); } // geometries, materials, textures made for this race (shared ones are kept)
   raceAudio?.stop();
+  phoneAudio?.stop();
+  phoneAudio = null;
   music.duck(false); // e.g. Esc during the countdown
   race = null; layer = null; karts = null; fx = null; raceAudio = null;
 }
@@ -500,6 +515,7 @@ function frame(now: number) {
     karts.update(race, prev, alpha, dt);
     fx.update(race, prev, alpha, dt, time, frameEvents);
     raceAudio?.update(race, frameEvents, dt);
+    phoneAudio?.update(race, frameEvents, now);
     const rects = layout(race.racers.length, w, h);
     rects.forEach((r, i) => {
       const k = race!.racers[i].k, p = prev[i];
