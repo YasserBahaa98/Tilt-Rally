@@ -351,7 +351,7 @@ function startRace() {
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
   speedFx = race.racers.map(() => 0);
-  raceFrames = 0; settled = false;
+  raceFrames = 0; settled = false; governor.reset();
   // Compile every shader now (orbs, mines, flames, sparks...), not mid-race the first time one shows up.
   renderer.compile(scene, cams[0].camera);
   warmUp(scene, cams[0].camera);

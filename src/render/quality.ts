@@ -41,6 +41,9 @@ export class Governor {
     return this.forced || this.step >= STEPS.length - 1 || this.n < SETTLE_MIN ? null : this.judge();
   }
 
+  /** Forget the frames seen so far (a new race). */
+  reset() { this.n = this.slow = this.sum = 0; }
+
   private judge(): number | null {
     const over = this.slow / this.n > SLOW_SHARE || this.sum / this.n > this.interval * AVG;
     this.n = this.slow = this.sum = 0;

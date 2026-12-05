@@ -56,3 +56,11 @@ test('settle: judges a part window early (the countdown), so a step-down lands b
   feed(few, 25, 20);
   assert.equal(few.settle(), null, 'too few frames to judge');
 });
+
+test('reset: a new race judges only its own frames', () => {
+  const g = new Governor(0, false);
+  feed(g, 10, 170); // the last race: fast
+  g.reset();
+  feed(g, 25, 70); // this countdown: slow
+  assert.equal(g.settle(), 1);
+});
