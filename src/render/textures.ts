@@ -83,6 +83,52 @@ export const TEX = {
     g.closePath();
     g.fillStyle = '#ffc61a'; g.fill(); g.lineWidth = 5; g.lineJoin = 'round'; g.stroke();
   }, false)),
+  /** City pavement: big square slabs with joints and a few speckles. */
+  pavement: once(() => canvasTexture(256, 256, (g, w, h, rnd) => {
+    g.fillStyle = '#4b4f66'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = ['#525770', '#4a4e66', '#565b75'][(x * 3 + y * 5) % 3]; g.fillRect(x * 64 + 2, y * 64 + 2, 60, 60); }
+    speckle(g, w, h, rnd, 700, ['#43475c', '#5e6380'], [0.6, 1.4]);
+  })),
+  /** Snow: soft white with blue-grey drifts and sparkles. */
+  snow: once(() => canvasTexture(256, 256, (g, w, h, rnd) => {
+    g.fillStyle = '#eef4fb'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, rnd, 220, ['#dde8f4', '#e5eef8', '#d3e1f0'], [6, 16]);
+    speckle(g, w, h, rnd, 500, ['#ffffff', '#cbdcef'], [0.5, 1.4]);
+  })),
+  /** Packed snow by the road: whiter with tyre-ish streaks. */
+  snowPack: once(() => canvasTexture(256, 256, (g, w, h, rnd) => {
+    g.fillStyle = '#e3ecf6'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, rnd, 900, ['#d0dcea', '#f4f8fc'], [0.6, 2]);
+  })),
+  /** Volcanic rock: dark with warm cracks. */
+  rock: once(() => canvasTexture(256, 256, (g, w, h, rnd) => {
+    g.fillStyle = '#4a3a3e'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, rnd, 300, ['#3d3034', '#56454a', '#433538'], [5, 14]);
+    g.strokeStyle = '#ff7a1a55'; g.lineWidth = 2;
+    for (let i = 0; i < 18; i++) { g.beginPath(); let x = rnd() * w, y = rnd() * h; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (rnd() - 0.5) * 40; y += (rnd() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
+  })),
+  /** Ash: warm grey grit. */
+  ash: once(() => canvasTexture(256, 256, (g, w, h, rnd) => {
+    g.fillStyle = '#6e6266'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, rnd, 1600, ['#5f5458', '#7c7074', '#66595d'], [0.6, 1.8]);
+  })),
+  /** Lit windows for toy-city blocks (emissive map): a grid, some lit warm, some dark. */
+  windows: once(() => canvasTexture(128, 128, (g, w, h, rnd) => {
+    g.fillStyle = '#000000'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) if (rnd() < 0.6) { g.fillStyle = ['#ffd84d', '#ffe9a8', '#7df9ff', '#ff9fd8'][(rnd() * 4) | 0]; g.fillRect(x * 32 + 8, y * 16 + 4, 16, 9); }
+  })),
+  /** Boost pad: bright chevrons pointing along the track. */
+  chevron: once(() => canvasTexture(64, 64, (g, w) => {
+    g.fillStyle = '#ffb703'; g.fillRect(0, 0, w, w);
+    g.fillStyle = '#fff6c8';
+    for (let k = 0; k < 2; k++) { g.beginPath(); const y = k * 32; g.moveTo(8, y + 28); g.lineTo(32, y + 6); g.lineTo(56, y + 28); g.lineTo(56, y + 40 > 64 ? 64 : y + 38); g.lineTo(32, y + 16); g.lineTo(8, y + 38); g.closePath(); g.fill(); }
+  })),
+  /** Conveyor belt: dark rubber with yellow cross slats. */
+  belt: once(() => canvasTexture(64, 64, (g, w) => {
+    g.fillStyle = '#2f2c38'; g.fillRect(0, 0, w, w);
+    g.fillStyle = '#ffc61a'; g.fillRect(0, 26, w, 10);
+    g.fillStyle = '#1d1b2e'; g.fillRect(0, 36, w, 3);
+  })),
   /** Soft round particle sprite (white, alpha falls off). */
   soft: once(() => canvasTexture(64, 64, (g, w) => {
     const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
@@ -138,4 +184,18 @@ export function drawFace(g: CanvasRenderingContext2D, x: number, y: number, e: E
       break;
   }
   g.restore();
+}
+
+const kerbs = new Map<string, THREE.CanvasTexture>();
+/** Kerb stripes in any two colours (each course has its own). */
+export function kerbOf(a: string, b: string): THREE.CanvasTexture {
+  const key = a + b;
+  let t = kerbs.get(key);
+  if (!t) kerbs.set(key, (t = canvasTexture(128, 32, (g, w, h) => {
+    g.fillStyle = a; g.fillRect(0, 0, w / 2, h);
+    g.fillStyle = b; g.fillRect(w / 2, 0, w / 2, h);
+    g.fillStyle = '#0000002a'; g.fillRect(0, h * 0.8, w, h * 0.2);
+    g.fillStyle = '#ffffff33'; g.fillRect(0, 0, w, h * 0.12);
+  })));
+  return t;
 }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { LAP_CHOICES, chooser, menuReduce } from '../src/menu.ts';
 import type { Seat } from '../src/lobby.ts';
 
-const seat = (slot: number, connected = true): Seat => ({ slot, vehicle: 'buggy', ready: true, connected });
+const seat = (slot: number, connected = true): Seat => ({ slot, vehicle: 'buggy', ready: true, connected, assist: false });
 
 test('the lowest connected seat picks the course; nobody when no one is connected', () => {
   assert.equal(chooser([seat(3), seat(1, false), seat(2)]), 2);

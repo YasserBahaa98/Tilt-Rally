@@ -8,12 +8,13 @@ import { SLOT_COLORS, ThreeRemote, type Button, type Player } from 'remote-three
 import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
 import { chooser, menuReduce, type Menu, type Screen } from './menu.ts';
 import { mountGarage, mountResults, mountTitle, mountTracks, seatColor, seatName } from './screens.ts';
-import { NEUTRAL, SteerFilter, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
+import { NEUTRAL, SteerFilter, applyAssist, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
+import { addRace, cupOrder, type Totals } from './cup.ts';
 import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
 import { Race, type RaceEvent, type Racer } from './sim/race.ts';
 import { buildTrack, type Track } from './sim/track.ts';
-import { VEHICLES } from './sim/vehicles.ts';
+import { VEHICLES, type VehicleId } from './sim/vehicles.ts';
 import { ChaseCam } from './render/camera.ts';
 import { disposeTree } from './render/dispose.ts';
 import { buildFx } from './render/fx.ts';
@@ -68,13 +69,15 @@ function applyStep(s: Step) {
   LOOK.particles = s.cut >= 1 ? 0.5 : 1;
   LOOK.flatSea = s.cut >= 3;
   // Dropping to Low swaps in a world with fewer props and no scenery outlines (a one-off hitch).
-  if (world.quality !== s.quality) { world.dispose(); world = buildWorld(track, scene, s.quality); }
+  // Build the new world before freeing the old one (shared shaders stay compiled), and don't judge the hitch frames.
+  if (world.quality !== s.quality) { const old = world; world = buildWorld(track, scene, s.quality); old.dispose(); }
+  raceFrames = Math.min(raceFrames, 180);
 }
 applyStep(step);
 
 /** Show another (open) course: new track data and a new world. Only between races. */
 function setCourse(i: number) {
-  if (COURSES[i] === course || !COURSES[i].def) return;
+  if (!COURSES[i]?.def || COURSES[i] === course) return; // the cup card has no course of its own
   course = COURSES[i];
   track = buildTrack(course.def!);
   world.dispose();
@@ -107,8 +110,9 @@ const tag = (slot: number) => ({ name: seatName(slot), color: seatColor(slot, SL
 
 let lobby: Lobby = { seats: [], startAt: null };
 const act = (a: LobbyAction) => (lobby = lobbyReduce(lobby, a));
-for (let i = 0; i < Math.min(2, Number(params.get('keys') ?? 0)); i++) act({ t: 'join', slot: 101 + i });
-const dummies = Math.min(6, Number(params.get('dummies') ?? 0));
+const keySeats = Math.min(2, Number(params.get('keys') ?? 0));
+for (let i = 0; i < keySeats; i++) act({ t: 'join', slot: 101 + i });
+const dummies = Math.min(6 - keySeats, Number(params.get('dummies') ?? 0)); // dev seats never make more than 6
 for (let i = 0; i < dummies; i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
 const joinedAt = new Map<number, number>();
 remote.onjoin = (p) => { joinedAt.set(p.slot, performance.now()); act({ t: 'join', slot: p.slot }); };
@@ -174,22 +178,27 @@ function press(slot: number, b: Button | 'next' | 'prev') {
     if (b === 'gas' && !s.ready) { SFX.confirm(audio); act({ t: 'ready', slot }); }
     else if (b === 'brake' && s.ready) { SFX.back(audio); act({ t: 'unready', slot }); }
     else if ((b === 'next' || b === 'prev') && !s.ready) { SFX.move(audio); act({ t: b, slot }); }
+    else if (b === 'drift') { SFX.move(audio); act({ t: 'assist', slot }); }
   } else if (mode === 'tracks' && slot === chooser(lobby.seats)) {
-    if (b === 'next' || b === 'prev') { SFX.move(audio); menu = menuReduce(menu, { t: b }, openCourses()); setCourse(menu.track); }
-    else if (b === 'item') { SFX.move(audio); menu = menuReduce(menu, { t: 'laps' }, openCourses()); }
-    else if (b === 'gas') { SFX.confirm(audio); startRace(); }
+    if (b === 'next' || b === 'prev') { SFX.move(audio); menu = menuReduce(menu, { t: b }, menuOpen()); courseAt = now + 350; } // build the course once browsing pauses
+    else if (b === 'item') { SFX.move(audio); menu = menuReduce(menu, { t: 'laps' }, menuOpen()); }
+    else if (b === 'gas') { SFX.confirm(audio); startPick(); }
     else if (b === 'brake') { SFX.back(audio); toGarage(); }
-  } else if (mode === 'results' && b === 'gas' && since > 3000) { SFX.confirm(audio); toGarage(); }
+  } else if (mode === 'results' && b === 'gas' && since > 3000) {
+    SFX.confirm(audio);
+    if (cup && cup.course < COURSES.length - 1 && lobby.seats.some((s) => s.connected)) { cup.course++; setCourse(cup.course); startRace(); } // on to the next course of the cup
+    else { cup = null; toGarage(); }
+  }
 }
 remote.onpress = (p, b) => press(p.slot, b);
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.code === 'Escape' && (mode === 'race' || mode === 'results' || mode === 'tracks')) return toGarage(); // e.g. everyone's phone died
+  if (e.code === 'Escape' && (mode === 'race' || mode === 'results' || mode === 'tracks')) { cup = null; return toGarage(); } // e.g. everyone's phone died
   if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) return press(0, 'gas');
   KEYSETS.forEach((k, i) => {
     const slot = 101 + i;
     if (!lobby.seats.some((s) => s.slot === slot)) return;
-    const b = e.code === k.gas ? 'gas' : e.code === k.brake ? 'brake' : e.code === k.item ? 'item' : e.code === k.right ? 'next' : e.code === k.left ? 'prev' : null;
+    const b = e.code === k.gas ? 'gas' : e.code === k.brake ? 'brake' : e.code === k.item ? 'item' : e.code === k.drift ? 'drift' : e.code === k.right ? 'next' : e.code === k.left ? 'prev' : null;
     if (b) press(slot, b);
   });
 });
@@ -208,8 +217,20 @@ function menuTilt(now: number) {
   }
 }
 
+// ---- Cup: the four courses in a row, points for each place ----
+let cup: { course: number; totals: Totals; last: number[]; vehicles: Map<number, VehicleId> } | null = null;
+/** Course select: every open course, then the cup card (always open). */
+const menuOpen = () => [...openCourses(), true];
+function startPick() {
+  courseAt = 0;
+  setCourse(menu.track);
+  if (menu.track === COURSES.length) { cup = { course: 0, totals: {}, last: [], vehicles: new Map() }; setCourse(0); }
+  startRace();
+}
+
 // ---- Race ----
 let race: Race | null = null;
+let assisted: boolean[] = [];
 let layer: THREE.Group | null = null;
 let karts: ReturnType<typeof buildKarts> | null = null;
 let fx: ReturnType<typeof buildFx> | null = null;
@@ -223,6 +244,7 @@ let speedFx: number[] = [];
 let finalStandings: Racer[] = [];
 const frameEvents: RaceEvent[] = []; // every tick's events this frame (a frame can run several ticks)
 const snap = (k: KartState) => ({ ...k });
+const at = { x: 0, y: 0, z: 0, heading: 0 }; // a view's interpolated kart pose (reused every frame)
 
 function startRace() {
   const seats = lobby.seats.filter((s) => s.connected);
@@ -230,6 +252,7 @@ function startRace() {
   governor.setInterval(menuInterval()); // judge the race against this screen's refresh rate
   go('race');
   race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0, menu.laps);
+  assisted = seats.map((s) => s.assist);
   layer = new THREE.Group();
   scene.add(layer);
   const colors = race.racers.map((r) => seatColor(r.seat, SLOT_COLORS));
@@ -254,32 +277,45 @@ function endRace() {
   hud = null;
   if (layer) { scene.remove(layer); disposeTree(layer); } // geometries, materials, textures made for this race (shared ones are kept)
   raceAudio?.stop();
+  music.duck(false); // e.g. Esc during the countdown
   race = null; layer = null; karts = null; fx = null; raceAudio = null;
 }
 
 function toResults() {
   finalStandings = race!.standings();
+  const vehicles = new Map(finalStandings.map((r) => [r.seat, r.vehicle]));
+  let top = finalStandings.slice(0, 3).map((r) => ({ seat: r.seat, vehicle: r.vehicle }));
+  let cupView: Parameters<typeof mountResults>[2];
+  if (cup) {
+    cup.last = finalStandings.map((r) => r.seat);
+    for (const r of finalStandings) cup.vehicles.set(r.seat, r.vehicle); // the podium shows what they last raced
+    cup.totals = addRace(cup.totals, cup.last);
+    const final = cup.course === COURSES.length - 1, order = cupOrder(cup.totals, cup.last);
+    cupView = { race: cup.course + 1, of: COURSES.length, totals: cup.totals, order, final };
+    if (final) top = order.slice(0, 3).map((seat) => ({ seat, vehicle: cup!.vehicles.get(seat) ?? vehicles.get(seat) ?? 'buggy' }));
+  }
   endRace();
   go('results');
-  resultsView = mountResults(ui, SLOT_COLORS);
+  resultsView = mountResults(ui, SLOT_COLORS, cupView);
   // The podium: top three on their blocks, cheering.
   const blocks = podiumBlocks();
   stage.scene.add(blocks);
   const spots = [[0, 1.6], [-2.75, 1.1], [2.75, 0.75]];
-  const top = finalStandings.slice(0, 3).map((r, i) => {
+  const podiumKarts = top.map((r, i) => {
     const d = displayKart(r.vehicle, seatColor(r.seat, SLOT_COLORS));
     d.root.position.set(spots[i][0], spots[i][1], 0);
     d.root.rotation.y = (spots[i][0] === 0 ? 0 : -Math.sign(spots[i][0]) * 0.35);
     stage.scene.add(d.root);
     return d;
   });
-  podium = { blocks, karts: top };
+  podium = { blocks, karts: podiumKarts };
 }
 
 function readInputs(r: Race): Input[] {
   return r.racers.map((x, i) => {
     const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track) : fromPlayer(player(x.seat));
-    return { ...raw, steer: filters[i].next(raw.steer) };
+    const input = { ...raw, steer: filters[i].next(raw.steer) };
+    return assisted[i] ? applyAssist(input, x.k, r.track, VEHICLES[x.vehicle]) : input;
   });
 }
 
@@ -305,6 +341,9 @@ function frameMap() {
   mapCam.lookAt(mid.x, 0, mid.z);
 }
 frameMap();
+// Dev: ?course=battery|snowglobe|gearworks starts on that course.
+const startCourse = COURSES.findIndex((c) => c.id === params.get('course'));
+if (startCourse > 0) { menu = { ...menu, track: startCourse }; setCourse(startCourse); }
 
 /** The camera behind the menus: a drift over the grid (title), an orbit (garage, results), a flyover (course select). */
 function placeMenuCam(time: number, aspect: number) {
@@ -327,7 +366,7 @@ function placeMenuCam(time: number, aspect: number) {
 }
 
 // ---- Frame loop ----
-let acc = 0, last = performance.now(), size = '', autoAt = 0;
+let acc = 0, last = performance.now(), size = '', autoAt = 0, courseAt = 0;
 // The screen's frame interval, from recent menu frames (median, so hitches don't count).
 const menuDeltas: number[] = [];
 const menuInterval = () => { const s = [...menuDeltas].sort((a, b) => a - b); return s[s.length >> 1] ?? 1000 / 60; };
@@ -335,7 +374,7 @@ const stats = params.has('stats') ? makeStats(ui, renderer) : null;
 
 function frame(now: number) {
   stats?.frame(now - last, now); // reports the previous frame, after its draw calls were counted
-  const dt = Math.min(now - last, 250) / 1000;
+  const dt = Math.max(0, Math.min(now - last, 250)) / 1000;
   last = now;
   const w = innerWidth, h = innerHeight, time = now / 1000;
   if (size !== `${w}x${h}`) { renderer.setSize(w, h); size = `${w}x${h}`; }
@@ -354,9 +393,11 @@ function frame(now: number) {
   if (mode === 'tracks') {
     const c = chooser(lobby.seats);
     tracksView?.render(menu, c === null ? null : tag(c));
+    if (courseAt && now >= courseAt) { courseAt = 0; setCourse(menu.track); }
+    if (c === null) cup = null;
     if (c === null) toGarage();
     // Dev: only autopilot seats -> the course is picked for them.
-    else if (isDummy(c)) { autoAt ||= now + 1200; if (now > autoAt) { autoAt = 0; startRace(); } }
+    else if (isDummy(c)) { autoAt ||= now + 1200; if (now > autoAt) { autoAt = 0; startPick(); } }
   }
 
   world.update(race, time);
@@ -382,7 +423,9 @@ function frame(now: number) {
     // Music: lower under the countdown, a touch faster once the leader is on the final lap.
     music.duck(race.phase === 'countdown');
     music.rate(race.racers.some((r) => r.lap >= race!.laps - 1) && race.laps > 1 ? FINAL_LAP_RATE : 1);
-    if (race.phase === 'done') { toResults(); post.end([], time); return; }
+    if (race.phase === 'done') toResults(); // this frame then draws the results (no blank frame)
+  }
+  if (race && karts && fx) {
     const alpha = acc / STEP_MS;
 
     karts.update(race, prev, alpha, dt);
@@ -391,7 +434,8 @@ function frame(now: number) {
     const rects = layout(race.racers.length, w, h);
     rects.forEach((r, i) => {
       const k = race!.racers[i].k, p = prev[i];
-      const at = { x: p.x + (k.x - p.x) * alpha, y: p.y + (k.y - p.y) * alpha, z: p.z + (k.z - p.z) * alpha, heading: p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha };
+      at.x = p.x + (k.x - p.x) * alpha; at.y = p.y + (k.y - p.y) * alpha; at.z = p.z + (k.z - p.z) * alpha;
+      at.heading = p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha;
       cams[i].setAspect(r.w / r.h);
       cams[i].update(k, at, inputs[i]?.back ?? false, dt);
       post.view(r.x, r.y, r.w, r.h);
@@ -405,12 +449,17 @@ function frame(now: number) {
       post.view(w / 2, h / 2, w / 2, h / 2);
       mapCam.left = -mapSize * (w / h); mapCam.right = mapSize * (w / h); mapCam.top = mapSize; mapCam.bottom = -mapSize;
       mapCam.updateProjectionMatrix();
-      const fog = scene.fog;
-      scene.fog = null; // seen from 600 m up, fog would wash the map out
+      // Seen from 600 m up, fog would wash the map out: thin it to nothing (same shaders, no recompile), and blow the karts up so they show.
+      const fog = scene.fog as THREE.FogExp2, d = fog.density;
+      fog.density = 0;
+      karts.mapMode(true);
       renderer.render(scene, mapCam);
-      scene.fog = fog;
+      karts.mapMode(false);
+      fog.density = d;
     }
-    post.end(rects.map((rect, i) => ({ rect, speed: speedFx[i] ?? 0 })), time);
+    const views = rects.map((rect, i) => ({ rect, speed: speedFx[i] ?? 0 }));
+    if (rects.length === 3) views.push({ rect: { x: w / 2, y: h / 2, w: w / 2, h: h / 2 }, speed: 0 }); // the map gets its own vignette
+    post.end(views, time);
     hud?.update(race, rects, status(race));
     return;
   }
@@ -438,6 +487,7 @@ function drawInto(box: HTMLElement, backdrop?: THREE.ColorRepresentation) {
   stage.draw(renderer, () => post.view(r.left, r.top, r.width, r.height), r.width / r.height, backdrop);
 }
 
+const backdrop = new THREE.Color(), INK_COLOR = new THREE.Color(0x1d1b2e);
 /** Garage: each seat's kart and robot on a turntable, in its card. */
 function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
   for (const s of lobby.seats) {
@@ -457,12 +507,15 @@ function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
     for (const o of showKarts.values()) o.dk.root.visible = o.dk === dk;
     dk.root.rotation.y = time * 0.7 + slot;
     dk.animate(time + slot, seat.ready ? 'cheer' : 'happy', seat.ready ? 4 : 1.2);
-    drawInto(box, new THREE.Color(seatColor(slot, SLOT_COLORS)).lerp(new THREE.Color(0x1d1b2e), 0.55));
+    drawInto(box, backdrop.set(seatColor(slot, SLOT_COLORS)).lerp(INK_COLOR, 0.55));
   }
 }
 
 go(dummies > 0 ? 'garage' : 'title');
 renderer.setAnimationLoop(frame);
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
-Object.assign(window, { remote, frame, keys, renderer, scene, audio, music });
-Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams }, qualityStep: { get: () => governor.step } });
+// Dev hooks (dev server, or ?dev / ?stats for measuring a build): drive frames from scripts.
+if (import.meta.env.DEV || params.has('dev') || params.has('stats')) {
+  Object.assign(window, { remote, frame, keys, renderer, scene, audio, music, act });
+  Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams }, qualityStep: { get: () => governor.step } });
+}

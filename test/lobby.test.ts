@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lobbyReduce, lobbySync, type Lobby, type LobbyAction } from '../src/lobby.ts';
+import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from '../src/lobby.ts';
 
 const empty: Lobby = { seats: [], startAt: null };
 const play = (...as: LobbyAction[]) => as.reduce(lobbyReduce, empty);
@@ -13,11 +13,11 @@ test('lobby churn: start only when everyone connected is ready; seats survive a 
   l = lobbyReduce(l, { t: 'next', slot: 2 });
   l = lobbyReduce(l, { t: 'leave', slot: 2 });
   assert.equal(l.startAt, null);
-  assert.deepEqual(l.seats.find((s) => s.slot === 2), { slot: 2, vehicle: 'hotrod', ready: false, connected: false });
+  assert.deepEqual(l.seats.find((s) => s.slot === 2), { slot: 2, vehicle: 'hotrod', ready: false, connected: false, assist: false });
   l = lobbyReduce(l, { t: 'tick', now: 100 });
   assert.equal(l.startAt, 3100, 'the only connected seat is ready');
   l = lobbyReduce(l, { t: 'join', slot: 2 });
-  assert.deepEqual(l.seats.find((s) => s.slot === 2), { slot: 2, vehicle: 'hotrod', ready: false, connected: true });
+  assert.deepEqual(l.seats.find((s) => s.slot === 2), { slot: 2, vehicle: 'hotrod', ready: false, connected: true, assist: false });
   assert.equal(l.startAt, null);
 });
 
@@ -30,8 +30,9 @@ test('next/prev cycle vehicles and clear ready', () => {
   assert.equal(l.seats[0].vehicle, 'buggy');
   l = lobbyReduce(l, { t: 'next', slot: 1 });
   assert.deepEqual([l.seats[0].vehicle, l.seats[0].ready], ['hotrod', false]);
-  assert.equal(lobbyReduce(l, { t: 'next', slot: 1 }).seats[0].vehicle, 'buggy');
+  assert.equal(lobbyReduce(l, { t: 'next', slot: 1 }).seats[0].vehicle, 'zip');
   assert.equal(lobbyReduce(l, { t: 'prev', slot: 1 }).seats[0].vehicle, 'buggy');
+  assert.equal(lobbyReduce(play({ t: 'join', slot: 1 }), { t: 'prev', slot: 1 }).seats[0].vehicle, 'moto', 'wraps round');
 });
 
 test('a solo player can start; nobody joined never starts', () => {
@@ -61,4 +62,14 @@ test('lobbySync seats latecomers and returning phones, and marks gone ones away'
 test('tick returns the same object when nothing changed (so screens can skip re-rendering)', () => {
   const l = play({ t: 'join', slot: 1 }, { t: 'tick', now: 5 });
   assert.equal(lobbyReduce(l, { t: 'tick', now: 6 }), l);
+});
+
+test('Drift toggles a seat\'s assist; it stays through a race and a rejoin', () => {
+  let l = play({ t: 'join', slot: 1 });
+  assert.equal(l.seats[0].assist, false);
+  l = lobbyReduce(l, { t: 'assist', slot: 1 });
+  assert.equal(l.seats[0].assist, true);
+  l = lobbyAfterRace(lobbyReduce(lobbyReduce(l, { t: 'leave', slot: 1 }), { t: 'join', slot: 1 }));
+  assert.equal(l.seats[0].assist, true);
+  assert.equal(lobbyReduce(l, { t: 'assist', slot: 1 }).seats[0].assist, false);
 });

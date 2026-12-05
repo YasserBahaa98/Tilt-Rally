@@ -1,0 +1,76 @@
+// Battery Boulevard's props: a toy-block city at night. Buildings with lit windows line the road,
+// giant batteries glow between them, street lamps light the kerbs.
+import * as THREE from 'three';
+import type { Track } from '../../sim/track.ts';
+import { merge, paint, rbox } from '../geo.ts';
+import { TOON, toon } from '../style.ts';
+import { TEX } from '../textures.ts';
+import type { Ground } from './ground.ts';
+import { bushGeo, propKit } from './props.ts';
+
+const TOY = [0xe53b2c, 0x2a9df4, 0xffc61a, 0x9b5de5, 0x2bb673, 0xff7a1a, 0xff5fa2];
+
+export function buildCityProps(track: Track, ground: Ground, quality: 'low' | 'high') {
+  const group = new THREE.Group();
+  const k = propKit(track, ground, quality, group);
+  k.fences(0x2ad8ff, 0x1d1b2e, 0x3a3550);
+  k.arch({ pillar: 0x9b5de5, trim: 0x2ad8ff, beam: '#1d1b2e', text: '#ffe14d' });
+
+  // Buildings: toy blocks of all sizes in bright colours, windows lit from inside.
+  const lit = toon({ color: 0xffffff });
+  lit.emissive.set(0xffffff);
+  lit.emissiveMap = TEX.windows();
+  const blocks: THREE.Matrix4[] = [], colors: THREE.Color[] = [];
+  for (let s = 0; s < k.L; s += 13 / k.dense) for (const side of [-1, 1]) {
+    if (k.rnd() < 0.2) continue;
+    const l = side * (k.wall + 10 + k.rnd() * 24), p = k.spot(s + k.rnd() * 6, l);
+    if (!k.clear(p.x, p.z, 8)) continue;
+    const w = 8 + k.rnd() * 10, h = 10 + k.rnd() * 34;
+    blocks.push(k.mat(p.x, p.y + h / 2 - 0.5, p.z, Math.atan2(p.p.tx, p.p.tz), new THREE.Vector3(w, h, w * (0.8 + k.rnd() * 0.4))));
+    colors.push(new THREE.Color(TOY[(k.rnd() * TOY.length) | 0]).multiplyScalar(0.8));
+  }
+  k.instanced(rbox(1, 1, 1, 0.12, 2), lit, blocks, colors, 0.02);
+  k.blocks(TOY, TOY, () => true, quality === 'high' ? 40 : 22, 1.4, lit);
+
+  // Giant batteries: a coloured can, a silver top, and a glowing charge band.
+  const can = merge([
+    paint(new THREE.CylinderGeometry(3, 3, 16, 20).translate(0, 8, 0), 0x2a2b36),
+    paint(new THREE.CylinderGeometry(3.05, 3.05, 5, 20).translate(0, 13, 0), 0xffc61a),
+    paint(new THREE.CylinderGeometry(1.2, 1.2, 1.4, 16).translate(0, 16.7, 0), 0xc9d0dc),
+  ]);
+  const band = new THREE.CylinderGeometry(3.12, 3.12, 1.6, 20).translate(0, 6, 0);
+  const batteries: THREE.Matrix4[] = [];
+  for (let i = 0; i < 9; i++) {
+    const p = k.spot(((i + 0.5) / 9) * k.L, (i % 2 ? 1 : -1) * (k.wall + 7));
+    if (k.clear(p.x, p.z, 3)) batteries.push(k.mat(p.x, p.y - 0.3, p.z, 0, 1 + (i % 3) * 0.25));
+  }
+  k.instanced(can, TOON.solid, batteries, undefined, 0.06);
+  const glow = k.instanced(band, new THREE.MeshBasicMaterial({ color: 0x7dff8a }), batteries, undefined, 0);
+
+  // Street lamps along both kerbs, warm bulbs (they bloom).
+  const posts: THREE.Matrix4[] = [];
+  for (let s = 8; s < k.L; s += 22) for (const side of [-1, 1]) {
+    const p = k.spot(s, side * (k.wall + 1.8));
+    if (k.clear(p.x, p.z, 1)) posts.push(k.mat(p.x, p.p.y, p.z, Math.atan2(p.p.tx, p.p.tz) + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 1));
+  }
+  k.instanced(merge([
+    paint(new THREE.CylinderGeometry(0.12, 0.16, 6, 8).translate(0, 3, 0), 0x2a2b36),
+    paint(new THREE.CylinderGeometry(0.06, 0.06, 1.6, 6).rotateZ(Math.PI / 2).translate(0.8, 6, 0), 0x2a2b36),
+  ]), TOON.solid, posts, undefined, 0);
+  k.instanced(new THREE.SphereGeometry(0.38, 10, 8).translate(1.55, 5.85, 0), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }), posts, undefined, 0);
+
+  // Little parks: round bushes between the blocks.
+  const bushes: THREE.Matrix4[] = [];
+  for (let s = 4; s < k.L; s += 9 / k.dense) for (const side of [-1, 1]) {
+    const p = k.spot(s + k.rnd() * 4, side * (k.wall + 3.5 + k.rnd() * 4));
+    if (k.clear(p.x, p.z, 2) && ground.sand(p.x, p.z) > 0.4) bushes.push(k.mat(p.x, p.y - 0.2, p.z, k.rnd() * 6, 0.7 + k.rnd() * 0.5));
+  }
+  k.instanced(bushGeo(), TOON.solid, bushes, undefined, 0.05);
+
+  const glowMat = glow.material as THREE.MeshBasicMaterial;
+  return {
+    group,
+    update(t: number) { glowMat.color.setHSL(0.36, 1, 0.55 + Math.sin(t * 2) * 0.12); },
+  };
+}
+

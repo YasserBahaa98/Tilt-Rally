@@ -11,7 +11,10 @@ export interface TrackDef {
   shoulder: number; // drivable off-road strip beyond each road edge, before the wall
   itemRows: number[]; // fractions of lap length (0..1) where a row of item cubes sits
   props: { kind: 'palm' | 'rock' | 'hut'; every: number; offset: number }[]; // instanced along both sides
+  /** Surface zones: boost pads, ice, conveyor belts, lava. from/to: lap fractions (to < from wraps); lat: lateral range, default the road (lava: wall to wall). */
+  zones?: { kind: ZoneKind; from: number; to: number; lat?: [number, number] }[];
 }
+export type ZoneKind = 'boost' | 'ice' | 'belt' | 'lava';
 /** (tx, tz) is the unit tangent in the ground plane; s is the distance along the lap. */
 export interface Sample { x: number; y: number; z: number; tx: number; tz: number; s: number }
 /** lateral: + is right of travel. The right of travel is (-tz, tx) with y up, as in three.js. */
@@ -24,6 +27,7 @@ export interface Track {
   wall: number;
   project(x: number, z: number, hint?: number): Projection;
   at(s: number): Sample;
+  zoneAt(s: number, lateral: number): ZoneKind | null;
 }
 
 const WINDOW = 40;
@@ -72,5 +76,18 @@ export function buildTrack(def: TrackDef): Track {
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, tx: tx / tl, tz: tz / tl, s: w };
   }
 
-  return { def, samples, length, halfWidth, wall: halfWidth + def.shoulder, project, at };
+  const wall = halfWidth + def.shoulder;
+  function zoneAt(s: number, lateral: number): ZoneKind | null {
+    const zs = def.zones;
+    if (!zs) return null;
+    const f = (((s / length) % 1) + 1) % 1;
+    for (const z of zs) {
+      const inS = z.from <= z.to ? f >= z.from && f <= z.to : f >= z.from || f <= z.to;
+      const [lo, hi] = z.lat ?? (z.kind === 'lava' ? [-wall - 1, wall + 1] : [-halfWidth, halfWidth]);
+      if (inS && lateral >= lo && lateral <= hi) return z.kind;
+    }
+    return null;
+  }
+
+  return { def, samples, length, halfWidth, wall, project, at, zoneAt };
 }

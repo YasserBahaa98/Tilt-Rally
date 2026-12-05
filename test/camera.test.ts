@@ -18,3 +18,14 @@ test('wide 2-player views keep the horizontal view under ~100° (no fish-eye str
   square.update(k, k, false, 1 / 60);
   assert.ok(square.camera.fov >= 63, 'normal views keep their vertical FOV (64° at rest)');
 });
+
+test('letting go of Look back puts the camera straight back behind the kart (no swoop through it)', () => {
+  const t = circleTrack(), k = spawnKart(t, 10, 0);
+  const cam = new ChaseCam();
+  cam.setAspect(16 / 9);
+  for (let i = 0; i < 30; i++) cam.update(k, k, false, 1 / 60);
+  const behind = cam.camera.position.clone();
+  for (let i = 0; i < 30; i++) cam.update(k, k, true, 1 / 60);
+  cam.update(k, k, false, 1 / 60);
+  assert.ok(cam.camera.position.distanceTo(behind) < 0.3, `${cam.camera.position.distanceTo(behind).toFixed(2)} m off`);
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HIT_SPIN, bucket, fire, placeBoxes, rollItem, stepShots, type Shot } from '../src/sim/items.ts';
+import { HIT_SPIN, ODDS, bucket, fire, placeBoxes, rollItem, stepShots, type Shot } from '../src/sim/items.ts';
 import { spawnKart } from '../src/sim/kart.ts';
 import { makeRng } from '../src/sim/rng.ts';
 import { buildTrack } from '../src/sim/track.ts';
@@ -19,7 +19,8 @@ test('rollItem follows the odds for the back of the pack, and is seeded', () => 
   const rng = makeRng(7);
   let nitro = 0;
   for (let i = 0; i < 10_000; i++) if (rollItem(6, 6, rng).kind === 'nitro') nitro++;
-  assert.ok(Math.abs(nitro / 10_000 - 0.6) < 0.03, `nitro share ${nitro / 10_000}`);
+  const want = (ODDS.back.nitro ?? 0) / Object.values(ODDS.back).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(nitro / 10_000 - want) < 0.03, `nitro share ${nitro / 10_000}, want ${want}`);
   const a = makeRng(9), b = makeRng(9);
   for (let i = 0; i < 20; i++) assert.deepEqual(rollItem(3, 6, a), rollItem(3, 6, b));
 });

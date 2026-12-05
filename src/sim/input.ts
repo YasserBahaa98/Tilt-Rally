@@ -18,6 +18,7 @@ const SMOOTH = 1 - Math.exp(-DT / 0.05); // 50 ms time constant
 export class SteerFilter {
   private v = 0;
   next(raw: number): number {
+    if (!Number.isFinite(raw)) raw = 0; // a garbled reading never sticks
     const a = Math.abs(raw);
     const target = a < DEADZONE ? 0 : (Math.sign(raw) * (Math.min(1, a) - DEADZONE)) / (1 - DEADZONE);
     this.v += (target - this.v) * SMOOTH;
@@ -47,4 +48,20 @@ export function autopilot(k: KartState, track: Track): Input {
   const raw = -diff * 2;
   // Lift only when moving: at a standstill there's no grip to turn without gas.
   return { ...NEUTRAL, gas: Math.abs(raw) < 1.2 || k.speed < 8, steer: Math.max(-1, Math.min(1, raw)) };
+}
+
+/** Assist (per player, for newcomers): near a wall and heading into it, steering is pulled back
+ *  toward the road; steering away is never overridden. Speed is capped a little under top, so
+ *  assisted driving can't match skilled driving. */
+export function applyAssist(input: Input, k: KartState, track: Track, v: { top: number }): Input {
+  let { steer, gas } = input;
+  const p = track.at(k.s), side = Math.sign(k.lateral);
+  const rel = Math.atan2(Math.sin(k.heading - Math.atan2(p.tx, p.tz)), Math.cos(k.heading - Math.atan2(p.tx, p.tz)));
+  const intoWall = side * -rel > 0; // right steer lowers heading: on the right side, heading below the road's = toward the wall
+  if (Math.abs(k.lateral) > track.halfWidth * 0.55 && intoWall && Math.sign(steer) !== -side) {
+    const want = -side * Math.min(1, 0.4 + Math.abs(rel) * 2);
+    steer = steer + (want - steer) * 0.6;
+  }
+  if (k.boost === 0 && k.speed > v.top * 0.94) gas = false; // boosts (nitro, mini-turbos, pads) still work
+  return { ...input, steer, gas };
 }

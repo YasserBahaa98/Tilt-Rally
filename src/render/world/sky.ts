@@ -5,26 +5,28 @@ import { makeRng } from '../../sim/rng.ts';
 import { at, merge, paint, shade } from '../geo.ts';
 import { TOON, outlineProp, toon } from '../style.ts';
 import { drawFace } from '../textures.ts';
+import type { SkyTheme } from './theme.ts';
 
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
 export const HORIZON = 0xd2efff;
 
-function dome(): THREE.Mesh {
+function dome(t: SkyTheme): THREE.Mesh {
+  const c = (n: number) => new THREE.Color(n);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sun: { value: SUN_DIR } },
+    uniforms: { sun: { value: SUN_DIR }, top: { value: c(t.top) }, mid: { value: c(t.mid) }, low: { value: c(t.low) }, sunCol: { value: c(t.sun) }, glow: { value: t.glow }, stars: { value: t.stars ? 1 : 0 } },
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
     fragmentShader: `
-      uniform vec3 sun; varying vec3 vDir;
+      uniform vec3 sun; uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 sunCol; uniform float glow; uniform float stars; varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
-        vec3 top = vec3(0.17, 0.52, 0.93), mid = vec3(0.47, 0.76, 0.98), low = vec3(0.82, 0.94, 1.0);
         vec3 col = h > 0.0 ? mix(low, mid, smoothstep(0.0, 0.18, h)) : low;
         col = mix(col, top, smoothstep(0.18, 0.75, h));
         float s = max(dot(d, sun), 0.0);
-        col += vec3(1.0, 0.92, 0.7) * (pow(s, 12.0) * 0.25 + pow(s, 90.0) * 0.6);
-        col = mix(col, vec3(1.0, 0.99, 0.9), smoothstep(0.9975, 0.9985, s));
+        col += sunCol * glow * (pow(s, 12.0) * 0.25 + pow(s, 90.0) * 0.6);
+        col = mix(col, sunCol * 1.1, smoothstep(0.9975, 0.9985, s));
+        if (stars > 0.5) { vec3 q = floor(d * 140.0); float r = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453); col += vec3(step(0.9965, r)) * smoothstep(0.05, 0.3, h) * 0.9; }
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -48,15 +50,15 @@ function cloudGeo(rnd: () => number): THREE.BufferGeometry {
   return merge(parts);
 }
 
-export function buildSky(center: THREE.Vector3, quality: 'low' | 'high') {
+export function buildSky(center: THREE.Vector3, quality: 'low' | 'high', theme: SkyTheme, islandsOn: boolean) {
   const group = new THREE.Group();
-  group.add(dome());
+  group.add(dome(theme));
   const rnd = makeRng(77);
 
   // Clouds: one geometry, instanced in a ring, drifting around it.
   const geo = cloudGeo(rnd);
-  const count = quality === 'high' ? 40 : 24;
-  const clouds = new THREE.InstancedMesh(geo, toon({ vertexColors: true, emissive: 0x4a5a70 }), count);
+  const count = Math.max(1, Math.round((quality === 'high' ? 40 : 24) * theme.clouds));
+  const clouds = new THREE.InstancedMesh(geo, toon({ vertexColors: true, emissive: theme.cloudTint }), count);
   const ring = Array.from({ length: count }, () => ({ a: rnd() * Math.PI * 2, r: 320 + rnd() * 380, y: 70 + rnd() * 110, s: 9 + rnd() * 12, spin: rnd() * Math.PI }));
   clouds.frustumCulled = false;
   group.add(clouds);
@@ -85,7 +87,7 @@ export function buildSky(center: THREE.Vector3, quality: 'low' | 'high') {
   const faceTex = new THREE.CanvasTexture(faceCanvas);
   faceTex.colorSpace = THREE.SRGBColorSpace;
   const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false, fog: false });
-  const faces = [0, 13, 27].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), faceMat); group.add(m); return m; });
+  const faces = (theme.faces ? [0, 13, 27] : []).map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), faceMat); group.add(m); return m; });
   const toCenter = new THREE.Vector3(), up = new THREE.Vector3();
 
   // Floating islands on the horizon: rock underside, grass top, a palm.
@@ -102,7 +104,7 @@ export function buildSky(center: THREE.Vector3, quality: 'low' | 'high') {
   }
   const islands = new THREE.Mesh(merge(isl), TOON.solid);
   outlineProp(islands, 0.6);
-  group.add(islands);
+  if (islandsOn) group.add(islands);
 
   return {
     group,

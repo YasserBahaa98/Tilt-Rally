@@ -6,6 +6,7 @@ import { COUNTDOWN, type Racer } from './sim/race.ts';
 import { VEHICLES } from './sim/vehicles.ts';
 import { COURSES } from './tracks/index.ts';
 import { fmtTime } from './render/hud.ts';
+import { CUP_POINTS, type Totals } from './cup.ts';
 
 export const seatColor = (slot: number, colors: string[]) => (slot >= 201 ? colors[(slot - 201) % colors.length] : slot >= 101 ? (slot === 101 ? '#ffffff' : '#9aa0a6') : colors[slot - 1]);
 export const seatName = (slot: number) => (slot >= 201 ? `CPU${slot - 200}` : slot >= 101 ? `K${slot - 100}` : `P${slot}`);
@@ -56,7 +57,7 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
   head.append(el('h2', 'title chunky', 'GARAGE'), side);
   const grid = el('div', 'seats');
   const go = el('div', 'go chunky');
-  box.append(head, grid, go, hints(['Tilt', 'Pick kart'], ['Gas', 'Ready'], ['Brake', 'Not ready']));
+  box.append(head, grid, go, hints(['Tilt', 'Pick kart'], ['Drift', 'Assist'], ['Gas', 'Ready'], ['Brake', 'Not ready']));
   root.append(box);
   let shown: Lobby | null = null, goText = '';
   const stages = new Map<number, HTMLElement>();
@@ -81,7 +82,9 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
         info.append(el('div', 'name chunky', `◀ ${v.name} ▶`),
           bar('Speed', (v.top - 22) / 12), bar('Accel', v.accel / 16), bar('Handling', v.turn / 2.6), bar('Weight', v.weight / 1.3),
           el('div', 'state chunky', s.connected ? (s.ready ? 'READY!' : 'press Gas') : 'reconnecting…'));
-        card.append(el('div', 'who chunky', seatName(s.slot)), stage, info);
+        const who = el('div', 'who chunky', seatName(s.slot));
+        if (s.assist) who.append(el('span', 'assist', 'ASSIST')); // gentle steering help, a little less top speed
+        card.append(who, stage, info);
         return card;
       }));
     },
@@ -105,19 +108,22 @@ export function mountTracks(root: HTMLElement) {
       const key = `${m.track}:${m.laps}:${picker?.name}`;
       if (key === shown) return;
       shown = key;
-      const c = COURSES[m.track];
+      const isCup = m.track === COURSES.length;
+      const c = COURSES[Math.min(m.track, COURSES.length - 1)];
       who.textContent = picker ? `${picker.name} picks` : '';
       who.style.color = picker?.color ?? '#fff';
-      name.textContent = c.name;
-      blurb.textContent = c.blurb;
-      const length = c.def ? `${Math.round(lengthOf(c.def.points))} m` : '—';
-      stats.replaceChildren(...[['Length', length], ['Jumps', String(c.jumps)], ['Tricky', '★'.repeat(c.trick) + '☆'.repeat(5 - c.trick)]].map(([k, v]) => { const d = el('div', ''); d.append(el('span', '', k), el('b', '', v)); return d; }));
+      name.textContent = isCup ? 'Wind-Up Cup' : c.name;
+      blurb.textContent = isCup ? 'All four courses in a row. Points for every finish, and a podium at the end.' : c.blurb;
+      const total = COURSES.reduce((sum, x) => sum + (x.def ? lengthOf(x.def.points) : 0), 0);
+      const rows = isCup ? [['Courses', String(COURSES.length)], ['Length', `${(total / 1000).toFixed(1)} km`], ['Points', CUP_POINTS.slice(0, 3).join('-') + '…']]
+        : [['Length', c.def ? `${Math.round(lengthOf(c.def.points))} m` : '—'], ['Jumps', String(c.jumps)], ['Tricky', '★'.repeat(c.trick) + '☆'.repeat(5 - c.trick)]];
+      stats.replaceChildren(...rows.map(([k, v]) => { const d = el('div', ''); d.append(el('span', '', k), el('b', '', v)); return d; }));
       laps.replaceChildren(el('span', '', 'LAPS'), ...LAP_CHOICES.map((n) => el('b', n === m.laps ? 'on' : '', String(n))));
       row.replaceChildren(...COURSES.map((x, i) => {
         const card = el('div', 'course' + (i === m.track ? ' on' : '') + (x.def ? '' : ' soon'));
         card.append(el('b', 'chunky', x.name), el('span', '', x.def ? '' : 'Coming soon'));
         return card;
-      }));
+      }), (() => { const card = el('div', 'course cup' + (isCup ? ' on' : '')); card.append(el('b', 'chunky', '🏆 Wind-Up Cup'), el('span', '', 'all four')); return card; })());
     },
     destroy: () => box.remove(),
   };
@@ -130,12 +136,14 @@ function lengthOf(points: [number, number, number][]): number {
   return d * 1.04;
 }
 
-export function mountResults(root: HTMLElement, colors: string[]) {
+/** cup: during a cup, the race number, running totals and overall order (the final shows the cup podium). */
+export function mountResults(root: HTMLElement, colors: string[], cup?: { race: number; of: number; totals: Totals; order: number[]; final: boolean }) {
   const box = el('div', 'screen results');
   const stage = el('div', 'stage podium');
   const list = el('div', 'standings');
   const hint = el('p', 'hint chunky');
-  box.append(el('h2', 'title chunky', 'RESULTS'), stage, list, hint);
+  const title = !cup ? 'RESULTS' : cup.final ? 'WIND-UP CUP: FINAL STANDINGS' : `RACE ${cup.race} OF ${cup.of}`;
+  box.append(el('h2', 'title chunky', title), stage, list, hint);
   const confetti = el('div', 'confetti');
   for (let i = 0; i < 60; i++) {
     const c = el('i', '');
@@ -151,6 +159,18 @@ export function mountResults(root: HTMLElement, colors: string[]) {
     render(standings: Racer[], canLeave: boolean) {
       if (canLeave === shown) return;
       shown = canLeave;
+      if (cup) {
+        // Cup: everyone by points so far, with what this race earned them.
+        const earned = new Map(standings.map((r, i) => [r.seat, CUP_POINTS[i] ?? 0]));
+        list.replaceChildren(...cup.order.map((seat, i) => {
+          const row = el('div', 'row cuprow');
+          row.style.setProperty('--c', seatColor(seat, colors));
+          row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(seat)), el('span', 'veh', `+${earned.get(seat) ?? 0}`), el('span', 'time chunky', `${cup.totals[seat] ?? 0} pts`));
+          return row;
+        }));
+        hint.textContent = !canLeave ? '' : cup.final ? 'Press Gas to go back to the garage' : 'Press Gas for the next course';
+        return;
+      }
       list.replaceChildren(...standings.map((r, i) => {
         const row = el('div', 'row');
         row.style.setProperty('--c', seatColor(r.seat, colors));
