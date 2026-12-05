@@ -18,7 +18,7 @@ export const BOX_RESPAWN = 180; // ticks
 const NITRO = 1.2; // seconds of boost
 const ORB_SPEED = 30, ORB_LIFE = 360, ORB_GRACE = 20, ORB_RADIUS = 1.6;
 const MINE_ARM = 30, MINE_RADIUS = 1.8;
-const DRONE_SPEED = 56, DRONE_LIFE = 480, DRONE_RADIUS = 1.8;
+const DRONE_SPEED = 64, DRONE_LIFE = 480, DRONE_RADIUS = 1.8;
 export const SHIELD = 8, EMP_RADIUS = 12, EMP_SLOW = 1.5, MAGNET = 120, SURGE = 4; // seconds, metres, seconds, ticks, seconds
 
 /** Place 1 = front; the last third (rounded up) = back; a solo racer is mid. */
