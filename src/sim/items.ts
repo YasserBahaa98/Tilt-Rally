@@ -76,6 +76,7 @@ function onLane(s: Shot, track: Track, inset = 0) {
 
 /** Hit a kart: a shield soaks it up (and goes), otherwise a spin-out. Returns whether it landed. */
 export function hitKart(k: KartState): boolean {
+  if (k.guard > 0) return false; // just back from the lava: untouchable
   if (k.shield > 0) { k.shield = 0; return false; }
   k.spin = HIT_SPIN;
   k.speed *= 0.3;

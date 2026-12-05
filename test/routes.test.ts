@@ -90,13 +90,14 @@ test('a no-walls branch: drive off the edge and you fall, then go back to the ma
   assert.ok(Math.abs(back!.lateral) < 1);
 });
 
-test('a no-walls branch over lava: falling off is a lava respawn (back up to speed)', () => {
+test('a no-walls branch over lava: falling off is a lava respawn (on the main road, from a stop, guarded)', () => {
   const t = branched({ edge: 'drop', rise: 3, lava: true });
   const k = spawnKart(t, 400, mid(t, 400));
   k.route = 1; k.y = t.at(400).y + 3; k.speed = 20; k.heading -= 0.8;
   for (let i = 0; i < 120; i++) { const s0 = k.s; stepKart(k, { ...NEUTRAL, gas: true }, v, t); if (k.s < s0 - 5) break; }
-  assert.equal(k.speed, v.top);
-  assert.ok(k.boost > 0);
+  assert.equal(k.route, 0);
+  assert.ok(k.speed < 1, `from a stop (${k.speed.toFixed(1)})`);
+  assert.ok(k.guard > 2.9);
 });
 
 test('lap distance on a branch is the main road\'s: it keeps climbing through the branch', () => {

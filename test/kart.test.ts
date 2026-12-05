@@ -210,3 +210,17 @@ test('at top speed a kart turns about half as tightly as it did in milestone 1',
   const oldRadius = 28.5 / (2.3 * (1 - 0.35)); // milestone 1 buggy at its top speed: about 19 m
   assert.ok(radius > oldRadius * 1.7 && radius < oldRadius * 2.4, `radius ${radius.toFixed(1)} m vs ${oldRadius.toFixed(1)} m`);
 });
+
+test('starting a drift with a light steer eases in: no sharper than full normal steering at first (no dive into the wall)', () => {
+  const t = straightTrack();
+  const turn = (input: Input) => {
+    const k = spawnKart(t, 300, 0);
+    k.speed = v.top;
+    const h0 = k.heading;
+    for (let i = 0; i < 18; i++) { stepKart(k, input, v, t); k.speed = v.top; }
+    return Math.abs(k.heading - h0);
+  };
+  const fullGrip = turn({ ...NEUTRAL, gas: true, steer: 1 });
+  const lightDrift = turn({ ...NEUTRAL, gas: true, steer: 0.3, drift: true });
+  assert.ok(lightDrift < fullGrip * 0.9, `light drift ${lightDrift.toFixed(3)} vs full grip ${fullGrip.toFixed(3)} rad`);
+});
