@@ -70,7 +70,12 @@ function applyStep(s: Step) {
   LOOK.flatSea = s.cut >= 3;
   // Dropping to Low swaps in a world with fewer props and no scenery outlines (a one-off hitch).
   // Build the new world before freeing the old one (shared shaders stay compiled), and don't judge the hitch frames.
-  if (world.quality !== s.quality) { const old = world; world = buildWorld(track, scene, s.quality); old.dispose(); }
+  if (world.quality !== s.quality) {
+    const old = world;
+    world = buildWorld(track, scene, s.quality);
+    old.dispose();
+    if (cams[0]) warmUp(scene, cams[0].camera);
+  }
   raceFrames = Math.min(raceFrames, 180);
 }
 applyStep(step);
@@ -266,10 +271,31 @@ function startRace() {
   raceFrames = 0;
   // Compile every shader now (orbs, mines, flames, sparks...), not mid-race the first time one shows up.
   renderer.compile(scene, cams[0].camera);
+  warmUp(scene, cams[0].camera);
   hud = mountHud(ui, track);
   // Each engine is panned by its view's screen column.
   const rects = layout(race.racers.length, innerWidth, innerHeight);
   raceAudio = makeRaceAudio(audio, race.racers.length, (i) => (rects[i] ? ((rects[i].x + rects[i].w / 2) / innerWidth * 2 - 1) * 0.7 : 0));
+}
+
+// Draw everything once into a scrap target, hidden and off-screen things too (shields, drones, sparks, the far
+// side of the course): otherwise each uploads and builds its GPU draw state mid-race the first time it shows,
+// a 40-140 ms freeze on the UHD 770.
+function warmUp(root: THREE.Object3D, camera: THREE.Camera) {
+  const undo: (() => void)[] = [];
+  root.traverse((o) => {
+    const im = o as THREE.InstancedMesh, g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry | undefined;
+    if (!o.visible) { o.visible = true; undo.push(() => (o.visible = false)); }
+    if (o.frustumCulled) { o.frustumCulled = false; undo.push(() => (o.frustumCulled = true)); }
+    if (im.isInstancedMesh && im.count === 0) { im.count = 1; undo.push(() => (im.count = 0)); }
+    if (g?.isInstancedBufferGeometry && g.instanceCount === 0) { g.instanceCount = 1; undo.push(() => (g.instanceCount = 0)); }
+  });
+  const rt = new THREE.WebGLRenderTarget(16, 16);
+  renderer.setRenderTarget(rt);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  rt.dispose();
+  for (const f of undo) f();
 }
 
 function endRace() {
