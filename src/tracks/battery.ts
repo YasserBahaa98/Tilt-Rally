@@ -1,6 +1,6 @@
 import type { TrackDef } from '../sim/track.ts';
 
-// Battery Boulevard: a toy city at night. Long boulevards with glowing boost pads, square city
+// Battery Boulevard: a neon city at night. Long boulevards with glowing boost pads, square city
 // corners, a hump-backed bridge and a chicane between the battery towers.
 export const battery: TrackDef = {
   id: 'battery',

@@ -47,13 +47,12 @@ const hints = (...h: [key: string, label: string][]) => {
 export function mountTitle(root: HTMLElement, qr: HTMLElement) {
   const box = el('div', 'screen title-screen');
   const logo = el('h1', 'logo chunky');
-  const toy = ['#ff4d3d', '#ffc61a', '#2bb673', '#2a9df4', '#ffffff', '#ff7a1a', '#ffc61a', '#9b5de5', '#2bb673', '#ff5fa2'];
-  'TILT RALLY'.split('').forEach((c, i) => { const s = el('span', '', c === ' ' ? ' ' : c); s.style.setProperty('--i', String(i)); s.style.setProperty('--c', toy[i]); logo.append(s); });
+  logo.append(el('span', 'w1', 'TILT'), el('span', 'w2', 'RALLY'));
   const join = el('div', 'join');
   join.append(qr, el('p', 'hint', 'Scan with your iPhone camera, open in Safari, tap Start.'));
   const press = btn('div', 'press chunky', 'Press Gas or click to start', 'start');
   const seats = el('div', 'chips');
-  box.append(logo, el('p', 'tagline chunky', 'Wind-Up Isles Grand Prix'), join, press, seats, gear(), hints(['Gas', 'Start'], ['Tilt', 'Steer']));
+  box.append(logo, el('p', 'tagline chunky', 'Island Grand Prix'), join, press, seats, gear(), hints(['Gas', 'Start'], ['Tilt', 'Steer']));
   root.append(box);
   let shown = '';
   return {
@@ -144,7 +143,7 @@ export function mountTracks(root: HTMLElement) {
       const c = COURSES[Math.min(m.track, COURSES.length - 1)];
       who.textContent = picker ? `${picker.name} picks` : '';
       who.style.color = picker?.color ?? '#fff';
-      name.textContent = isCup ? 'Wind-Up Cup' : c.name;
+      name.textContent = isCup ? 'Grand Cup' : c.name;
       blurb.textContent = isCup ? 'All four courses in a row. Points for every finish, and a podium at the end.' : c.blurb;
       const total = COURSES.reduce((sum, x) => sum + (x.def ? lengthOf(x.def.points) : 0), 0);
       const rows = isCup ? [['Courses', String(COURSES.length)], ['Length', `${(total / 1000).toFixed(1)} km`], ['Points', CUP_POINTS.slice(0, 3).join('-') + '…']]
@@ -157,7 +156,7 @@ export function mountTracks(root: HTMLElement) {
         const card = btn('div', 'course' + (i === m.track ? ' on' : '') + (x.def ? '' : ' soon'), '', 'pick', { i });
         card.append(el('b', 'chunky', x.name), el('span', '', x.def ? '' : 'Coming soon'));
         return card;
-      }), (() => { const card = btn('div', 'course cup' + (isCup ? ' on' : ''), '', 'pick', { i: COURSES.length }); card.append(el('b', 'chunky', '🏆 Wind-Up Cup'), el('span', '', 'all four')); return card; })());
+      }), (() => { const card = btn('div', 'course cup' + (isCup ? ' on' : ''), '', 'pick', { i: COURSES.length }); card.append(el('b', 'chunky', '🏆 Grand Cup'), el('span', '', 'all four')); return card; })());
     },
     destroy: () => box.remove(),
   };
@@ -176,7 +175,7 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
   const stage = el('div', 'stage podium');
   const list = el('div', 'standings');
   const hint = btn('p', 'hint chunky', '', 'continue');
-  const title = !cup ? 'RESULTS' : cup.final ? 'WIND-UP CUP: FINAL STANDINGS' : `RACE ${cup.race} OF ${cup.of}`;
+  const title = !cup ? 'RESULTS' : cup.final ? 'GRAND CUP: FINAL STANDINGS' : `RACE ${cup.race} OF ${cup.of}`;
   box.append(el('h2', 'title chunky', title), stage, list, hint);
   const confetti = el('div', 'confetti');
   for (let i = 0; i < 60; i++) {

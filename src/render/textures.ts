@@ -24,6 +24,7 @@ function canvasTexture(w: number, h: number, paint: Paint, repeat = true): THREE
 const made: THREE.Texture[] = [];
 let aniso = 4;
 /** Anisotropic filtering for every painted texture, now and later (e.g. 16 on High, 2 on Low). */
+export const currentAnisotropy = () => aniso;
 export function setAnisotropy(n: number) {
   if (n === aniso) return;
   aniso = n;
@@ -59,29 +60,29 @@ export const TEX = {
   })),
   kerb: once(() => canvasTexture(128, 32, (g, w, h) => {
     for (let i = 0; i < 2; i++) {
-      g.fillStyle = i ? '#f6f2e8' : '#e53b2c';
+      g.fillStyle = i ? '#efeadf' : '#c23a2a';
       g.fillRect(i * w / 2, 0, w / 2, h);
     }
     g.fillStyle = '#0000002a'; g.fillRect(0, h * 0.8, w, h * 0.2); // shaded outer lip
     g.fillStyle = '#ffffff33'; g.fillRect(0, 0, w, h * 0.12);
   })),
   sand: once(() => canvasTexture(256, 256, (g, w, h, rnd) => {
-    g.fillStyle = '#f0d49a'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#e2bf7f'; g.lineWidth = 3;
+    g.fillStyle = '#e4cc9a'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#d3b680'; g.lineWidth = 3;
     for (let y = 0; y < h; y += 22) { // gentle ripples, periodic across the tile
       g.beginPath();
       for (let x = 0; x <= w; x += 8) g.lineTo(x, y + Math.sin((x / w) * Math.PI * 4 + y) * 4);
       g.stroke();
     }
-    speckle(g, w, h, rnd, 1200, ['#f7e2b5', '#e0bd80', '#d8b16f'], [0.5, 1.3]);
+    speckle(g, w, h, rnd, 1200, ['#efdcb4', '#d2b482', '#c8a873'], [0.5, 1.3]);
   })),
   grass: once(() => canvasTexture(256, 256, (g, w, h, rnd) => {
-    g.fillStyle = '#6cc24a'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, rnd, 260, ['#5db33d', '#7dd158', '#63b944'], [5, 14]);
-    speckle(g, w, h, rnd, 1800, ['#4f9e33', '#8ee06a', '#5aad3b'], [0.6, 1.5]);
-    for (let i = 0; i < 26; i++) { // tiny flowers
+    g.fillStyle = '#5a9440'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, rnd, 260, ['#4e8738', '#679f4a', '#538c3b'], [5, 14]);
+    speckle(g, w, h, rnd, 1800, ['#437a2f', '#76ad57', '#4d8636'], [0.6, 1.5]);
+    for (let i = 0; i < 14; i++) { // a few wild flowers
       const x = rnd() * w, y = rnd() * h;
-      g.fillStyle = ['#ffffff', '#ffe14d', '#ff7fae', '#ffffff'][(rnd() * 4) | 0];
+      g.fillStyle = ['#f1eee4', '#e8c95a', '#f1eee4'][(rnd() * 3) | 0];
       for (let p = 0; p < 4; p++) dot(g, w, h, x + Math.cos(p * 1.57) * 2, y + Math.sin(p * 1.57) * 2, 1.6);
       g.fillStyle = '#ffb703'; dot(g, w, h, x, y, 1.1);
     }
@@ -127,10 +128,10 @@ export const TEX = {
     g.fillStyle = '#6e6266'; g.fillRect(0, 0, w, h);
     speckle(g, w, h, rnd, 1600, ['#5f5458', '#7c7074', '#66595d'], [0.6, 1.8]);
   })),
-  /** Lit windows for toy-city blocks (emissive map): a grid, some lit warm, some dark. */
+  /** Lit windows for city towers (emissive map): a grid, some lit warm, some dark. */
   windows: once(() => canvasTexture(128, 128, (g, w, h, rnd) => {
     g.fillStyle = '#000000'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) if (rnd() < 0.6) { g.fillStyle = ['#ffd84d', '#ffe9a8', '#7df9ff', '#ff9fd8'][(rnd() * 4) | 0]; g.fillRect(x * 32 + 8, y * 16 + 4, 16, 9); }
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) if (rnd() < 0.5) { g.fillStyle = ['#f6c96a', '#fff0c8', '#cfe2ff', '#f6c96a'][(rnd() * 4) | 0]; g.fillRect(x * 32 + 8, y * 16 + 4, 16, 9); }
   })),
   /** Boost pad: bright chevrons pointing along the track. */
   chevron: once(() => canvasTexture(64, 64, (g, w) => {
@@ -162,7 +163,7 @@ export const TEX = {
     }
     g.closePath(); g.fillStyle = '#ffffff'; g.fill();
   }, false)),
-  /** The robots' screen faces: a 4x2 sheet of 128px cells, one expression per cell. */
+  /** The drivers' portraits (HUD place badge): a 4x2 sheet of 128px cells, one expression per cell. */
   faces: once(() => {
     const t = canvasTexture(512, 256, (g) => {
       for (const [e, [c, r]] of Object.entries(FACE_CELL)) drawFace(g, c * 128, r * 128, e as Expression);
@@ -171,33 +172,43 @@ export const TEX = {
   }),
 };
 
-/** One face, drawn into a 128px cell: glowing cyan features on a dark screen. */
+/** One driver portrait, drawn into a 128px cell: a helmet in profile on a dark tile. The mood shows in the
+ *  helmet's tilt and what's around it (motion lines, a glow, a raised glove), never in a face. */
 export function drawFace(g: CanvasRenderingContext2D, x: number, y: number, e: Expression) {
   g.save();
   g.translate(x, y);
-  g.fillStyle = '#12202f'; g.fillRect(0, 0, 128, 128);
-  const glow = e === 'hurt' || e === 'dizzy' ? '#ff6b6b' : e === 'boost' ? '#ffd84d' : e === 'static' ? '#c8f7ff' : '#5ff2ff';
-  g.strokeStyle = g.fillStyle = glow;
-  g.shadowColor = glow; g.shadowBlur = 10;
-  g.lineWidth = 9; g.lineCap = g.lineJoin = 'round';
-  const line = (pts: number[][]) => { g.beginPath(); pts.forEach(([a, b]) => g.lineTo(a, b)); g.stroke(); };
-  const arc = (cx: number, cy: number, r: number, a0: number, a1: number) => { g.beginPath(); g.arc(cx, cy, r, a0, a1); g.stroke(); };
-  const eye = (cx: number, cy: number, rx: number, ry: number) => { g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.fill(); };
-  switch (e) {
-    case 'happy': eye(42, 52, 9, 13); eye(86, 52, 9, 13); arc(64, 72, 22, 0.2, Math.PI - 0.2); break;
-    case 'focus': line([[30, 42], [54, 50]]); line([[98, 42], [74, 50]]); eye(44, 60, 8, 8); eye(84, 60, 8, 8); line([[48, 92], [80, 92]]); break;
-    case 'smirk': line([[32, 54], [54, 54]]); eye(86, 52, 9, 13); line([[44, 90], [66, 94], [88, 82]]); break;
-    case 'dizzy':
-      for (const cx of [42, 86]) { g.beginPath(); for (let a = 0; a < 12; a += 0.3) g.lineTo(cx + Math.cos(a) * a * 1.4, 54 + Math.sin(a) * a * 1.4); g.lineWidth = 5; g.stroke(); }
-      g.lineWidth = 8; line([[40, 96], [52, 90], [64, 96], [76, 90], [88, 96]]); break;
-    case 'boost': line([[30, 46], [52, 56], [30, 64]]); line([[98, 46], [76, 56], [98, 64]]); eye(64, 92, 14, 12); break;
-    case 'hurt': line([[34, 42], [52, 62]]); line([[52, 42], [34, 62]]); line([[76, 42], [94, 62]]); line([[94, 42], [76, 62]]); arc(64, 104, 16, Math.PI + 0.3, -0.3); break;
-    case 'cheer': line([[30, 58], [42, 44], [54, 58]]); line([[74, 58], [86, 44], [98, 58]]); g.beginPath(); g.arc(64, 76, 24, 0, Math.PI); g.closePath(); g.fill(); break;
-    case 'static':
-      g.shadowBlur = 0;
-      for (let i = 0; i < 26; i++) { g.globalAlpha = 0.3 + ((i * 37) % 7) / 10; g.fillRect(8, 8 + i * 4.5, 112 * (0.4 + ((i * 53) % 11) / 18), 2.5); }
-      break;
+  const bg = g.createLinearGradient(0, 0, 0, 128);
+  bg.addColorStop(0, '#2a3344'); bg.addColorStop(1, '#161b26');
+  g.fillStyle = bg; g.fillRect(0, 0, 128, 128);
+  g.lineCap = g.lineJoin = 'round';
+  const lines = (color: string, ys: number[], x0: number, len: number) => {
+    g.strokeStyle = color; g.lineWidth = 5;
+    for (const yy of ys) { g.beginPath(); g.moveTo(x0, yy); g.lineTo(x0 - len, yy); g.stroke(); }
+  };
+  if (e === 'boost') { const r = g.createRadialGradient(64, 66, 10, 64, 66, 64); r.addColorStop(0, '#ffcf4d88'); r.addColorStop(1, '#ffcf4d00'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); lines('#ffcf4d', [44, 66, 88], 30, 22); }
+  if (e === 'focus') lines('#9fb3cc', [52, 80], 26, 16);
+  if (e === 'hurt') { g.fillStyle = '#ff4d4d33'; g.fillRect(0, 0, 128, 128); }
+  const tilt = { happy: 0, focus: 0.18, smirk: -0.28, dizzy: 0.42, boost: 0.12, hurt: 0.5, cheer: -0.3, static: 0.3 }[e];
+  g.translate(68, 70); g.rotate(tilt);
+  // Shell (facing right), with a stripe over the top and a dark chin bar.
+  g.fillStyle = '#e9edf3'; g.strokeStyle = '#0d1018'; g.lineWidth = 6;
+  g.beginPath(); g.ellipse(0, 0, 38, 36, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.strokeStyle = '#c9312e'; g.lineWidth = 8; g.beginPath(); g.arc(0, 0, 30, Math.PI * 1.15, Math.PI * 1.75); g.stroke();
+  // Visor: a dark band across the front with a cool glint.
+  g.fillStyle = '#121a26'; g.beginPath(); g.moveTo(4, -14); g.quadraticCurveTo(40, -16, 39, 4); g.lineTo(10, 6); g.closePath(); g.fill();
+  g.strokeStyle = '#5f84a8'; g.lineWidth = 3; g.beginPath(); g.moveTo(16, -10); g.lineTo(30, -10); g.stroke();
+  g.fillStyle = '#3a4252'; g.beginPath(); g.moveTo(8, 12); g.quadraticCurveTo(34, 12, 32, 26); g.quadraticCurveTo(12, 34, 2, 24); g.closePath(); g.fill();
+  if (e === 'hurt') { g.strokeStyle = '#ff6b6b'; g.lineWidth = 3; g.beginPath(); g.moveTo(14, -12); g.lineTo(20, -4); g.lineTo(16, 2); g.stroke(); }
+  g.restore(); g.save(); g.translate(x, y);
+  g.lineCap = 'round';
+  if (e === 'dizzy') { g.strokeStyle = '#cfd8e6'; g.lineWidth = 4; for (const [cx, a0] of [[30, 3.6], [100, 5.2], [64, 2.6]]) { g.beginPath(); g.arc(cx, cx === 64 ? 18 : 40, 12, a0, a0 + 1.8); g.stroke(); } }
+  if (e === 'smirk') { g.fillStyle = '#ff9f2e'; for (const [px, py] of [[22, 104], [34, 112], [14, 114]]) { g.beginPath(); g.arc(px, py, 4, 0, Math.PI * 2); g.fill(); } }
+  if (e === 'cheer') { // a raised glove beside the helmet
+    g.strokeStyle = '#0d1018'; g.lineWidth = 5; g.fillStyle = '#e9edf3';
+    g.beginPath(); g.roundRect(98, 12, 20, 24, 7); g.fill(); g.stroke();
+    g.fillRect(103, 34, 10, 22); g.strokeRect(103, 34, 10, 22);
   }
+  if (e === 'static') { g.fillStyle = '#8fd8ff'; for (let i = 0; i < 18; i++) { g.globalAlpha = 0.25 + ((i * 37) % 7) / 14; g.fillRect(0, 6 + i * 7, 128 * (0.4 + ((i * 53) % 11) / 18), 2); } }
   g.restore();
 }
 

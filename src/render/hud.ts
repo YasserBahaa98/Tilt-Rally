@@ -1,5 +1,5 @@
 // Per-view race HUD, DOM over the canvas, sized from each view's height so it reads from a sofa:
-// item slot with roulette (top left), lap and timer (top right), place badge with the robot's face
+// item slot with roulette (top left), lap and timer (top right), place badge with the driver's portrait
 // (bottom right), minimap (bottom left), and in 1-2 player views a speedometer and standings strip.
 import { DRIFT_TIERS, driftTier } from '../sim/kart.ts';
 import type { ItemKind } from '../sim/items.ts';
@@ -35,7 +35,7 @@ export const fmtTime = (ticks: number) => {
 };
 
 let facesUrl = '';
-/** The face sheet as an image URL, for CSS sprites of the robots' faces. */
+/** The portrait sheet as an image URL, for CSS sprites of the drivers. */
 export const faceUrl = () => (facesUrl ||= (TEX.faces().image as HTMLCanvasElement).toDataURL());
 
 const el = (cls: string, parent: HTMLElement, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.append(e); return e; };
@@ -120,7 +120,7 @@ export function mountHud(root: HTMLElement, track: Track) {
         const shown = racer.finish !== null ? racer.finish - COUNTDOWN : Math.max(0, t - COUNTDOWN) - (Math.max(0, t - COUNTDOWN) % 6);
         put(v.timer, 'text', big || racer.finish !== null ? fmtTime(shown) : ''); // 3-6 views: no running clock (less clutter, less repainting)
 
-        // Place badge, with the robot's face; bounces when the place changes.
+        // Place badge, with the driver's portrait; bounces when the place changes.
         const done = racer.finish !== null;
         if (put(v.ord, 'text', ORD[racer.place - 1]) && t > COUNTDOWN) bump(v.place);
         put(v.ord, 'color', PLACE_COLORS[racer.place - 1]);

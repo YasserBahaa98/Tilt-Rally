@@ -1,5 +1,5 @@
 // Clockwork Coast's props. Repeated things are instanced (palms, bushes, rocks, fence posts,
-// toy-block hills); one-offs are merged meshes. Everything is seeded, so all views match.
+// distant hills); one-offs are merged meshes. Everything is seeded, so all views match.
 import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
 import type { Sample, Track } from '../../sim/track.ts';
@@ -8,7 +8,7 @@ import { TOON, outlineProp, toon } from '../style.ts';
 import { SEA_Y, type Ground } from './ground.ts';
 
 type Q = 'low' | 'high';
-const BRASS = 0xe0a92a, WOOD = 0xa0703f, WHITE = 0xf6f2e8, RED = 0xe53b2c, INKC = 0x1d1b2e;
+const BRASS = 0xe0a92a, WOOD = 0xa0703f, WHITE = 0xf6f2e8, RED = 0xc23a2a, INKC = 0x1d1b2e;
 
 /** Paint each vertex by a function of its position (for stripes). */
 export function paintBy(g: THREE.BufferGeometry, color: (x: number, y: number, z: number) => number): THREE.BufferGeometry {
@@ -81,21 +81,45 @@ function palmMaterial(time: { value: number }) {
   return m;
 }
 
-function crabGeo(color: number): THREE.BufferGeometry {
-  const parts = [
-    paint(at(new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.3, 0.75, 1.0), 0, 0.55, 0), color),
-    paint(at(new THREE.CylinderGeometry(1.3, 1.25, 0.25, 18).scale(1, 1, 0.77), 0, 0.5, 0), shade(color, -0.12)),
+const NAVY = 0x1f3550, TEAL = 0x1f6f78, STRAW = 0xc4a15e;
+
+/** A beach bar: a thatched hut on a deck, counter and stools facing +z (the road), two parasols. */
+function beachBarGeo(): THREE.BufferGeometry {
+  const roof = new THREE.ConeGeometry(4.4, 1.8, 4, 1).rotateY(Math.PI / 4).scale(1.25, 1, 0.9);
+  const parasol = (x: number, z: number) => [
+    paint(at(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), x, 1.6, z), shade(WOOD, -0.2)),
+    paintBy(at(new THREE.ConeGeometry(1.5, 0.6, 8, 1, true), x, 2.9, z), (px, _y, pz) => (Math.floor((Math.atan2(pz - z, px - x) + Math.PI) / (Math.PI / 4)) % 2 ? NAVY : WHITE)),
   ];
-  for (const s of [-1, 1]) {
-    parts.push(paint(at(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 6), s * 0.35, 1.35, 0.55), shade(color, -0.1))); // eye stalks
-    parts.push(paint(at(new THREE.SphereGeometry(0.2, 10, 8), s * 0.35, 1.7, 0.55), WHITE));
-    parts.push(paint(at(new THREE.SphereGeometry(0.09, 8, 6), s * 0.35, 1.72, 0.72), INKC));
-    parts.push(paint(at(new THREE.CapsuleGeometry(0.16, 0.6, 4, 8), s * 1.4, 0.7, 0.9, 0, 0, s * 1.0), color)); // arm
-    parts.push(paint(at(new THREE.SphereGeometry(0.45, 12, 8).scale(1, 0.8, 1.2), s * 1.85, 1.0, 1.5), shade(color, 0.05))); // claw
-    parts.push(paint(at(new THREE.ConeGeometry(0.15, 0.55, 8), s * 1.7, 1.15, 2.05, 0, Math.PI / 2 + 0.3), shade(color, 0.05)));
-    for (let l = 0; l < 3; l++) parts.push(paint(at(new THREE.CapsuleGeometry(0.09, 0.9, 3, 6), s * 1.45, 0.35, -0.4 + l * 0.45, 0, 0, s * 0.9), shade(color, -0.08)));
-  }
-  return merge(parts);
+  return merge([
+    paint(at(rbox(8, 0.3, 6, 0.08), 0, 0.15, 0), shade(WOOD, -0.12)), // deck
+    paint(at(rbox(5.4, 2.6, 1.6, 0.12), 0, 1.6, -1.6), 0xd9cfbc), // back room
+    paint(at(rbox(5.0, 1.1, 0.8, 0.08), 0, 0.85, 1.2), WOOD), // counter
+    paint(at(rbox(5.3, 0.12, 1.0, 0.04), 0, 1.46, 1.2), shade(WOOD, 0.15)),
+    ...[-2.4, 2.4].flatMap((x) => [-2.2, 2.0].map((z) => paint(at(new THREE.CylinderGeometry(0.1, 0.12, 3.2, 6), x, 1.9, z), shade(WOOD, -0.2)))),
+    paint(at(roof, 0, 4.3, 0), STRAW),
+    paint(at(rbox(3.2, 0.6, 0.1, 0.05), 0, 3.25, 2.1), TEAL), // the sign
+    ...[-1.6, 0, 1.6].flatMap((x) => [
+      paint(at(new THREE.CylinderGeometry(0.25, 0.25, 0.1, 10), x, 1.0, 2.2), NAVY),
+      paint(at(new THREE.CylinderGeometry(0.05, 0.05, 0.85, 5), x, 0.55, 2.2), INKC),
+    ]),
+    ...parasol(-5.2, 1.2), ...parasol(5.2, 0.4),
+  ]);
+}
+
+/** A speedboat pointing +z: white hull with a navy stripe, tinted screen, outboard, and its wake. */
+function speedboatGeo(): THREE.BufferGeometry {
+  const wake = new THREE.BufferGeometry();
+  wake.setAttribute('position', new THREE.Float32BufferAttribute([0, -0.3, -3.2, 2.6, -0.3, -12, -2.6, -0.3, -12], 3));
+  wake.computeVertexNormals();
+  return merge([
+    paint(at(rbox(2.3, 0.9, 5.4, 0.35), 0, 0.2, -0.4), WHITE),
+    paint(at(rbox(2.0, 0.9, 2.0, 0.3).rotateY(Math.PI / 4).scale(0.8, 1, 1), 0, 0.2, 2.3), WHITE), // pointed bow
+    paint(at(rbox(2.35, 0.16, 5.5, 0.06), 0, 0.05, -0.4), NAVY), // stripe
+    paint(at(rbox(2.0, 0.55, 0.1, 0.04), 0, 0.95, 1.2, 0, -0.5), 0x223448), // screen
+    paint(at(rbox(1.6, 0.4, 1.4, 0.15), 0, 0.75, -0.8), 0xc9b79a), // seats
+    paint(at(rbox(0.5, 1.0, 0.5, 0.12), 0, 0.5, -3.3), INKC), // outboard
+    paintBy(wake, () => 0xe8f4f8),
+  ]);
 }
 
 
@@ -124,10 +148,10 @@ function boatGeo(): THREE.BufferGeometry {
   sail.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.9, 0, 0, 6, 0, 0, 0.9, 3.2, 0, 0.9, 0, 0, 0.9, 3.2, 0, 6, 0], 3));
   sail.computeVertexNormals();
   return merge([
-    paint(at(rbox(2.2, 1.0, 5, 0.45), 0, 0.2, 0), RED),
+    paint(at(rbox(2.2, 1.0, 5, 0.45), 0, 0.2, 0), NAVY),
     paint(at(rbox(2.0, 0.2, 4.6, 0.1), 0, 0.72, 0), WHITE),
     paint(at(new THREE.CylinderGeometry(0.08, 0.08, 5.6, 6), 0, 3.4, -0.2), WOOD),
-    paintBy(sail.translate(0, 0, -0.1), (_x, y) => (y > 3.5 ? 0x2a9df4 : WHITE)),
+    paintBy(sail.translate(0, 0, -0.1), (_x, y) => (y > 3.5 && y < 4.1 ? TEAL : WHITE)),
   ]);
 }
 
@@ -141,7 +165,7 @@ function kiteGeo(color: number): THREE.BufferGeometry {
 }
 
 export interface ArchColors { pillar: number; trim: number; beam: string; text: string }
-const COAST_ARCH: ArchColors = { pillar: 0x2a9df4, trim: 0xffc61a, beam: '#e53b2c', text: '#ffe14d' };
+const COAST_ARCH: ArchColors = { pillar: NAVY, trim: 0xd9a423, beam: '#a8322a', text: '#f3e2b0' };
 
 function archGeo(span: number, c: ArchColors): THREE.BufferGeometry {
   return merge([
@@ -172,9 +196,9 @@ function signTexture(colors: ArchColors): THREE.CanvasTexture {
   return t;
 }
 
-export interface Scenery { lighthouse: [number, number]; pier: [number, number]; crabs: number[]; kites: number[]; seaX: number }
+export interface Scenery { lighthouse: [number, number]; pier: [number, number]; bars: number[]; kites: number[]; seaX: number }
 
-/** Shared prop helpers for every course: placement along the track, instancing, fences, the start arch, toy-block hills. */
+/** Shared prop helpers for every course: placement along the track, instancing, fences, the start arch, distant hills. */
 export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.Group) {
   const rnd = makeRng(track.length | 0);
   const L = track.length, wall = track.wall;
@@ -248,7 +272,7 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     }
     group.add(a);
   }
-  /** Rounded toy blocks out in the distance, some stacked (base colours, then top colours). */
+  /** Rounded hill blocks out in the distance, some stacked (base colours, then top colours). */
   function blocks(base: number[], tops: number[], keep: (x: number, z: number) => boolean, count: number, size = 1, mat2?: THREE.Material) {
     const c = new THREE.Vector3(), box = new THREE.Box3().setFromPoints(track.samples.map((p) => new THREE.Vector3(p.x, 0, p.z)));
     box.getCenter(c);
@@ -295,8 +319,8 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
 
   fences(RED, WHITE);
 
-  // Toy-block hills inland, stacked in bright colours.
-  blocks([0x6cc24a, 0x5db33d, 0x7dd158, 0x6cc24a], [0xffc61a, 0x2a9df4, 0xe53b2c, 0x9b5de5], (x) => x >= sc.seaX + 90, quality === 'high' ? 46 : 26);
+  // Grassy hills inland with sandstone outcrops on top.
+  blocks([0x5d7f45, 0x6a8a4e, 0x52713d], [0xb39566, 0x9c8a74, 0xa8885a], (x) => x >= sc.seaX + 90, quality === 'high' ? 46 : 26);
 
   // One-offs.
   const lh = spot(sc.lighthouse[0] * L, sc.lighthouse[1]);
@@ -317,24 +341,28 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   boat.position.copy(boatAt);
   group.add(boat);
 
-  // Giant crabs on the sand, scuttling sideways along the beach.
-  const crabBody = crabGeo(0xff6a3d);
-  const crabs = sc.crabs.map((f, i) => {
-    const c = spot(f * L, (sc.pier[1] > 0 ? 1 : -1) * (wall + 9 + i * 2));
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(crabBody, TOON.solid);
-    outlineProp(body, 0.05);
-    g.add(body);
-    g.scale.setScalar(1.8);
-    g.rotation.y = Math.atan2(-c.p.tz, c.p.tx) + Math.PI / 2; // facing the road, so they scuttle along it
-    group.add(g);
-    return { g, home: new THREE.Vector3(c.x, c.y, c.z), dir: new THREE.Vector3(c.p.tx, 0, c.p.tz), phase: i * 2.1 };
+  // Beach bars on the sand beside the road, facing it.
+  const side = sc.pier[1] > 0 ? 1 : -1, bars: THREE.Matrix4[] = [];
+  for (const [i, f] of sc.bars.entries()) {
+    const c = spot(f * L, side * (wall + 10 + i * 2));
+    if (clear(c.x, c.z, 6)) bars.push(mat(c.x, c.y - 0.1, c.z, Math.atan2(-side * c.p.tz, side * c.p.tx) + Math.PI, 1));
+  }
+  instanced(beachBarGeo(), TOON.solid, bars, undefined, 0.05);
+
+  // Speedboats running up and down the coast offshore.
+  const zs = track.samples.map((p) => p.z), z0 = Math.min(...zs) - 150, span = Math.max(...zs) + 150 - z0;
+  const boatGeoS = speedboatGeo();
+  const boats = [0, 1, 2].map((i) => {
+    const m = new THREE.Mesh(boatGeoS, TOON.solid);
+    outlineProp(m, 0.05);
+    group.add(m);
+    return { m, x: sc.seaX - 70 - i * 45, dir: i % 2 ? -1 : 1, speed: 13 + i * 3, phase: i * 0.37 };
   });
 
   // Kites over the beach.
   const kites = sc.kites.map((f, i) => {
     const k = spot(f * L, (sc.pier[1] > 0 ? 1 : -1) * (wall + 25 + i * 6));
-    const m = new THREE.Mesh(kiteGeo([0x9b5de5, 0xff5fa2, 0x2bb673][i % 3]), toon({ vertexColors: true }));
+    const m = new THREE.Mesh(kiteGeo([TEAL, 0xc9562f, 0x3a4f7a][i % 3]), toon({ vertexColors: true }));
     (m.material as THREE.MeshToonMaterial).side = THREE.DoubleSide;
     m.position.set(k.x, 26 + i * 5, k.z);
     m.scale.setScalar(1.6);
@@ -350,12 +378,10 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
       time.value = t;
       boat.position.y = boatAt.y + Math.sin(t * 1.3) * 0.25;
       boat.rotation.set(Math.sin(t * 1.1) * 0.06, pier.rotation.y + 0.4, Math.sin(t * 0.9) * 0.08);
-      for (const c of crabs) {
-        const w = Math.sin(t * 0.6 + c.phase);
-        c.g.position.copy(c.home).addScaledVector(c.dir, w * 9);
-        c.g.position.y += Math.abs(Math.sin(t * 9 + c.phase)) * 0.15; // little hops as the legs go
-        c.g.rotation.z = Math.sin(t * 9 + c.phase) * 0.06;
-
+      for (const b of boats) {
+        const u = (((t * b.speed) / span + b.phase) % 1 + 1) % 1;
+        b.m.position.set(b.x, SEA_Y + 0.15 + Math.sin(t * 2.3 + b.phase * 9) * 0.12, z0 + (b.dir > 0 ? u : 1 - u) * span);
+        b.m.rotation.set(-0.06, b.dir > 0 ? 0 : Math.PI, Math.sin(t * 1.7 + b.phase * 5) * 0.05);
       }
       for (const k of kites) {
         k.m.position.y = k.y + Math.sin(t * 0.8 + k.phase) * 1.5;
