@@ -24,7 +24,10 @@ export function buildCapsules(scene: THREE.Object3D) {
   const icon = new THREE.InstancedMesh(iconGeo, new THREE.MeshBasicMaterial({ map: TEX.capsule(), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, toneMapped: false }), MAX);
   const core = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), MAX);
   for (const m of [shell, rim, icon, core]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
-  const tmp = new THREE.Object3D(), col = new THREE.Color();
+  const tmp = new THREE.Object3D();
+  // One look for every capsule (what's inside is only decided on pickup, so they shouldn't look different).
+  for (const m of [shell, rim]) (m.material as THREE.MeshBasicMaterial).color.setHex(0x37c8ff);
+  (core.material as THREE.MeshBasicMaterial).color.setHex(0x9fe8ff);
 
   return {
     update(race: Race | null, time: number) {
@@ -45,15 +48,10 @@ export function buildCapsules(scene: THREE.Object3D) {
         tmp.scale.setScalar(s);
         tmp.updateMatrix();
         icon.setMatrixAt(i, tmp.matrix);
-        col.setHSL((time * 0.12 + i * 0.09) % 1, 0.85, 0.62);
-        shell.setColorAt(i, col);
-        rim.setColorAt(i, col);
-        core.setColorAt(i, col.offsetHSL(0, 0, 0.15));
       }
       for (const m of [shell, rim, icon, core]) {
         m.count = n;
         m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) m.instanceColor.needsUpdate = true;
       }
     },
   };

@@ -9,7 +9,7 @@ import { buildKartModel } from './models/kart.ts';
 import { buildRobot, robotBody } from './models/robot.ts';
 import { TOON, outline } from './style.ts';
 
-export interface DisplayKart { root: THREE.Group; animate(t: number, face: Expression, keyRate: number): void; dispose(): void }
+export interface DisplayKart { root: THREE.Group; animate(t: number, face: Expression): void; dispose(): void }
 
 /** A kart with its robot, standing still: face set from outside, key spinning. */
 export function displayKart(vehicle: VehicleId, color: string): DisplayKart {
@@ -18,9 +18,9 @@ export function displayKart(vehicle: VehicleId, color: string): DisplayKart {
   m.seat.add(robot.root);
   return {
     root: m.root,
-    animate(t, face, keyRate) {
+    animate(t, face) {
       robot.setFace(face);
-      robot.key.rotation.z = t * keyRate;
+
       robot.head.rotation.set(0, Math.sin(t * 0.9) * 0.25, Math.sin(t * 1.3) * 0.06);
       m.body.position.y = Math.abs(Math.sin(t * 2.2)) * 0.03; // idling engine shake
     },

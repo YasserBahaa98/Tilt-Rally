@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { SLOT_COLORS, ThreeRemote, type Button, type Player } from 'remote-three';
 import { lobbyAfterRace, lobbyReduce, lobbySync, type Lobby, type LobbyAction } from './lobby.ts';
 import { chooser, menuReduce, type Menu, type Screen } from './menu.ts';
-import { mountGarage, mountResults, mountTitle, mountTracks, seatColor, seatName } from './screens.ts';
+import { mountGarage, mountResults, mountSettings, mountTitle, mountTracks, seatColor, seatName, type QualityPref } from './screens.ts';
 import { NEUTRAL, SteerFilter, applyAssist, autopilot, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
 import { addRace, cupOrder, type Totals } from './cup.ts';
 import type { KartState } from './sim/kart.ts';
@@ -54,9 +54,14 @@ let menu: Menu = { track: 0, laps: 3 };
 let course = COURSES[0];
 let track: Track = buildTrack(course.def!);
 
-// Quality: starts on High and steps down by itself if race frames run slow (?quality=low|high forces it).
+// Quality: Auto starts on High and steps down by itself if race frames run slow; High and Low hold.
+// The choice is kept in Settings (?quality=low|high overrides it for this visit).
 const forced = params.get('quality');
-const governor = new Governor(forced === 'low' ? 1 : 0, forced === 'low' || forced === 'high');
+const saved = (() => { try { return localStorage.getItem('tilt.quality'); } catch { return null; } })();
+let qualityPref: QualityPref = forced === 'low' || forced === 'high' ? forced : saved === 'low' || saved === 'high' ? saved : 'auto';
+const makeGovernor = (p: QualityPref) => new Governor(p === 'low' ? 1 : 0, p !== 'auto');
+let governor = makeGovernor(qualityPref);
+let crowdDrop = false; // Auto dropped to Low only because 5-6 players are racing
 let step = STEPS[governor.step];
 let world = buildWorld(track, scene, step.quality);
 const post = new Post(renderer, step.quality);
@@ -145,6 +150,7 @@ function go(next: Screen) {
   if (podium) { for (const k of podium.karts) k.dispose(); podium.blocks.removeFromParent(); disposeTree(podium.blocks); podium = null; }
   mode = next;
   enteredAt = performance.now();
+  if (next === 'race') { settingsView?.destroy(); settingsView = null; }
   if (next === 'title') {
     titleView = mountTitle(ui, remote.qr());
     // Three robots idling on the grid behind the logo.
@@ -196,6 +202,40 @@ function press(slot: number, b: Button | 'next' | 'prev') {
   }
 }
 remote.onpress = (p, b) => press(p.slot, b);
+
+// ---- Mouse: every menu button carries data-act ----
+let settingsView: ReturnType<typeof mountSettings> | null = null;
+function setQuality(p: QualityPref) {
+  qualityPref = p;
+  try { localStorage.setItem('tilt.quality', p); } catch { /* private mode: just for this visit */ }
+  governor = makeGovernor(p);
+  crowdDrop = false;
+  applyStep(STEPS[governor.step]);
+  settingsView?.render(p);
+}
+function click(what: string, d: DOMStringMap) {
+  const slot = Number(d.slot), picker = chooser(lobby.seats);
+  if (what === 'settings') {
+    SFX.move(audio);
+    if (settingsView) { settingsView.destroy(); settingsView = null; } else { settingsView = mountSettings(ui); settingsView.render(qualityPref); }
+  } else if (what === 'quality') { SFX.confirm(audio); setQuality(d.v as QualityPref); }
+  else if (what === 'start') press(0, 'gas');
+  else if (what === 'joinkeys' && !lobby.seats.some((s) => s.slot === 101)) { SFX.confirm(audio); act({ t: 'join', slot: 101 }); }
+  else if (mode === 'garage' && (what === 'prev' || what === 'next')) press(slot, what);
+  else if (mode === 'garage' && what === 'assist') press(slot, 'drift');
+  else if (mode === 'garage' && what === 'ready') press(slot, 'gas');
+  else if (mode === 'garage' && what === 'unready') press(slot, 'brake');
+  else if (mode === 'tracks' && picker !== null) {
+    if (what === 'pick') { const m = menuReduce(menu, { t: 'pick', i: Number(d.i) }, menuOpen()); if (m !== menu) { SFX.move(audio); menu = m; courseAt = performance.now() + 350; } }
+    else if (what === 'laps') { const m = menuReduce(menu, { t: 'setLaps', n: Number(d.n) }, menuOpen()); if (m !== menu) { SFX.move(audio); menu = m; } }
+    else if (what === 'race') press(picker, 'gas');
+    else if (what === 'back') press(picker, 'brake');
+  } else if (mode === 'results' && what === 'continue') press(0, 'gas');
+}
+ui.addEventListener('click', (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+  if (t) click(t.dataset.act!, t.dataset);
+});
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'Escape' && (mode === 'race' || mode === 'results' || mode === 'tracks')) { cup = null; return toGarage(); } // e.g. everyone's phone died
@@ -254,6 +294,9 @@ const at = { x: 0, y: 0, z: 0, heading: 0 }; // a view's interpolated kart pose 
 function startRace() {
   const seats = lobby.seats.filter((s) => s.connected);
   if (seats.length === 0) return;
+  // Auto: 4 players is the target on High; 5-6 race on Low from the start (no mid-race step-down hitch).
+  if (qualityPref === 'auto' && seats.length >= 5 && governor.step === 0) { governor.step = 1; crowdDrop = true; applyStep(STEPS[1]); }
+  else if (qualityPref === 'auto' && seats.length <= 4 && crowdDrop) { governor = makeGovernor('auto'); crowdDrop = false; applyStep(STEPS[0]); }
   governor.setInterval(menuInterval()); // judge the race against this screen's refresh rate
   go('race');
   race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0, menu.laps);
@@ -494,11 +537,11 @@ function frame(now: number) {
   placeMenuCam(time, w / h);
   post.view(0, 0, w, h);
   renderer.render(scene, menuCam);
-  for (const [i, d] of diorama.entries()) d.animate(time + i, i === 1 ? 'smirk' : 'happy', 1.5);
+  for (const [i, d] of diorama.entries()) d.animate(time + i, i === 1 ? 'smirk' : 'happy');
   if (mode === 'garage' && garageView) drawTurntables(garageView.stages(), time);
   if (mode === 'results' && resultsView && podium) {
     resultsView.render(finalStandings, now - enteredAt > 3000);
-    podium.karts.forEach((k, i) => k.animate(time + i, 'cheer', 4));
+    podium.karts.forEach((k, i) => k.animate(time + i, 'cheer'));
     stage.camera.position.set(0, 4.2, 17);
     stage.camera.lookAt(0, 1.7, 0);
     drawInto(resultsView.stage);
@@ -532,7 +575,7 @@ function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
     if (!box || !seat) continue;
     for (const o of showKarts.values()) o.dk.root.visible = o.dk === dk;
     dk.root.rotation.y = time * 0.7 + slot;
-    dk.animate(time + slot, seat.ready ? 'cheer' : 'happy', seat.ready ? 4 : 1.2);
+    dk.animate(time + slot, seat.ready ? 'cheer' : 'happy');
     drawInto(box, backdrop.set(seatColor(slot, SLOT_COLORS)).lerp(INK_COLOR, 0.55));
   }
 }

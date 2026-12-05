@@ -27,3 +27,13 @@ test('laps cycle through 1, 2, 3, 5', () => {
   assert.deepEqual(seen, [5, 1, 2, 3, 5]);
   assert.deepEqual(LAP_CHOICES, [1, 2, 3, 5]);
 });
+
+test('clicking picks an open course and a lap count directly; closed courses and odd lap counts are ignored', () => {
+  const open = [true, false, true];
+  const m = { track: 0, laps: 3 };
+  assert.equal(menuReduce(m, { t: 'pick', i: 2 }, open).track, 2);
+  assert.equal(menuReduce(m, { t: 'pick', i: 1 }, open), m);
+  assert.equal(menuReduce(m, { t: 'pick', i: 9 }, open), m);
+  assert.equal(menuReduce(m, { t: 'setLaps', n: 5 }, open).laps, 5);
+  assert.equal(menuReduce(m, { t: 'setLaps', n: 4 }, open), m);
+});

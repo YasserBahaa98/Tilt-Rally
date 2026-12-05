@@ -42,7 +42,7 @@ const SPEED_UNDERSTEER = 0.35; // fraction of turn rate lost at top speed
 const BOOST_PAD = 0.8; // seconds of boost from a pad
 const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
 const ICE_GRIP = 0.45;
-const LAVA_BACK = 25; // metres before the last safe spot
+const LAVA_BACK = 40; // metres before the last safe spot: before the run-up boost pad
 const EMP_TOP = 0.6, SHRINK_TOP = 0.8; // top speed while EMP'd / shrunk by a Power Surge
 const BELT_TOP = 1.15, MAGNET_TOP = 1.15, LAVA_BOOST = 0.6;
 
@@ -64,6 +64,13 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
 
 function respawn(k: KartState, track: Track, back = 0) {
   Object.assign(k, spawnKart(track, Number.isFinite(k.safeS) ? k.safeS - back : 0, 0));
+}
+
+/** Put back well before the jump, already at full speed with a little boost: always enough to clear it, so you can't get stuck. */
+function lavaRespawn(k: KartState, v: VehicleStats, track: Track) {
+  respawn(k, track, LAVA_BACK);
+  k.speed = v.top;
+  k.boost = LAVA_BOOST;
 }
 
 const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; };
@@ -176,6 +183,8 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   } else {
     k.vy -= GRAVITY * DT;
     k.y += k.vy * DT;
+    // Came up short of a pit and met its far wall: into the lava, not onto the far lip.
+    if (p.y - k.y > 1.5 && track.gapAt(k.s - 4)) return lavaRespawn(k, v, track);
     if (k.y <= p.y) {
       // Land moving with the road, or a still-falling slope throws us straight back up.
       k.y = p.y;
@@ -187,12 +196,6 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   // Lava: touch it on the ground and you're put back at the last safe spot.
   const under = track.zoneAt(k.s, k.lateral);
-  if (!k.air && under === 'lava') {
-    // Put back well before the jump, already at full speed with a little boost: always enough to clear it, so you can't get stuck.
-    respawn(k, track, LAVA_BACK);
-    k.speed = v.top;
-    k.boost = LAVA_BOOST;
-    return;
-  }
+  if (!k.air && under === 'lava') return lavaRespawn(k, v, track);
   if (!k.air) k.safeS = k.s; // anywhere drivable (the shoulder too), so a respawn never sends you far back
 }

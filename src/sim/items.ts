@@ -99,7 +99,8 @@ export function stepShots(shots: Shot[], karts: KartState[], track: Track): { hi
       }
       s.x += s.dx * DT; s.z += s.dz * DT;
       const p = track.project(s.x, s.z, s.i);
-      s.i = p.i; s.y = p.y + 1.5;
+      s.i = p.i;
+      if (!track.gapAt(p.s)) s.y = p.y + 1.5;
       if (Math.abs(p.lateral) > track.wall) { const tt = track.samples[p.i], side = Math.sign(p.lateral), over = Math.abs(p.lateral) - track.wall; s.x += tt.tz * side * over; s.z -= tt.tx * side * over; }
     } else if (s.kind === 'orb') {
       if (s.age > ORB_LIFE) { shots.splice(n, 1); continue; }
@@ -107,7 +108,7 @@ export function stepShots(shots: Shot[], karts: KartState[], track: Track): { hi
       s.z += s.dz * DT;
       const p = track.project(s.x, s.z, s.i);
       s.i = p.i;
-      s.y = p.y + 0.5;
+      if (!track.gapAt(p.s)) s.y = p.y + 0.5; // over a pit it glides across at lip height, not down into the lava
       if (Math.abs(p.lateral) > track.wall) {
         // Mirror the sideways part of the velocity and step back inside.
         const t = track.samples[p.i], rx = -t.tz, rz = t.tx, side = Math.sign(p.lateral);

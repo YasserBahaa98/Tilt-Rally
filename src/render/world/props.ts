@@ -2,7 +2,7 @@
 // toy-block hills); one-offs are merged meshes. Everything is seeded, so all views match.
 import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
-import type { Track } from '../../sim/track.ts';
+import type { Sample, Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox, shade } from '../geo.ts';
 import { TOON, outlineProp, toon } from '../style.ts';
 import { SEA_Y, type Ground } from './ground.ts';
@@ -98,13 +98,6 @@ function crabGeo(color: number): THREE.BufferGeometry {
   return merge(parts);
 }
 
-export function keyGeo(): THREE.BufferGeometry {
-  return merge([
-    paint(at(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 8), 0, 0.3, 0), BRASS),
-    paint(at(new THREE.TorusGeometry(0.28, 0.09, 8, 16), 0.32, 0.75, 0), BRASS),
-    paint(at(new THREE.TorusGeometry(0.28, 0.09, 8, 16), -0.32, 0.75, 0), BRASS),
-  ]);
-}
 
 function lighthouseGeo(): THREE.BufferGeometry {
   const prof = [[3.2, 0], [2.6, 3], [2.2, 10], [2.0, 16], [0, 16]].map(([x, y]) => new THREE.Vector2(x, y));
@@ -215,13 +208,27 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     const posts: THREE.Matrix4[] = [];
     for (let s = 6; s < L - 6; s += quality === 'high' ? 4 : 8) for (const side of [-1, 1]) {
       const f = spot(s, side * (wall + 0.9));
-      if (clear(f.x, f.z, 0.5)) posts.push(mat(f.x, f.p.y - 0.05, f.z, Math.atan2(f.p.tx, f.p.tz), 1));
+      if (clear(f.x, f.z, 0.5) && !track.gapAt(s - 1.5) && !track.gapAt(s + 1.5)) posts.push(mat(f.x, f.p.y - 0.05, f.z, Math.atan2(f.p.tx, f.p.tz), 1));
     }
     instanced(merge([paint(at(new THREE.CylinderGeometry(0.16, 0.18, 1.1, 6, 1, true), 0, 0.55, 0), post), paint(at(new THREE.SphereGeometry(0.2, 6, 4), 0, 1.15, 0), top)]), TOON.solid, posts, undefined, 0);
+    // Rails: one closed loop, or open runs that stop at each pit's edges.
+    const every = track.samples.filter((_, i) => i % 3 === 0), solid = (p: Sample) => !track.gapAt(p.s - 1.5) && !track.gapAt(p.s + 1.5);
+    const runs: Sample[][] = [];
+    if (every.every(solid)) runs.push(every);
+    else {
+      const start = every.findIndex((p, i) => solid(p) && !solid(every[(i - 1 + every.length) % every.length]));
+      let run: Sample[] = [];
+      for (let k = 0; k < every.length; k++) {
+        const p = every[(start + k) % every.length];
+        if (solid(p)) run.push(p); else if (run.length) { runs.push(run); run = []; }
+      }
+      if (run.length) runs.push(run);
+    }
     const rails: THREE.BufferGeometry[] = [];
-    for (const side of [-1, 1]) for (const [h, color] of [[0.95, top], [0.5, low]] as const) {
-      const pts = track.samples.filter((_, i) => i % 3 === 0).map((p) => new THREE.Vector3(p.x - p.tz * side * (wall + 0.9), p.y + h, p.z + p.tx * side * (wall + 0.9)));
-      rails.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length, 0.09, 6, true), color));
+    for (const side of [-1, 1]) for (const [h, color] of [[0.95, top], [0.5, low]] as const) for (const run of runs) {
+      if (run.length < 2) continue;
+      const pts = run.map((p) => new THREE.Vector3(p.x - p.tz * side * (wall + 0.9), p.y + h, p.z + p.tx * side * (wall + 0.9)));
+      rails.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, runs.length === 1 && run === every), pts.length, 0.09, 6, true), color));
     }
     group.add(new THREE.Mesh(merge(rails), TOON.solid));
   }
@@ -310,21 +317,18 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   boat.position.copy(boatAt);
   group.add(boat);
 
-  // Giant wind-up crabs on the sand, scuttling sideways along the beach.
-  const crabBody = crabGeo(0xff6a3d), keyG = keyGeo();
+  // Giant crabs on the sand, scuttling sideways along the beach.
+  const crabBody = crabGeo(0xff6a3d);
   const crabs = sc.crabs.map((f, i) => {
     const c = spot(f * L, (sc.pier[1] > 0 ? 1 : -1) * (wall + 9 + i * 2));
     const g = new THREE.Group();
     const body = new THREE.Mesh(crabBody, TOON.solid);
     outlineProp(body, 0.05);
-    const key = new THREE.Mesh(keyG, TOON.solid);
-    key.position.set(0, 1.2, -0.7);
-    key.rotation.x = -1.2;
-    g.add(body, key);
+    g.add(body);
     g.scale.setScalar(1.8);
     g.rotation.y = Math.atan2(-c.p.tz, c.p.tx) + Math.PI / 2; // facing the road, so they scuttle along it
     group.add(g);
-    return { g, key, home: new THREE.Vector3(c.x, c.y, c.z), dir: new THREE.Vector3(c.p.tx, 0, c.p.tz), phase: i * 2.1 };
+    return { g, home: new THREE.Vector3(c.x, c.y, c.z), dir: new THREE.Vector3(c.p.tx, 0, c.p.tz), phase: i * 2.1 };
   });
 
   // Kites over the beach.
@@ -351,7 +355,7 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
         c.g.position.copy(c.home).addScaledVector(c.dir, w * 9);
         c.g.position.y += Math.abs(Math.sin(t * 9 + c.phase)) * 0.15; // little hops as the legs go
         c.g.rotation.z = Math.sin(t * 9 + c.phase) * 0.06;
-        c.key.rotation.y = t * 3 + c.phase;
+
       }
       for (const k of kites) {
         k.m.position.y = k.y + Math.sin(t * 0.8 + k.phase) * 1.5;
