@@ -5,14 +5,16 @@ import { driftTier } from '../sim/kart.ts';
 import { COUNTDOWN, type Race, type RaceEvent } from '../sim/race.ts';
 import { VEHICLES } from '../sim/vehicles.ts';
 import type { AudioEngine } from './engine.ts';
-import { SFX, screechVoice } from './sfx.ts';
+import { SFX, screechVoice, windVoice } from './sfx.ts';
 import { engineParams, engineVoice, type EngineVoice } from './voices.ts';
 
 export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: number) => number) {
   let engines: (EngineVoice | null)[] = [];
   let screeches: (ReturnType<typeof screechVoice>)[] = [];
+  let winds: (ReturnType<typeof windVoice>)[] = [];
+  const ahead = new Map<string, boolean>(); // "i,j": was kart i ahead of kart j last frame (for pass whooshes)
   let lastDigit = 0;
-  const wasAir: boolean[] = [], rolling: number[] = [];
+  const wasAir: boolean[] = [], rolling: number[] = [], lastS: number[] = [];
 
   return {
     update(race: Race, events: RaceEvent[], _dt: number) {
@@ -20,6 +22,7 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
       if (engines.length === 0) {
         engines = race.racers.map((_, i) => engineVoice(a, panFor(i)));
         screeches = race.racers.map((_, i) => screechVoice(a, panFor(i)));
+        winds = race.racers.map((_, i) => windVoice(a, panFor(i)));
       }
       const seatIdx = (seat: number) => race.racers.findIndex((r) => r.seat === seat);
       const pan = (seat: number) => panFor(Math.max(0, seatIdx(seat)));
@@ -33,6 +36,19 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
         const k = r.k;
         engines[i]?.set(engineParams(Math.abs(k.speed), VEHICLES[r.vehicle].top, k.boost > 0, kartCount));
         screeches[i]?.set(k.driftDir !== 0 && !k.air, driftTier(k.driftCharge));
+        winds[i]?.set(Math.abs(k.speed) / VEHICLES[r.vehicle].top);
+        // Through a row of item capsules at speed: they flash past.
+        const s0 = lastS[i] ?? k.s;
+        if (k.speed > 25 && k.s > s0 && k.s - s0 < 10) for (const f of race.track.def.itemRows) { const rs = f * race.track.length; if (s0 < rs && k.s >= rs) SFX.whoosh(a, panFor(i)); }
+        lastS[i] = k.s;
+        // Passing (or being passed by) a kart close alongside: a whoosh for the passer.
+        race.racers.forEach((o, j) => {
+          if (j === i) return;
+          const key = `${i},${j}`, d = k.s - o.k.s, near = Math.abs(d) < 3 && Math.hypot(k.x - o.k.x, k.z - o.k.z) < 4.5;
+          const was = ahead.get(key);
+          if (near && was === false && d > 0 && k.speed > 20 && k.speed > o.k.speed + 2) SFX.whoosh(a, panFor(i));
+          ahead.set(key, d > 0);
+        });
         if (wasAir[i] && !k.air) SFX.land(a, panFor(i));
         if (!wasAir[i] && k.air && k.vy > 3) SFX.boing(a, panFor(i));
         wasAir[i] = k.air;
@@ -60,7 +76,8 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
     stop() {
       for (const e of engines) e?.stop();
       for (const s of screeches) s?.stop();
-      engines = []; screeches = [];
+      for (const w of winds) w?.stop();
+      engines = []; screeches = []; winds = []; ahead.clear();
     },
   };
 }

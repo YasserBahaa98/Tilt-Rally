@@ -30,15 +30,19 @@ export interface KartState {
 export const DT = 1 / 60;
 export const DRIFT_TIERS = [0.6, 1.3, 2.2];
 export const TIER_BOOST = [0, 0.5, 0.9, 1.4];
-const GRAVITY = 30;
-const BRAKE = 30;
+const GRAVITY = 50; // scaled with top speed squared (x1.3 in milestone 2): jump arcs keep their shape in metres
+const BRAKE = 36;
 const REVERSE_MAX = 8;
-const DRAG = 6;
+const DRAG = 7;
 const SPIN_RATE = 4 * Math.PI; // rad/s while spinning out
 const OFFROAD = 0.45;
 const BOOST = 1.35;
 const WALL_LOSS = 0.6; // fraction of speed lost hitting a wall head-on
-const SPEED_UNDERSTEER = 0.35; // fraction of turn rate lost at top speed
+// Fraction of turn rate lost at top speed: at full speed a kart turns about half as tightly as it did
+// in milestone 1 (radius about 2x), so fast corners need a lift, a brake or a drift.
+export const SPEED_UNDERSTEER = 0.58;
+export const DRIFT_UNDERSTEER = 0.2; // a held drift keeps most of its bite at speed: the fastest line
+const DRIFT_ENTRY = 0.08; // how fast the back steps out (per tick): gentle, not a snap
 const BOOST_PAD = 0.8; // seconds of boost from a pad
 const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
 const ICE_GRIP = 0.45;
@@ -130,12 +134,14 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   if (!k.air) {
     let eff = steer, mult = 1;
     if (k.driftDir !== 0) {
-      eff = k.driftDir * (0.55 + 0.45 * steer * k.driftDir);
+      // Steer out of the drift and it opens almost straight; steer into it and it tightens.
+      eff = k.driftDir * (0.5 + 0.48 * steer * k.driftDir);
       mult = 1.25 * v.drift;
-      k.slip += (-k.driftDir * k.speed * 0.15 - k.slip) * 0.2; // the back steps out
+      k.slip += (-k.driftDir * k.speed * 0.15 - k.slip) * DRIFT_ENTRY; // the back steps out
     }
     // Less grip at speed: fast karts must lift or drift through tight corners.
-    const grip = (zone === 'ice' ? ICE_GRIP : 1) * v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - SPEED_UNDERSTEER * Math.min(1, Math.abs(k.speed) / v.top));
+    const under = k.driftDir !== 0 ? DRIFT_UNDERSTEER : SPEED_UNDERSTEER;
+    const grip = (zone === 'ice' ? ICE_GRIP : 1) * v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - under * Math.min(1, Math.abs(k.speed) / v.top));
     k.heading -= v.turn * eff * mult * grip * Math.sign(k.speed) * DT;
   }
 
@@ -172,7 +178,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   // Height: follow the ground; leave it when it falls away faster than gravity would pull us down.
   if (!k.air) {
     const free = k.y + k.vy * DT - 0.5 * GRAVITY * DT * DT;
-    if (p.y < free - 0.01) {
+    if (p.y < free - 0.04) { // tiny crests don't launch you (no one-tick hops and landing thuds at speed)
       k.air = true;
       k.y = free;
       k.vy -= GRAVITY * DT;

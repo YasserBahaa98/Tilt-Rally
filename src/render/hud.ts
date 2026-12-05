@@ -48,6 +48,7 @@ interface View {
   place: HTMLElement; face: HTMLElement; ord: HTMLElement; dots: HTMLElement[]; speedFg: Element; speedNum: Element; strip: HTMLElement;
   drift: HTMLElement; center: HTMLElement; banner: HTMLElement; tag: HTMLElement; lost: HTMLElement;
   lastLap: number; bannerUntil: number; lastCount: string; finished: boolean;
+  note: string; noteUntil: number;
 }
 
 export function mountHud(root: HTMLElement, track: Track) {
@@ -73,7 +74,7 @@ export function mountHud(root: HTMLElement, track: Track) {
     return (views[i] = {
       root: r, item, icon, uses, who, lap, timer, place, face, ord, dots: Array.from(mm.querySelectorAll('i')),
       speedFg: speedo.querySelector('.fg')!, speedNum: speedo.querySelector('b')!, strip, drift, center, banner, tag, lost,
-      lastLap: -1, bannerUntil: 0, lastCount: '', finished: false,
+      lastLap: -1, bannerUntil: 0, lastCount: '', finished: false, note: '', noteUntil: 0,
     });
   }
 
@@ -166,11 +167,13 @@ export function mountHud(root: HTMLElement, track: Track) {
         }
         if (done && !v.finished) { v.finished = true; put(v.banner, 'text', 'FINISH!'); v.bannerUntil = now + 4000; bump(v.banner); }
         if (now > v.bannerUntil) put(v.banner, 'text', '');
-        put(v.tag, 'text', st.relay ? 'RELAY' : '');
+        put(v.tag, 'text', now < v.noteUntil ? v.note : st.relay ? 'RELAY' : '');
         put(v.lost, 'text', st.connected ? '' : `${st.name} reconnecting…`);
       });
       for (let i = rects.length; i < views.length; i++) put(views[i].root, 'display', 'none');
     },
+    /** A short note in one view's corner (e.g. the camera just changed). */
+    note(i: number, text: string) { const v = views[i]; if (v) { v.note = text; v.noteUntil = performance.now() + 1500; } },
     destroy: () => box.remove(),
   };
 }

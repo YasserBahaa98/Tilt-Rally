@@ -15,7 +15,8 @@ import { STEP_MS, ticksToRun } from './sim/loop.ts';
 import { Race, type RaceEvent, type Racer } from './sim/race.ts';
 import { buildTrack, type Track } from './sim/track.ts';
 import { VEHICLES, type VehicleId } from './sim/vehicles.ts';
-import { ChaseCam } from './render/camera.ts';
+import { CAM_PRESETS, ChaseCam } from './render/camera.ts';
+import { setAnisotropy } from './render/textures.ts';
 import { disposeTree } from './render/dispose.ts';
 import { buildFx } from './render/fx.ts';
 import { mountHud, type SeatStatus } from './render/hud.ts';
@@ -73,6 +74,7 @@ const scaleParam = params.has('scale') ? Math.min(1, Math.max(0.5, Number(params
 let raceFrames = 0;
 function applyStep(s: Step) {
   step = s;
+  setAnisotropy(s.quality === 'high' ? Math.min(16, renderer.capabilities.getMaxAnisotropy()) : 2);
   post.setQuality(s.quality);
   post.blurOn = s.cut < 2;
   LOOK.particles = s.cut >= 1 ? 0.5 : 1;
@@ -183,6 +185,7 @@ function toGarage() {
 
 /** A menu button from a seat: phone buttons, keyboard keys, and tilt steps (next/prev). */
 function press(slot: number, b: Button | 'next' | 'prev') {
+  if (b === 'camera') { if (mode === 'race') cycleCam(slot); return; }
   const now = performance.now(), since = now - enteredAt;
   // A press carried over from the last screen, or from a phone that just came back holding Gas, doesn't count.
   if (since < 400 || now - (joinedAt.get(slot) ?? 0) < 400) return;
@@ -254,7 +257,7 @@ addEventListener('keydown', (e) => {
   KEYSETS.forEach((k, i) => {
     const slot = 101 + i;
     if (!lobby.seats.some((s) => s.slot === slot)) return;
-    const b = e.code === k.gas ? 'gas' : e.code === k.brake ? 'brake' : e.code === k.item ? 'item' : e.code === k.drift ? 'drift' : e.code === k.right ? 'next' : e.code === k.left ? 'prev' : null;
+    const b = e.code === k.camera ? 'camera' : e.code === k.gas ? 'gas' : e.code === k.brake ? 'brake' : e.code === k.item ? 'item' : e.code === k.drift ? 'drift' : e.code === k.right ? 'next' : e.code === k.left ? 'prev' : null;
     if (b) press(slot, b);
   });
 });
@@ -293,6 +296,17 @@ let fx: ReturnType<typeof buildFx> | null = null;
 let raceAudio: ReturnType<typeof makeRaceAudio> | null = null;
 let hud: ReturnType<typeof mountHud> | null = null;
 let cams: ChaseCam[] = [];
+// Each seat's camera placement (Camera button), kept between races and visits.
+const camChoice: Record<number, number> = (() => { try { return JSON.parse(localStorage.getItem('tilt.cam') ?? '{}') ?? {}; } catch { return {}; } })();
+function cycleCam(seat: number) {
+  const i = race?.racers.findIndex((r) => r.seat === seat) ?? -1;
+  if (i < 0 || !cams[i]) return;
+  const n = ((camChoice[seat] ?? 0) + 1) % CAM_PRESETS.length;
+  camChoice[seat] = n;
+  cams[i].preset = CAM_PRESETS[n];
+  hud?.note(i, `Camera: ${CAM_PRESETS[n].name}`);
+  try { localStorage.setItem('tilt.cam', JSON.stringify(camChoice)); } catch { /* just for this visit */ }
+}
 let filters: SteerFilter[] = [];
 let inputs: Input[] = [];
 let prev: KartState[] = [];
@@ -317,7 +331,7 @@ function startRace() {
   const colors = race.racers.map((r) => seatColor(r.seat, SLOT_COLORS));
   karts = buildKarts(race, layer, colors);
   fx = buildFx(layer, race.racers.length);
-  cams = race.racers.map(() => new ChaseCam());
+  cams = race.racers.map((r) => { const c = new ChaseCam(); c.preset = CAM_PRESETS[camChoice[r.seat] ?? 0] ?? CAM_PRESETS[0]; return c; });
   filters = race.racers.map(() => new SteerFilter());
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
@@ -397,7 +411,7 @@ function toResults() {
 
 function readInputs(r: Race): Input[] {
   return r.racers.map((x, i) => {
-    const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track) : fromPlayer(player(x.seat));
+    const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track, VEHICLES[x.vehicle]) : fromPlayer(player(x.seat));
     const input = { ...raw, steer: filters[i].next(raw.steer) };
     return assisted[i] ? applyAssist(input, x.k, r.track, VEHICLES[x.vehicle]) : input;
   });

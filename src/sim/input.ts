@@ -1,6 +1,7 @@
 // Turns phones (or keyboards, while developing) into the sim's plain Input objects.
 import type { Player } from 'remote-three';
-import { DT, NEUTRAL, type Input, type KartState } from './kart.ts';
+import { DRIFT_UNDERSTEER, DT, NEUTRAL, SPEED_UNDERSTEER, type Input, type KartState } from './kart.ts';
+import { VEHICLES, type VehicleStats } from './vehicles.ts';
 import type { Track } from './track.ts';
 
 export { NEUTRAL, type Input } from './kart.ts';
@@ -28,8 +29,8 @@ export class SteerFilter {
 }
 
 export const KEYSETS = [
-  { left: 'ArrowLeft', right: 'ArrowRight', gas: 'ArrowUp', brake: 'ArrowDown', drift: 'ShiftRight', item: 'Enter', back: 'Slash' },
-  { left: 'KeyA', right: 'KeyD', gas: 'KeyW', brake: 'KeyS', drift: 'KeyQ', item: 'KeyE', back: 'KeyR' },
+  { left: 'ArrowLeft', right: 'ArrowRight', gas: 'ArrowUp', brake: 'ArrowDown', drift: 'ShiftRight', item: 'Enter', back: 'Slash', camera: 'Period' },
+  { left: 'KeyA', right: 'KeyD', gas: 'KeyW', brake: 'KeyS', drift: 'KeyQ', item: 'KeyE', back: 'KeyR', camera: 'KeyC' },
 ];
 
 export function fromKeys(down: ReadonlySet<string>, set: number): Input {
@@ -40,15 +41,31 @@ export function fromKeys(down: ReadonlySet<string>, set: number): Input {
   };
 }
 
-/** Dev only (?dummies=N): steer at a point 12 m ahead on the centre line; lift off when the corner
- *  needs more than full lock. */
-export function autopilot(k: KartState, track: Track): Input {
-  const p = track.at(k.s + 12);
+const AUTO_V: VehicleStats = VEHICLES.buggy;
+
+/** Dummies, finishers' lap of honour, and the fairness tests: steer at a point ahead on the centre
+ *  line (further ahead when faster), and read the corner coming up. Drift through it when grip alone
+ *  can't make it; lift, then brake, when even a drift can't. */
+export function autopilot(k: KartState, track: Track, v: VehicleStats = AUTO_V): Input {
+  const sp = Math.max(0, k.speed);
+  const p = track.at(k.s + 10 + sp * 0.12);
   const want = Math.atan2(p.x - k.x, p.z - k.z);
   const diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
   const raw = -diff * 2;
+  const steer = Math.max(-1, Math.min(1, raw));
+  // The corner ahead: the turn rate it needs at this speed over the next ~1 s of road.
+  const L = Math.max(15, sp * 1.1), a = track.at(k.s + 4), b = track.at(k.s + 4 + L);
+  const bend = Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz); // + = left
+  const need = Math.abs(bend) * sp / L;
+  const f = Math.min(1, sp / v.top), low = Math.min(1, sp / 8);
+  const gripRate = v.turn * v.grip * low * (1 - SPEED_UNDERSTEER * f);
+  const driftRate = v.turn * 1.25 * v.drift * v.grip * low * (1 - DRIFT_UNDERSTEER * f) * 0.9;
+  const sameWay = Math.sign(bend) === -Math.sign(steer) || Math.abs(steer) < 0.2; // right steer = negative bend
+  const drift = sp > 14 && sameWay && (k.driftDir !== 0 ? need > gripRate * 0.45 : need > gripRate * 0.95);
+  const over = need / (drift || k.driftDir !== 0 ? driftRate : gripRate);
   // Lift only when moving: at a standstill there's no grip to turn without gas.
-  return { ...NEUTRAL, gas: Math.abs(raw) < 1.2 || k.speed < 8, steer: Math.max(-1, Math.min(1, raw)) };
+  const gas = sp < 8 || (over < 1.05 && Math.abs(raw) < 1.6);
+  return { ...NEUTRAL, gas, brake: sp > 12 && over > 1.5, drift, steer };
 }
 
 /** Assist (per player, for newcomers): near a wall and heading into it, steering is pulled back
