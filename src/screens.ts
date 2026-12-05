@@ -3,7 +3,7 @@
 import { LAP_CHOICES, type Menu } from './menu.ts';
 import type { Lobby } from './lobby.ts';
 import { COUNTDOWN, type Racer } from './sim/race.ts';
-import { VEHICLES } from './sim/vehicles.ts';
+import { VEHICLES, statBars } from './sim/vehicles.ts';
 import { COURSES } from './tracks/index.ts';
 import { fmtTime } from './render/hud.ts';
 import { CUP_POINTS, type Totals } from './cup.ts';
@@ -104,7 +104,7 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
         const name = el('div', 'name chunky');
         name.append(btn('b', 'arrow', '◀', 'prev', { slot: s.slot }), el('span', '', v.name), btn('b', 'arrow', '▶', 'next', { slot: s.slot }));
         info.append(name,
-          bar('Speed', (v.top - 22) / 12), bar('Accel', v.accel / 16), bar('Handling', v.turn / 2.6), bar('Weight', v.weight / 1.3),
+          bar('Speed', statBars(v).speed), bar('Accel', statBars(v).accel), bar('Handling', statBars(v).handling), bar('Weight', statBars(v).weight),
           !s.connected ? el('div', 'state chunky', 'reconnecting…')
             : s.ready ? btn('button', 'state ready chunky', 'READY!', 'unready', { slot: s.slot }) : btn('button', 'state chunky', 'Ready', 'ready', { slot: s.slot }));
         const who = el('div', 'who chunky', seatName(s.slot));

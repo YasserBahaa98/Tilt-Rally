@@ -31,6 +31,7 @@ export interface KartState {
   trick: number; // seconds of jump-trick spin left (for the look)
   tricked: boolean; // a trick done this jump: boost on landing
   trickLanded: boolean; // landed a trick this tick
+  guard: number; // seconds of protection after a lava fall: nothing can hit you, and you accelerate at half rate
   safeS: number; // last on-road, on-ground distance: where a lost kart respawns
 }
 
@@ -49,16 +50,21 @@ const BOOST = 1.35;
 const WALL_LOSS = 0.6; // fraction of speed lost hitting a wall head-on
 // Fraction of turn rate lost at top speed: at full speed a kart turns about half as tightly as it did
 // in milestone 1 (radius about 2x), so fast corners need a lift, a brake or a drift.
-export const SPEED_UNDERSTEER = 0.58;
+export const SPEED_UNDERSTEER = 0.62; // 0.58 in milestone 2: a touch harder (feedback)
 export const DRIFT_UNDERSTEER = 0.2; // a held drift keeps most of its bite at speed: the fastest line
 const DRIFT_ENTRY = 0.08; // how fast the back steps out (per tick): gentle, not a snap
+const DRIFT_EASE = 0.4; // seconds of drift charge for the drift's turn to come fully in
 const BOOST_PAD = 0.8; // seconds of boost from a pad
 const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
 const ICE_GRIP = 0.45;
-const LAVA_BACK = 40; // metres before the last safe spot: before the run-up boost pad
+const LAVA_BACK = 40; // metres before the last safe spot: before the run-up boost pad (long jumps)
+export const GUARD = 3; // seconds untouchable after a lava fall
+const GUARD_ACCEL = 0.5; // acceleration while guarded: the fall still costs time
+const LONG_GAP = 30; // metres: a pit longer than this sends you back before it instead of past it
+const LANDING = 8; // metres past a short pit's far edge
 const DROP_BACK = 12; // metres back after going over a drop edge (put back on the main road)
 const EMP_TOP = 0.6, SHRINK_TOP = 0.8; // top speed while EMP'd / shrunk by a Power Surge
-const BELT_TOP = 1.15, MAGNET_TOP = 1.15, LAVA_BOOST = 0.6;
+const BELT_TOP = 1.15, MAGNET_TOP = 1.15;
 
 export function driftTier(charge: number): 0 | 1 | 2 | 3 {
   return charge >= DRIFT_TIERS[2] ? 3 : charge >= DRIFT_TIERS[1] ? 2 : charge >= DRIFT_TIERS[0] ? 1 : 0;
@@ -71,7 +77,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
     driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0, pull: 0,
     i: 0, s: p.s, lateral, route: 0, offroad: Math.abs(lateral) > track.halfWidthAt(p.s), walled: false, safeS: p.s,
-    draft: 0, trick: 0, tricked: false, trickLanded: false,
+    draft: 0, trick: 0, tricked: false, trickLanded: false, guard: 0,
   };
   k.i = track.project(k.x, k.z).i;
   return k;
@@ -81,11 +87,17 @@ function respawn(k: KartState, track: Track, back = 0) {
   Object.assign(k, spawnKart(track, Number.isFinite(k.safeS) ? k.safeS - back : 0, 0));
 }
 
-/** Put back well before the jump, already at full speed with a little boost: always enough to clear it, so you can't get stuck. */
-function lavaRespawn(k: KartState, v: VehicleStats, track: Track) {
-  respawn(k, track, LAVA_BACK);
-  k.speed = v.top;
-  k.boost = LAVA_BOOST;
+/** Into the lava: from a stop, slow to get going and untouchable for GUARD s. A short jump puts you down past it;
+ *  a long one (LONG_GAP, none yet) back before it, with a full run-up; lava off a jump (the catwalk) on the main road. */
+function lavaRespawn(k: KartState, track: Track) {
+  const L = track.length;
+  const gap = k.route === 0 ? (track.def.gaps ?? []).find((g) => {
+    const before = (((g.from * L - k.safeS) % L) + L) % L; // metres from the last safe spot on to the pit's near edge
+    return before < 60 || L - before < (g.to - g.from) * L + 5; // just short of it, or already over it
+  }) : undefined;
+  if (gap && (gap.to - gap.from) * L <= LONG_GAP) Object.assign(k, spawnKart(track, (gap.to * L + LANDING) % L, 0));
+  else respawn(k, track, gap ? LAVA_BACK : DROP_BACK);
+  k.guard = GUARD;
 }
 
 const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; };
@@ -113,6 +125,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   k.slow = Math.max(0, k.slow - DT);
   k.shrink = Math.max(0, k.shrink - DT);
   k.pull = Math.max(0, k.pull - DT);
+  k.guard = Math.max(0, k.guard - DT);
   k.trick = Math.max(0, k.trick - DT);
   k.trickLanded = false;
   // Jump trick: flick the phone up while airborne (once per jump), land it for a boost.
@@ -125,7 +138,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   if (zone === 'belt' && k.speed < topNow) k.speed = Math.min(topNow, k.speed + BELT * DT);
   if (k.boost > 0) k.boost = Math.max(0, k.boost - DT); // boost lifts top speed and grip on gas; it doesn't press gas for you
   if (gas) {
-    if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * (k.pull > 0 ? 1.6 : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
+    if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * (k.pull > 0 ? 1.6 : 1) * (k.guard > 0 ? GUARD_ACCEL : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
     else k.speed = Math.max(topNow, k.speed - DRAG * DT); // e.g. just left the road at speed: no harsher than coasting
   } else if (brake) {
     k.speed = k.speed > 0 ? k.speed - BRAKE * DT : Math.max(-REVERSE_MAX, k.speed - v.accel * 0.5 * DT);
@@ -148,15 +161,17 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   // Turn. Right steer lowers heading (three.js: +rotation.y turns left).
   if (!k.air) {
-    let eff = steer, mult = 1;
+    let eff = steer, mult = 1, under = SPEED_UNDERSTEER;
     if (k.driftDir !== 0) {
-      // Steer out of the drift and it opens almost straight; steer into it and it tightens.
-      eff = k.driftDir * (0.5 + 0.48 * steer * k.driftDir);
-      mult = 1.25 * v.drift;
-      k.slip += (-k.driftDir * k.speed * 0.15 - k.slip) * DRIFT_ENTRY; // the back steps out
+      // Steer out of the drift and it opens to straight; steer into it and it tightens. The drift's own turn
+      // eases in over DRIFT_EASE s, so pressing Drift doesn't snap the nose into the inside wall.
+      const ease = Math.min(1, k.driftCharge / DRIFT_EASE);
+      eff = steer + (k.driftDir * (0.3 + 0.45 * steer * k.driftDir) - steer) * ease;
+      mult = 1 + (1.15 * v.drift - 1) * ease;
+      under = SPEED_UNDERSTEER + (DRIFT_UNDERSTEER - SPEED_UNDERSTEER) * ease;
+      k.slip += (-k.driftDir * k.speed * 0.12 - k.slip) * DRIFT_ENTRY; // the back steps out
     }
     // Less grip at speed: fast karts must lift or drift through tight corners.
-    const under = k.driftDir !== 0 ? DRIFT_UNDERSTEER : SPEED_UNDERSTEER;
     const grip = (zone === 'ice' ? ICE_GRIP : 1) * v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - under * Math.min(1, Math.abs(k.speed) / v.top));
     k.heading -= v.turn * eff * mult * grip * Math.sign(k.speed) * DT;
   }
@@ -211,7 +226,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     k.vy -= GRAVITY * DT;
     k.y += k.vy * DT;
     // Came up short of a pit and met its far wall: into the lava, not onto the far lip.
-    if (k.route === 0 && p.y - k.y > 1.5 && track.gapAt(k.s - 4)) return lavaRespawn(k, v, track);
+    if (k.route === 0 && p.y - k.y > 1.5 && track.gapAt(k.s - 4)) return lavaRespawn(k, track);
     if (k.y <= groundY) {
       // Land moving with the road, or a still-falling slope throws us straight back up.
       k.y = groundY;
@@ -222,12 +237,12 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     }
   }
   if (k.y < road - (overDrop ? 7 : 10)) {
-    if (overDrop && lane.lava) return lavaRespawn(k, v, track);
+    if (overDrop && lane.lava) return lavaRespawn(k, track);
     return respawn(k, track, overDrop ? DROP_BACK : 0);
   }
 
   // Lava: touch it on the ground and you're put back at the last safe spot.
   const under = track.zoneAt(k.s, k.lateral, k.route);
-  if (!k.air && under === 'lava') return lavaRespawn(k, v, track);
+  if (!k.air && under === 'lava') return lavaRespawn(k, track);
   if (!k.air) k.safeS = k.s; // anywhere drivable (the shoulder too), so a respawn never sends you far back
 }

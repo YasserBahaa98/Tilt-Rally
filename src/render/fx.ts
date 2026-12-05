@@ -3,7 +3,7 @@
 // shots on the track. Particles are camera-facing sprites in two fixed pools (glowing and plain),
 // emitted once per sim tick so the amount doesn't depend on the screen's refresh rate.
 import * as THREE from 'three';
-import { DRAFT_ON, driftTier, type KartState } from '../sim/kart.ts';
+import { DRAFT_ON, DT, driftTier, type KartState } from '../sim/kart.ts';
 import type { Race, RaceEvent } from '../sim/race.ts';
 import { exhaustsFor } from './models/kart.ts';
 import { LOOK, TOON } from './style.ts';
@@ -260,18 +260,20 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
       winds.count = wn;
       if (wn) winds.instanceMatrix.needsUpdate = true;
 
-      // Shots.
+      // Shots, drawn between ticks like the karts (back along their velocity), or they hop on fast screens.
       let o = 0, m = 0, dr = 0;
+      const back = (1 - alpha) * DT;
       for (const s of race.shots) {
+        const sx = s.x - s.dx * back, sz = s.z - s.dz * back;
         if (s.kind === 'orb' && o < 32) {
-          tmp.position.set(s.x, s.y + 0.1, s.z);
+          tmp.position.set(sx, s.y + 0.1, sz);
           tmp.rotation.set(time * 4, time * 3, 0);
           tmp.scale.setScalar(1 + Math.sin(time * 20) * 0.08);
           tmp.updateMatrix();
           orbs.setMatrixAt(o++, tmp.matrix);
-          glow.add(s.x, s.y + 0.1, s.z, 2.6, 0, SHAPE.soft, col.setHex(0x5ff2ff), 0.6);
+          glow.add(sx, s.y + 0.1, sz, 2.6, 0, SHAPE.soft, col.setHex(0x5ff2ff), 0.6);
         } else if (s.kind === 'drone' && dr < 16) {
-          tmp.position.set(s.x, s.y + Math.sin(time * 8 + s.age) * 0.1, s.z);
+          tmp.position.set(sx, s.y + Math.sin(time * 8) * 0.1, sz);
           tmp.rotation.set(0, Math.atan2(s.dx, s.dz), Math.sin(time * 6) * 0.15);
           tmp.scale.setScalar(1);
           tmp.updateMatrix();

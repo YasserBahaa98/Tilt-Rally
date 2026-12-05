@@ -11,7 +11,7 @@ export const gearworks: TrackDef = {
   itemRows: [0.14, 0.45, 0.82],
   props: [],
   points: [
-    [0, 0, -160], [0, 0, 80], [22, 1, 140], [72, 3, 162], [124, 5, 142], [146, 6, 94], // belt straight, round the gears
+    [0, 0, -160], [-10, 0, -75], [1, 0, 10], [0, 0, 80], [22, 1, 140], [72, 3, 162], [124, 5, 142], [146, 6, 94], // belt straight, round the gears
     [144, 7, 50], [140, 9, 18], [137, 11.5, 0], [134, 8, -10], [131, 4, -22], [126, 1.5, -44], // kicker over the lava
     [110, 1, -100], [80, 0, -168], [30, 0, -200], // back past the lava lake
   ],
@@ -22,7 +22,7 @@ export const gearworks: TrackDef = {
   hazards: [{ kind: 'gear', at: 0.45, period: 8, len: 3, wid: 0.7 }], // a giant gear rolling across the road
   zones: [
     { kind: 'belt', from: 0.02, to: 0.15 },
-    { kind: 'boost', from: 0.6233, to: 0.6326 }, // on the run-up: hit it and you clear the pit with room to spare
+    { kind: 'boost', from: 0.6239, to: 0.6332 }, // on the run-up: hit it and you clear the pit with room to spare
   ],
-  gaps: [{ from: 0.6593, to: 0.6779, depth: 7 }], // the lava pit past the kicker's lip: 16 m, only just clearable at full speed without the pad
+  gaps: [{ from: 0.6590, to: 0.6776, depth: 7 }], // the lava pit past the kicker's lip: 16 m, only just clearable at full speed without the pad
 };

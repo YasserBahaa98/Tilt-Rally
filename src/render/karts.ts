@@ -13,7 +13,7 @@ const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos
 const lerpAngle = (a: number, b: number, t: number) => a + angleDiff(a, b) * t;
 const clamp = THREE.MathUtils.clamp;
 
-interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number }
+interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number; blink: boolean }
 
 /** The race number on a seat's kart: phones 1-6, keyboards K1/K2, dummies 7 and up. */
 export const raceNumber = (seat: number) => (seat >= 201 ? String(seat - 194) : seat >= 101 ? `K${seat - 100}` : String(seat));
@@ -43,7 +43,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     scene.add(m.root);
     const hulls: THREE.Object3D[] = [];
     m.root.traverse((o) => { if (o.name === 'outline') hulls.push(o); });
-    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0 };
+    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0, blink: false };
   });
 
   return {
@@ -55,7 +55,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
       views.forEach((v, i) => {
         const d2 = v.m.root.position.distanceToSquared(camera.position);
         for (const h of v.hulls) h.visible = d2 < 45 * 45;
-        v.m.root.visible = i === own || d2 > 3.2 * 3.2;
+        v.m.root.visible = !v.blink && (i === own || d2 > 3.2 * 3.2);
       });
     },
     /** Draw each kart between its previous tick (prev) and the current one. dt is the frame time. */
@@ -70,6 +70,8 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         v.size += ((k.shrink > 0 ? 0.68 : 1) - v.size) * (1 - Math.exp(-dt * 8));
         m.root.scale.setScalar(v.size);
         v.bubble.visible = k.shield > 0;
+        // Back from the lava, untouchable: the kart blinks (faster as the guard runs out).
+        v.blink = k.guard > 0 && Math.floor(clock * (k.guard < 1 ? 16 : 8)) % 2 === 1; // applied per view in lod()
         if (k.shield > 0) v.bubble.scale.setScalar(1 + Math.sin(bubbleMat.uniforms.time.value * 6) * 0.03 * (k.shield < 1.5 ? 3 : 1));
 
         // Steering, from the heading change per tick (right lowers heading); spinning doesn't count.

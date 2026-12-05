@@ -76,6 +76,7 @@ function onLane(s: Shot, track: Track, inset = 0) {
 
 /** Hit a kart: a shield soaks it up (and goes), otherwise a spin-out. Returns whether it landed. */
 export function hitKart(k: KartState): boolean {
+  if (k.guard > 0) return false; // just back from the lava: untouchable
   if (k.shield > 0) { k.shield = 0; return false; }
   k.spin = HIT_SPIN;
   k.speed *= 0.3;
@@ -135,7 +136,7 @@ export function stepShots(shots: Shot[], karts: KartState[], track: Track): { hi
     const r = s.kind === 'orb' ? ORB_RADIUS : s.kind === 'drone' ? DRONE_RADIUS : MINE_RADIUS;
     const j = karts.findIndex((k, idx) =>
       !(s.kind !== 'mine' && idx === s.owner && s.age < ORB_GRACE) &&
-      !(s.kind === 'drone' && s.target >= 0 && idx !== s.target) &&
+      !(s.kind === 'drone' && s.target >= 0 && idx !== s.target) && !(k.guard > 0) && // a guarded kart: shots pass through
       (k.x - s.x) ** 2 + (k.z - s.z) ** 2 < r * r && Math.abs(k.y - s.y) < 2.5);
     if (j < 0) continue;
     shots.splice(n, 1);
