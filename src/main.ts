@@ -324,6 +324,7 @@ let filters: SteerFilter[] = [];
 let inputs: Input[] = [];
 let prev: KartState[] = [];
 let speedFx: number[] = [];
+let holdUntil: number[] = []; // per view: its camera holds still until then (the hit-stop when you're hit)
 let finalStandings: Racer[] = [];
 const frameEvents: RaceEvent[] = []; // every tick's events this frame (a frame can run several ticks)
 let satNow = SAT; // the grade's saturation, eased toward the final-lap boost
@@ -333,7 +334,11 @@ let photoClip: KartState[][] | null = null;
 let replay: { clip: KartState[][]; seats: number[]; started: number; banner: HTMLElement } | null = null;
 const replayCam = new THREE.PerspectiveCamera(38, 1, 0.1, 1200);
 /** Thrills called out in the player's own view. */
-const CALLOUTS: Partial<Record<RaceEvent['t'], string>> = { start: 'PERFECT START!', trick: 'TRICK!', near: 'CLOSE ONE!', draft: 'SLIPSTREAM' };
+/** Thrill callouts: the stamp and its colour per event. */
+const CALLOUTS: Partial<Record<RaceEvent['t'], [string, string]>> = {
+  start: ['PERFECT START!', '#7dff8a'], trick: ['TRICK!', '#ffd23f'], near: ['CLOSE ONE!', '#ffffff'], draft: ['SLIPSTREAM', '#5ff2ff'],
+};
+const HIT_HOLD_MS = 70, HIT_FOV = 4, RESPAWN_JUMP = 15; // victim's view holds; attacker's view widens (deg); a move this far in a tick is a respawn (m)
 const snap = (k: KartState) => ({ ...k });
 const at = { x: 0, y: 0, z: 0, heading: 0 }; // a view's interpolated kart pose (reused every frame)
 
@@ -358,6 +363,7 @@ function startRace() {
   inputs = race.racers.map(() => NEUTRAL);
   prev = race.racers.map((r) => snap(r.k));
   speedFx = race.racers.map(() => 0);
+  holdUntil = race.racers.map(() => 0);
   raceFrames = 0; settled = false; governor.reset();
   // Compile every shader now (orbs, mines, flames, sparks...), not mid-race the first time one shows up.
   renderer.compile(scene, cams[0].camera);
@@ -547,11 +553,19 @@ function frame(now: number) {
       for (const e of race.events) {
         const i = race.racers.findIndex((r) => r.seat === (e as { seat?: number }).seat);
         if (i >= 0 && e.t === 'wall') cams[i].shake(0.2);
-        if (i >= 0 && e.t === 'hit') cams[i].shake(0.5);
+        if (i >= 0 && e.t === 'hit') { cams[i].shake(0.5); holdUntil[i] = now + HIT_HOLD_MS; hud?.flash(i); }
+        if (i >= 0 && e.t === 'block') hud?.callout(i, 'SHIELD!', '#4cc9f0');
+        // The attacker learns it landed (or that a shield took it).
+        if (e.t === 'hit' || e.t === 'block') {
+          const a = race.racers.findIndex((r) => r.seat === e.by);
+          if (a >= 0 && a !== i) { hud?.callout(a, e.t === 'hit' ? 'HIT!' : 'BLOCKED', e.t === 'hit' ? '#ff5a4d' : '#9fb2c8'); if (e.t === 'hit') cams[a].pulse(HIT_FOV); }
+        }
         // Call out the thrills in that player's view.
         const call = CALLOUTS[e.t];
-        if (i >= 0 && call) hud?.note(i, call);
+        if (i >= 0 && call) hud?.callout(i, call[0], call[1]);
       }
+      // A respawn: cut the camera to the kart (no flight across the map) behind a quick flash.
+      race.racers.forEach((r, i) => { if (Math.hypot(r.k.x - prev[i].x, r.k.z - prev[i].z) > RESPAWN_JUMP) { cams[i].cut(); hud?.flash(i); } });
       race.racers.forEach((r, i) => { if (prev[i].air && !r.k.air && prev[i].vy < -6) cams[i].shake(0.25); });
     }
     // Music: lower under the countdown, a touch faster once the leader is on the final lap.
@@ -582,7 +596,7 @@ function frame(now: number) {
       at.x = p.x + (k.x - p.x) * alpha; at.y = p.y + (k.y - p.y) * alpha; at.z = p.z + (k.z - p.z) * alpha;
       at.heading = p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha;
       cams[i].setAspect(r.w / r.h);
-      cams[i].update(k, at, inputs[i]?.back ?? false, dt);
+      if (now >= (holdUntil[i] ?? 0)) cams[i].update(k, at, inputs[i]?.back ?? false, dt);
       post.view(r.x, r.y, r.w, r.h);
       karts!.lod(cams[i].camera, i);
       renderer.render(scene, cams[i].camera);

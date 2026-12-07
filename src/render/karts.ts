@@ -70,7 +70,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
       views.forEach((v, i) => {
         const d2 = v.m.root.position.distanceToSquared(camera.position);
         for (const h of v.hulls) h.visible = d2 < 45 * 45;
-        v.m.root.visible = !v.blink && (i === own || d2 > 3.2 * 3.2);
+        v.m.root.visible = i === own || (!v.blink && d2 > 3.2 * 3.2); // never hide your own kart: it glows instead
       });
     },
     /** Draw each kart between its previous tick (prev) and the current one. dt is the frame time. */
@@ -90,8 +90,8 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         // Power Surge: low-power mode makes the kart small for a while (eased in and out).
         v.size += ((k.shrink > 0 ? 0.68 : 1) - v.size) * (1 - Math.exp(-dt * 8));
         m.root.scale.setScalar(v.size);
-        v.bubble.visible = k.shield > 0;
-        // Back from the lava, untouchable: the kart blinks (faster as the guard runs out).
+        v.bubble.visible = k.shield > 0 || k.guard > 0; // back from the lava: the same glow as a shield, it can't be hit either
+        // Back from the lava, untouchable: it blinks in the other views (faster as the guard runs out); its own view keeps it steady.
         v.blink = k.guard > 0 && Math.floor(clock * (k.guard < 1 ? 16 : 8)) % 2 === 1; // applied per view in lod()
         if (k.shield > 0) v.bubble.scale.setScalar(1 + Math.sin(bubbleMat.uniforms.time.value * 6) * 0.03 * (k.shield < 1.5 ? 3 : 1));
 

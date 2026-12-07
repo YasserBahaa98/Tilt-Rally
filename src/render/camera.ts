@@ -29,6 +29,10 @@ export class ChaseCam {
 
   /** Kick the camera: landing 0.25, hit 0.5, wall 0.2. Decays over about a quarter of a second. */
   shake(amount: number) { this.shakeAmt = Math.max(this.shakeAmt, amount); }
+  /** Jump straight to the kart next frame instead of flying there (a respawn). */
+  cut() { this.yaw = null; }
+  /** Widen the view by `deg` for a moment; it eases back on its own (a hit landed). */
+  pulse(deg: number) { this.fov += deg; }
 
   update(k: KartState, at: { x: number; y: number; z: number; heading: number }, back: boolean, dt: number) {
     const c = this.preset, bumper = c.back < 0;

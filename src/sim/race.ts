@@ -34,7 +34,8 @@ export type RaceEvent =
   | { t: 'pickup'; seat: number }
   | { t: 'fire'; seat: number; kind: ItemKind }
   | { t: 'hit'; seat: number; by: number }
-  | { t: 'zap'; seat: number; by: number; kind: 'emp' | 'surge' } // EMP slowdown or Power Surge shrink (blocked by a shield: no event)
+  | { t: 'block'; seat: number; by: number } // a shield soaked a hit (by -1: a hazard)
+  | { t: 'zap'; seat: number; by: number; kind: 'emp' | 'surge' } // EMP slowdown or Power Surge shrink (a shield soaks it: a block event)
   | { t: 'boost'; seat: number; tier: number }
   | { t: 'wall'; seat: number }
   | { t: 'start'; seat: number } // a perfect start
@@ -158,7 +159,7 @@ export class Race {
     }
 
     for (const h of stepShots(this.shots, this.racers.map((r) => r.k), this.track))
-      this.events.push({ t: 'hit', seat: this.racers[h.hit].seat, by: this.racers[h.by]?.seat ?? -1 });
+      this.events.push({ t: h.block ? 'block' : 'hit', seat: this.racers[h.hit].seat, by: this.racers[h.by]?.seat ?? -1 });
     // Near misses: a shot that came close and is now going away without hitting you.
     for (const s of this.shots) this.racers.forEach((r, j) => {
       const k = r.k;
@@ -177,8 +178,9 @@ export class Race {
         const k = r.k, ds = Math.abs(((k.s - h.s + L * 1.5) % L) - L / 2);
         if (this.tick - r.hazardAt < 60 || k.guard > 0 || k.route !== 0 || ds > hz.wid + 0.9 || Math.abs(k.lateral - h.lateral) > hz.len + 0.9 || Math.abs(k.y - h.y) > 3) continue;
         r.hazardAt = this.tick; // one knock per pass (a shield soaks it, then you're through)
+        const shielded = k.shield > 0;
         if (hitKart(k)) this.events.push({ t: 'hit', seat: r.seat, by: -1 });
-        else if (k.spin === 0 && k.immune === 0) k.speed *= 0.5; // a shield took it
+        else if (k.spin === 0 && k.immune === 0) { k.speed *= 0.5; if (shielded) this.events.push({ t: 'block', seat: r.seat, by: -1 }); } // a shield took it
       }
       // Near miss: just past it (within a few metres), at speed, untouched on this pass.
       for (const r of this.racers) {
@@ -221,7 +223,7 @@ export class Race {
         if (j === n || o.finish !== null) return;
         if (kind === 'emp' && (o.k.x - k.x) ** 2 + (o.k.z - k.z) ** 2 > EMP_RADIUS ** 2) return;
         if (o.k.guard > 0 || o.k.spin > 0 || o.k.immune > 0) return; // just back from the lava, or spinning out: untouchable
-        if (o.k.shield > 0) { o.k.shield = 0; return; }
+        if (o.k.shield > 0) { o.k.shield = 0; this.events.push({ t: 'block', seat: o.seat, by: me.seat }); return; }
         if (kind === 'emp') o.k.slow = EMP_SLOW; else o.k.shrink = SURGE; // set, not add: no stacking
         this.events.push({ t: 'zap', seat: o.seat, by: me.seat, kind });
       });
