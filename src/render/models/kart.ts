@@ -184,6 +184,13 @@ const SPECS: Record<VehicleId, Spec> = {
 const tyreGeos = new Map<string, THREE.BufferGeometry>();
 
 /** One wheel (tyre, rim, hub) at the origin, axle along x. side flips the hub to the outside. */
+/** Where each wheel (or Hover pad) meets the ground, [x, z] in model space: for the contact shadow. One per side, or one on the centreline (Moto). */
+export function wheelContacts(id: VehicleId): [number, number][] {
+  const out: [number, number][] = [];
+  for (const w of [SPECS[id].front, SPECS[id].rear]) for (const x of w.x ? [w.x, -w.x] : [0]) out.push([x, w.z]);
+  return out;
+}
+
 function wheelGeo(r: number, w: number, color: THREE.Color, side: number, pads = false): THREE.BufferGeometry {
   if (pads) return merge([ // a glowing hover pad: bright core in a dark ring (bright enough to bloom)
     skin(paint(at(new THREE.CylinderGeometry(r * 1.6, r * 1.8, r * 0.6, 14), 0, 0, 0), DARK)),

@@ -32,3 +32,13 @@ test('every course has its own grade, and the light is not mostly fill', () => {
   }
   assert.ok(THEMES.snowglobe.grade.bloom < THEMES.battery.grade.bloom, 'snow blooms less than the night');
 });
+
+test('every vehicle has wheel contact points for its shadow (Hover pads too; a Moto has two, on the centreline)', async () => {
+  const { wheelContacts } = await import('../src/render/models/kart.ts');
+  const { VEHICLES } = await import('../src/sim/vehicles.ts');
+  for (const id of Object.keys(VEHICLES) as (keyof typeof VEHICLES)[]) {
+    const c = wheelContacts(id);
+    assert.ok(c.length === 4 || (id === 'moto' && c.length === 2), `${id}: ${c.length}`);
+    assert.ok(c.some(([, z]) => z > 0) && c.some(([, z]) => z < 0), id);
+  }
+});
