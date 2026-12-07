@@ -106,7 +106,8 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
         info.append(name,
           bar('Speed', statBars(v).speed), bar('Accel', statBars(v).accel), bar('Handling', statBars(v).handling), bar('Weight', statBars(v).weight),
           !s.connected ? el('div', 'state chunky', 'reconnecting…')
-            : s.ready ? btn('button', 'state ready chunky', 'READY!', 'unready', { slot: s.slot }) : btn('button', 'state chunky', 'Ready', 'ready', { slot: s.slot }));
+            : s.ready ? btn('button', 'state ready chunky', 'READY!', 'unready', { slot: s.slot }) : btn('button', 'state chunky', 'Ready', 'ready', { slot: s.slot }),
+          s.slot <= 6 && s.connected && !s.ready ? el('div', 'soundcheck', 'Ready rings your phone. No chime? Check the silent switch.') : '');
         const who = el('div', 'who chunky', seatName(s.slot));
         // Assist: gentle steering help, a little less top speed. Dim when off, so it can be clicked on.
         who.append(btn('span', 'assist' + (s.assist ? ' on' : ''), s.assist ? 'ASSIST ON' : 'ASSIST', 'assist', { slot: s.slot }));
