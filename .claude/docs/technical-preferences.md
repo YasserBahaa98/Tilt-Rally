@@ -10,42 +10,42 @@
 
 ## Engine & Language
 
-- **Engine**: [TO BE CONFIGURED — run /setup-engine]
-- **Language**: [TO BE CONFIGURED]
-- **Rendering**: [TO BE CONFIGURED]
-- **Physics**: [TO BE CONFIGURED]
+- **Engine**: Web (Vite 8.4.1)
+- **Language**: TypeScript
+- **Rendering**: three.js (WebGL), toon-shaded, auto quality governor (High/Low, render scale)
+- **Physics**: none (own fixed 60 Hz kart sim in `src/sim/`)
 
 ## Input & Platform
 
 <!-- Written by /setup-engine. Read by /ux-design, /ux-review, /test-setup, /team-ui, and /dev-story -->
 <!-- to scope interaction specs, test helpers, and implementation to the correct input methods. -->
 
-- **Target Platforms**: [TO BE CONFIGURED — e.g., PC, Console, Mobile, Web]
-- **Input Methods**: [TO BE CONFIGURED — e.g., Keyboard/Mouse, Gamepad, Touch, Mixed]
-- **Primary Input**: [TO BE CONFIGURED — the dominant input for this game]
-- **Gamepad Support**: [TO BE CONFIGURED — Full / Partial / None]
-- **Touch Support**: [TO BE CONFIGURED — Full / Partial / None]
-- **Platform Notes**: [TO BE CONFIGURED — any platform-specific UX constraints]
+- **Target Platforms**: Web — Chrome/Edge on a laptop (Intel UHD 770 class iGPU), shown on a TV over HDMI
+- **Input Methods**: Phones as tilt controllers (Wii-Phone package), keyboard, mouse for menus
+- **Primary Input**: iPhone tilt + touch buttons via Wii-Phone (do not modify the Wii-Phone package)
+- **Gamepad Support**: None
+- **Touch Support**: Full (on the phone controller)
+- **Platform Notes**: 1–6 local players on one screen; menus must fit 16:9 TV and short laptop windows
 
 ## Naming Conventions
 
-- **Classes**: [TO BE CONFIGURED]
-- **Variables**: [TO BE CONFIGURED]
-- **Signals/Events**: [TO BE CONFIGURED]
-- **Files**: [TO BE CONFIGURED]
-- **Scenes/Prefabs**: [TO BE CONFIGURED]
-- **Constants**: [TO BE CONFIGURED]
+- **Classes**: PascalCase
+- **Variables**: camelCase
+- **Signals/Events**: on<Event>
+- **Files**: lowercase, short (e.g. `kart.ts`, `items.ts`)
+- **Scenes/Prefabs**: n/a
+- **Constants**: SCREAMING_SNAKE
 
 ## Performance Budgets
 
-- **Target Framerate**: [TO BE CONFIGURED]
-- **Frame Budget**: [TO BE CONFIGURED]
-- **Draw Calls**: [TO BE CONFIGURED]
-- **Memory Ceiling**: [TO BE CONFIGURED]
+- **Target Framerate**: 60 fps (sim fixed at 60 Hz; render interpolated)
+- **Frame Budget**: 4 players avg ≤ 12 ms, p99 ≤ 16.7 ms; 6 players avg ≤ 16.7 ms; no mid-race hitch > 35 ms (UHD 770, see docs/M2-REPORT.md)
+- **Draw Calls**: not budgeted yet
+- **Memory Ceiling**: not budgeted yet
 
 ## Testing
 
-- **Framework**: [TO BE CONFIGURED]
+- **Framework**: node:test (`npm test`, `test/*.test.ts`), `npm run typecheck`
 - **Minimum Coverage**: [TO BE CONFIGURED]
 - **Required Tests**: Balance formulas, gameplay systems, networking (if applicable)
 
@@ -70,7 +70,7 @@
 <!-- Read by /code-review, /architecture-decision, /architecture-review, and team skills -->
 <!-- to know which specialist to spawn for engine-specific validation. -->
 
-- **Primary**: [TO BE CONFIGURED — run /setup-engine]
+- **Primary**: lead-programmer (Web has no engine specialist)
 - **Language/Code Specialist**: [TO BE CONFIGURED]
 - **Shader Specialist**: [TO BE CONFIGURED]
 - **UI Specialist**: [TO BE CONFIGURED]
