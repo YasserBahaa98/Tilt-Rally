@@ -43,6 +43,8 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
 
   return {
     quality,
+    /** The course's colour grade, for the post pass. */
+    grade: theme.grade,
     update(race: Race | null, time: number) {
       sky.update(time);
       ground.update(time);

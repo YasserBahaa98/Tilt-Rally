@@ -207,7 +207,7 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   // This kart's paint job: one atlas, one material for its shell and wheels (freed with the race).
-  const mat = toon({ map: liveryTexture(color, label), vertexColors: true });
+  const mat = toon({ map: liveryTexture(color, label), vertexColors: true, rim: true });
   // The steering wheel is part of the shell too: tilted on its column.
   const wheel = merge([skin(paint(new THREE.TorusGeometry(0.17, 0.035, 6, 16), DARK)), skin(paint(rbox(0.3, 0.05, 0.04, 0.02), DARK))]).rotateX(-0.9).translate(0, spec.steer[0], spec.steer[1]);
   const decals: THREE.BufferGeometry[] = [];

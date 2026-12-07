@@ -7,6 +7,7 @@ import { faceFor } from './face.ts';
 import { buildKartModel, type KartModel } from './models/kart.ts';
 import { buildDriver, driverBody, type Driver } from './models/driver.ts';
 import { TEX } from './textures.ts';
+import { at, merge } from './geo.ts';
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -27,8 +28,16 @@ export function driftYaw(driftDir: number, driftCharge: number, steer: number): 
 export const raceNumber = (seat: number) => (seat >= 201 ? String(seat - 194) : seat >= 101 ? `K${seat - 100}` : String(seat));
 
 export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) {
-  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x1d1b2e, map: TEX.soft(), transparent: true, opacity: 0.55, depthWrite: false });
-  const shadowGeo = new THREE.PlaneGeometry(2.6, 3.0).rotateX(-Math.PI / 2).translate(0, 0.05, 0);
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x1d1b2e, map: TEX.contact(), transparent: true, opacity: 0.8, depthWrite: false });
+  /** The kart's contact shadow, one mesh: a body blob plus a small dark patch under each wheel (from the model's own wheels). */
+  const shadowFor = (m: KartModel) => {
+    m.root.updateMatrixWorld(true);
+    const front = m.wheels[0].getWorldPosition(new THREE.Vector3()), rear = m.wheels[2].getWorldPosition(new THREE.Vector3());
+    const flat = (w: number, d: number, x: number, y: number, z: number) => at(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), x, y, z);
+    const parts = [flat(2.3, 2.8, 0, 0.05, (front.z + rear.z) / 2)];
+    for (const x of [front.x, -front.x]) for (const z of [front.z, rear.z]) parts.push(flat(0.8, 1.0, x, 0.06, z));
+    return merge(parts);
+  };
   // Shield: a glassy bubble round the kart, fresnel-bright at the rim.
   const bubbleGeo = new THREE.SphereGeometry(1.7, 24, 16).scale(1, 0.85, 1.25).translate(0, 0.9, 0);
   const bubbleMat = new THREE.ShaderMaterial({
@@ -42,7 +51,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     const m = buildKartModel(r.vehicle, colors[i], [driverBody(colors[i])], raceNumber(r.seat));
     const driver = buildDriver(colors[i]);
     m.seat.add(driver.root);
-    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    const shadow = new THREE.Mesh(shadowFor(m), shadowMat);
     shadow.renderOrder = -1;
     m.root.add(shadow);
     const bubble = new THREE.Mesh(bubbleGeo, bubbleMat);

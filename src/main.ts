@@ -71,6 +71,7 @@ let crowdDrop = false; // Auto dropped to Low only because 5-6 players are racin
 let step = STEPS[governor.step];
 let world = buildWorld(track, scene, step.quality);
 const post = new Post(renderer, step.quality);
+post.grade = world.grade;
 const scaleParam = params.has('scale') ? Math.min(1, Math.max(0.5, Number(params.get('scale')))) : null;
 let raceFrames = 0, settled = false;
 let noteFrame = (_: string) => {}; // ?stats tags the frame with it (set once the overlay exists)
@@ -95,6 +96,7 @@ function syncWorld() {
   if (world.quality === step.quality) return;
   const old = world;
   world = buildWorld(track, scene, step.quality);
+  post.grade = world.grade;
   old.dispose();
   if (cams[0]) warmUp(scene, cams[0].camera);
 }
@@ -107,6 +109,7 @@ function setCourse(i: number) {
   track = buildTrack(course.def!);
   world.dispose();
   world = buildWorld(track, scene, step.quality);
+  post.grade = world.grade;
   frameMap();
 }
 
@@ -583,7 +586,7 @@ function frame(now: number) {
       post.view(r.x, r.y, r.w, r.h);
       karts!.lod(cams[i].camera, i);
       renderer.render(scene, cams[i].camera);
-      const want = speedAmount(k.speed, VEHICLES[race!.racers[i].vehicle].top, k.boost > 0);
+      const want = speedAmount(k.boost);
       speedFx[i] += (want - speedFx[i]) * (1 - Math.exp(-dt * 6));
     });
     if (rects.length === 3) {
