@@ -543,7 +543,7 @@ function frame(now: number) {
     acc = run.accMs;
     frameEvents.length = 0;
     for (let t = 0; t < run.ticks; t++) {
-      prev = race.racers.map((r) => snap(r.k));
+      race.racers.forEach((r, i) => { if (prev[i]) Object.assign(prev[i], r.k); else prev[i] = snap(r.k); }); // reused: no garbage per tick
       inputs = readInputs(race);
       race.step(inputs);
       frameEvents.push(...race.events);
