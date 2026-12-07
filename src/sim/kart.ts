@@ -34,6 +34,7 @@ export interface KartState {
   guard: number; // seconds of protection after a lava fall: nothing can hit you, and you accelerate at half rate
   immune: number; // seconds a spun-out kart can't be hit again (during the spin and IMMUNE after): no chain-stuns
   counter: number; // seconds of hard counter-steer in the current drift (COUNTER_EXIT ends it)
+  driftLock: boolean; // a counter-steer ended the drift: no new one until Drift is let go (no wiggle boost farm)
   safeS: number; // last on-road, on-ground distance: where a lost kart respawns
 }
 
@@ -87,7 +88,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
     driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0, pull: 0,
     i: 0, s: p.s, lateral, route: 0, offroad: Math.abs(lateral) > track.halfWidthAt(p.s), walled: false, safeS: p.s,
-    draft: 0, trick: 0, tricked: false, trickLanded: false, guard: 0, immune: 0, counter: 0,
+    draft: 0, trick: 0, tricked: false, trickLanded: false, guard: 0, immune: 0, counter: 0, driftLock: false,
   };
   k.i = track.project(k.x, k.z).i;
   return k;
@@ -111,10 +112,11 @@ function lavaRespawn(k: KartState, track: Track) {
 }
 
 const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; k.counter = 0; };
-/** Fire the drift's mini-turbo (on gas: a boost and an instant kick; without gas it fizzles) and end it. */
-function releaseDrift(k: KartState, v: VehicleStats, gas: boolean) {
+/** Fire the drift's mini-turbo (on gas: a boost and an instant kick; without gas it fizzles) and end it.
+ *  The kick lifts you to `top` (this tick's top speed, so offroad, EMP and shrink still cap it) plus the tier's share. */
+function releaseDrift(k: KartState, gas: boolean, top: number) {
   const tier = driftTier(k.driftCharge);
-  if (gas && tier > 0) { k.boost = Math.max(k.boost, TIER_BOOST[tier]); k.speed = Math.max(k.speed, v.top * (1 + KICK[tier])); }
+  if (gas && tier > 0) { k.boost = Math.max(k.boost, TIER_BOOST[tier]); k.speed = Math.max(k.speed, top * (1 + KICK[tier])); }
   endDrift(k);
 }
 
@@ -169,14 +171,18 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   // Drift: tap Drift while steering at speed; hold it to charge a mini-turbo, release to fire it.
   if (!k.air && k.spin === 0) {
-    if (k.driftDir === 0 && input.drift && Math.abs(steer) > 0.2 && k.speed > 10) {
+    if (!input.drift) k.driftLock = false;
+    if (k.driftDir === 0 && input.drift && !k.driftLock && Math.abs(steer) > 0.2 && k.speed > 10) {
       k.driftDir = steer > 0 ? 1 : -1;
       k.driftCharge = 0;
     } else if (k.driftDir !== 0) {
       // Released on the gas: fire the mini-turbo. Released with no gas (or a dropped phone): it fizzles.
       if (k.driftCharge < DRIFT_REPICK && Math.abs(steer) > 0.4 && Math.sign(steer) !== k.driftDir) { k.driftDir = steer > 0 ? 1 : -1; k.slip = 0; }
       k.counter = steer * k.driftDir < -0.6 ? k.counter + DT : 0;
-      if (!input.drift || k.counter >= COUNTER_EXIT) releaseDrift(k, v, input.gas); // let go, or straighten up hard: fire it
+      if (!input.drift || k.counter >= COUNTER_EXIT) { // let go, or straighten up hard: fire it
+        k.driftLock = input.drift;
+        releaseDrift(k, input.gas, Math.min(topNow, v.top)); // penalties lower the kick; boosts, belts and slipstreams do not raise it
+      }
       else if (k.speed < 6) endDrift(k);
       else k.driftCharge += DT * (1 + 0.5 * Math.abs(steer));
     }
@@ -262,7 +268,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       k.air = false;
       // A crooked landing is pulled half way back towards the road (not a kart that's facing the wrong way).
       const tp = track.at(k.s), off = Math.atan2(Math.sin(Math.atan2(tp.tx, tp.tz) - k.heading), Math.cos(Math.atan2(tp.tx, tp.tz) - k.heading));
-      if (Math.abs(off) < LAND_ALIGN_MAX) k.heading += off * LAND_ALIGN;
+      if (k.route === 0 && Math.abs(off) < LAND_ALIGN_MAX) k.heading += off * LAND_ALIGN;
       if (k.tricked) { k.tricked = false; k.trickLanded = true; k.boost = Math.max(k.boost, TRICK_BOOST); }
     }
   }

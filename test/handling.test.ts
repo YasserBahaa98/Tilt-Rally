@@ -157,3 +157,77 @@ test('a drifting kart swings tail-out: none at the press, 17° neutral and 26° 
   assert.ok(Math.abs(deg(driftYaw(-1, 1, -1)) - 25.8) < 0.5);
   assert.ok(driftYaw(1, 1, 0) < 0 && driftYaw(-1, 1, 0) > 0, 'a right drift turns the nose right (heading down)');
 });
+
+// Review fixes (PR #16).
+test('holding Drift and wiggling the phone does not farm boosts on a straight', () => {
+  const t = straightTrack(40), k = spawnKart(t, 150, 0);
+  for (let i = 0; i < ticks(3); i++) stepKart(k, drive({ gas: true }), v, t);
+  let boosted = 0;
+  const n = ticks(8), flip = ticks(0.55);
+  for (let i = 0; i < n; i++) {
+    const steer = Math.floor(i / flip) % 2 ? -0.75 : 0.75;
+    stepKart(k, drive({ gas: true, drift: true, steer }), v, t);
+    k.lateral = 0; k.x = 0; // stay on the road: this is about the drift, not the walls
+    if (k.boost > 0) boosted++;
+  }
+  assert.ok(boosted / n < 0.2, `boost uptime ${(100 * boosted / n).toFixed(0)}%`);
+});
+
+test('after a counter-steer exit, letting go of Drift and pressing it again starts a new drift', () => {
+  const t = straightTrack(200), k = spawnKart(t, 150, 0);
+  for (let i = 0; i < ticks(3); i++) stepKart(k, drive({ gas: true }), v, t);
+  for (let i = 0; i < ticks(1); i++) stepKart(k, drive({ gas: true, drift: true, steer: 0.6 }), v, t);
+  for (let i = 0; i < ticks(0.2); i++) stepKart(k, drive({ gas: true, drift: true, steer: -1 }), v, t);
+  assert.equal(k.driftDir, 0);
+  stepKart(k, drive({ gas: true, steer: -1 }), v, t);
+  stepKart(k, drive({ gas: true, drift: true, steer: -1 }), v, t);
+  assert.equal(k.driftDir, -1);
+});
+
+test('the drift kick respects an EMP: it never lifts you past the slowed top speed', () => {
+  const t = straightTrack(200), k = spawnKart(t, 150, 0);
+  for (let i = 0; i < ticks(4); i++) stepKart(k, drive({ gas: true }), v, t);
+  k.slow = 3;
+  for (let i = 0; i < ticks(2.4); i++) stepKart(k, drive({ gas: true, drift: true, steer: 0.6 }), v, t);
+  stepKart(k, drive({ gas: true }), v, t);
+  assert.ok(k.speed <= v.top * 0.6 * 1.13 + 0.5, `speed ${k.speed}`);
+});
+
+async function sideBySide(light: 'zip' | 'moto', heavy: 'brick' | 'buggy') {
+  const { Race, COUNTDOWN } = await import('../src/sim/race.ts');
+  const { circleTrack } = await import('./helpers.ts');
+  const r = new Race(circleTrack(), [{ seat: 1, vehicle: heavy }, { seat: 2, vehicle: light }], 1);
+  for (let i = 0; i < COUNTDOWN; i++) r.step([]);
+  const [h, l] = r.racers.map((x) => x.k);
+  for (const k of [h, l]) k.immune = 0;
+  return { r, h, l };
+}
+
+test('a light kart steering into a heavy one loses speed once per contact, not every tick', async () => {
+  const { r, h, l } = await sideBySide('zip', 'brick');
+  const rx = -Math.cos(h.heading), rz = Math.sin(h.heading);
+  Object.assign(l, { x: h.x + rx * 1.2, z: h.z + rz * 1.2, heading: h.heading + 0.17, speed: 30 }); // 10° in, towards the Brick
+  h.speed = 30;
+  for (let i = 0; i < ticks(0.1); i++) r.step([{ ...NEUTRAL, gas: true }, { ...NEUTRAL, gas: true, steer: -0.3 }]);
+  assert.ok(l.speed >= 30 * 0.85 - 0.5, `zip ${l.speed}`);
+});
+
+test('a heavy kart rear-ending a light one does not slow the one in front', async () => {
+  const { r, h, l } = await sideBySide('moto', 'brick');
+  const fx = Math.sin(h.heading), fz = Math.cos(h.heading);
+  Object.assign(l, { x: h.x + fx * 1.4, z: h.z + fz * 1.4, heading: h.heading, speed: 25 });
+  h.speed = 32;
+  r.step([{ ...NEUTRAL, gas: true }, { ...NEUTRAL, gas: true }]);
+  assert.ok(l.speed >= 25 - 0.5, `moto ${l.speed}`);
+});
+
+test('a shot passes through a spinning kart instead of being used up', async () => {
+  const { fire, stepShots } = await import('../src/sim/items.ts');
+  const t = straightTrack(), a = spawnKart(t, 300, 0), b = spawnKart(t, 330, 0);
+  b.spin = 0.5;
+  const mine = fire('mine', b, 1, false, t)!;
+  Object.assign(mine, { age: 99, x: b.x, z: b.z, y: b.y });
+  const shots = [mine];
+  stepShots(shots, [a, b], t);
+  assert.equal(shots.length, 1);
+});

@@ -13,7 +13,7 @@ const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos
 const lerpAngle = (a: number, b: number, t: number) => a + angleDiff(a, b) * t;
 const clamp = THREE.MathUtils.clamp;
 
-interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number; blink: boolean; drift: number; snap: number }
+interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number; blink: boolean; drift: number; snap: number; yaw: number }
 
 /** How far a drifting kart's body swings tail-out (rad; + turns the nose left): 17° at a neutral steer, 26° steering in,
  *  easing in over the drift's first 0.4 s like the drift's own turn. Visual only: the sim's heading is the path. */
@@ -51,7 +51,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     scene.add(m.root);
     const hulls: THREE.Object3D[] = [];
     m.root.traverse((o) => { if (o.name === 'outline') hulls.push(o); });
-    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0, blink: false, drift: 0, snap: 0 };
+    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0, blink: false, drift: 0, snap: 0, yaw: 0 };
   });
 
   return {
@@ -74,10 +74,12 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         const k = r.k, p = prev[i] ?? k, v = views[i], m = v.m;
         m.root.position.set(lerp(p.x, k.x, alpha), lerp(p.y, k.y, alpha), lerp(p.z, k.z, alpha));
         // The body swings tail-out in a drift, and a wall's heading snap is eased out instead of popping.
-        if (k.walled && Math.abs(angleDiff(p.heading, k.heading)) > 0.2) v.snap -= angleDiff(p.heading, k.heading);
-        v.snap *= Math.exp(-dt / 0.05);
+        // snap: seconds left to ease the body round after a wall turned it hard (not while spinning: that is meant to whirl).
+        const yaw = lerpAngle(p.heading, k.heading, alpha);
+        v.snap = k.walled && k.spin === 0 && Math.abs(angleDiff(p.heading, k.heading)) > 0.2 ? 0.15 : Math.max(0, v.snap - dt);
+        v.yaw = v.snap > 0 ? v.yaw + angleDiff(v.yaw, yaw) * (1 - Math.exp(-dt / 0.05)) : yaw;
         v.drift += (driftYaw(k.driftDir, k.driftCharge, v.steer) - v.drift) * (1 - Math.exp(-dt * 10));
-        m.root.rotation.y = lerpAngle(p.heading, k.heading, alpha) + v.drift + v.snap;
+        m.root.rotation.y = v.yaw + v.drift;
         // Power Surge: low-power mode makes the kart small for a while (eased in and out).
         v.size += ((k.shrink > 0 ? 0.68 : 1) - v.size) * (1 - Math.exp(-dt * 8));
         m.root.scale.setScalar(v.size);
