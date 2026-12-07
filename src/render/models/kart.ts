@@ -184,6 +184,13 @@ const SPECS: Record<VehicleId, Spec> = {
 const tyreGeos = new Map<string, THREE.BufferGeometry>();
 
 /** One wheel (tyre, rim, hub) at the origin, axle along x. side flips the hub to the outside. */
+/** Where each wheel (or Hover pad) meets the ground, [x, z] in model space: for the contact shadow. One per side, or one on the centreline (Moto). */
+export function wheelContacts(id: VehicleId): [number, number][] {
+  const out: [number, number][] = [];
+  for (const w of [SPECS[id].front, SPECS[id].rear]) for (const x of w.x ? [w.x, -w.x] : [0]) out.push([x, w.z]);
+  return out;
+}
+
 function wheelGeo(r: number, w: number, color: THREE.Color, side: number, pads = false): THREE.BufferGeometry {
   if (pads) return merge([ // a glowing hover pad: bright core in a dark ring (bright enough to bloom)
     skin(paint(at(new THREE.CylinderGeometry(r * 1.6, r * 1.8, r * 0.6, 14), 0, 0, 0), DARK)),
@@ -207,7 +214,7 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   // This kart's paint job: one atlas, one material for its shell and wheels (freed with the race).
-  const mat = toon({ map: liveryTexture(color, label), vertexColors: true });
+  const mat = toon({ map: liveryTexture(color, label), vertexColors: true, rim: true });
   // The steering wheel is part of the shell too: tilted on its column.
   const wheel = merge([skin(paint(new THREE.TorusGeometry(0.17, 0.035, 6, 16), DARK)), skin(paint(rbox(0.3, 0.05, 0.04, 0.02), DARK))]).rotateX(-0.9).translate(0, spec.steer[0], spec.steer[1]);
   const decals: THREE.BufferGeometry[] = [];

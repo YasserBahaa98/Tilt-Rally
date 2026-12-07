@@ -18,15 +18,28 @@ export function toonRamp(): THREE.DataTexture {
   return ramp;
 }
 
-export function toon(opts: { color?: THREE.ColorRepresentation; map?: THREE.Texture; vertexColors?: boolean; emissive?: THREE.ColorRepresentation }): THREE.MeshToonMaterial {
-  return new THREE.MeshToonMaterial({
+/** Rim light for karts and drivers (rim: true): a stepped pale edge where the surface turns away from the camera,
+ *  so a kart separates from the road and its player colour reads on every course. One program for all of them. */
+const RIM = 0.3;
+function addRim(m: THREE.MeshToonMaterial) {
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>',
+      `outgoingLight += diffuseColor.rgb * ${RIM.toFixed(2)} * smoothstep(0.55, 0.7, 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0));\n#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'toonRim';
+}
+
+export function toon(opts: { color?: THREE.ColorRepresentation; map?: THREE.Texture; vertexColors?: boolean; emissive?: THREE.ColorRepresentation; rim?: boolean }): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({
     color: opts.color ?? 0xffffff, map: opts.map ?? null, vertexColors: !!opts.vertexColors,
     gradientMap: toonRamp(), emissive: opts.emissive ?? 0x000000,
   });
+  if (opts.rim) addRim(m);
+  return m;
 }
 
-/** Shared material: colour lives in vertices, so most of the world draws with this one. */
-export const TOON = { solid: shared(toon({ vertexColors: true })) };
+/** Shared materials: colour lives in vertices, so most of the world draws with solid; drivers with actor (rim lit). */
+export const TOON = { solid: shared(toon({ vertexColors: true })), actor: shared(toon({ vertexColors: true, rim: true })) };
 
 export const INK = 0x1d1b2e;
 

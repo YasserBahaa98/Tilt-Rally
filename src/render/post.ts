@@ -2,17 +2,21 @@
 // one pass adds bloom, a colour grade, a vignette per view, and per-view speed lines and blur.
 import * as THREE from 'three';
 import type { Rect } from './layout.ts';
+import type { Grade } from './world/theme.ts';
 
 const MAX_VIEWS = 6;
-export const SAT = 1.12, SAT_FINAL = 1.32; // grade saturation: normal, and on the final lap (stronger colours)
+export const SAT = 1, SAT_FINAL = 1.18; // multiplies the course's own saturation: normal, and on the final lap (stronger colours)
 const quadVert = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
+// Bloom knee: with the float scene buffer only what is brighter than white glows (lamps, neon, lava, flames),
+// not lit snow or white paint. The 8-bit fallback clips at 1, so its knee sits just under white.
+const KNEE_HDR = [1.0, 1.6], KNEE_LDR = [0.88, 1.0];
 const brightFrag = `
-  uniform sampler2D src; varying vec2 vUv;
+  uniform sampler2D src; uniform vec2 knee; varying vec2 vUv;
   void main() {
     vec3 c = texture2D(src, vUv).rgb;
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    gl_FragColor = vec4(c * smoothstep(0.75, 1.05, l), 1.0);
+    gl_FragColor = vec4(c * smoothstep(knee.x, knee.y, l), 1.0);
   }`;
 
 const blurFrag = `
@@ -26,6 +30,7 @@ const blurFrag = `
 
 const compositeFrag = `
   uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform int count; uniform float blurOn; uniform float fxaa; uniform vec2 texel; uniform float sat;
+  uniform vec3 tint; uniform float lift; uniform float gain; uniform float bloomK;
   uniform vec4 rects[${MAX_VIEWS}]; uniform float speeds[${MAX_VIEWS}];
   varying vec2 vUv;
   float hash(float n) { return fract(sin(n) * 43758.5453); }
@@ -59,7 +64,7 @@ const compositeFrag = `
     vec3 col = fxaa > 0.5 ? smoothEdges(vUv) : texture2D(scene, vUv).rgb;
     // Radial speed blur: pulls the edges toward the centre of the view.
     if (sp > 0.01 && blurOn > 0.5) {
-      float amt = sp * 0.035 * smoothstep(0.25, 1.0, edge);
+      float amt = sp * 0.018 * smoothstep(0.25, 1.0, edge); // boost only, so half v1's strength is plenty
       vec3 acc = col;
       for (int k = 1; k < 6; k++) {
         vec2 uv = vUv + toC * amt * float(k) / 5.0;
@@ -68,8 +73,12 @@ const compositeFrag = `
       }
       col = acc / 6.0;
     }
-    col += texture2D(bloom, vUv).rgb * 0.85;
-    // Grade: a little more saturation and contrast.
+    col += texture2D(bloom, vUv).rgb * 0.85 * bloomK;
+    // The course's grade: tint and gain, lifted blacks, then a soft shoulder instead of a hard clip
+    // (identity up to 0.8, then easing into white), saturation and a little contrast.
+    col = col * tint * gain + lift * (1.0 - col);
+    col = max(col, 0.0);
+    col = mix(col, 0.8 + 0.2 * (1.0 - exp(-(col - 0.8) / 0.2)), step(0.8, col));
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = mix(vec3(l), col, sat);
     col = clamp(col, 0.0, 1.0);
@@ -106,25 +115,43 @@ export class Post {
   private a: THREE.WebGLRenderTarget;
   private b: THREE.WebGLRenderTarget;
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private bright = pass(brightFrag, { src: { value: null } });
+  private bright = pass(brightFrag, { src: { value: null }, knee: { value: new THREE.Vector2() } });
   private blur = pass(blurFrag, { src: { value: null }, dir: { value: new THREE.Vector2() } });
   private comp = pass(compositeFrag, {
     scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 }, fxaa: { value: 0 }, texel: { value: new THREE.Vector2() }, sat: { value: SAT },
+    tint: { value: new THREE.Color(1, 1, 1) }, lift: { value: 0 }, gain: { value: 1 }, bloomK: { value: 1 },
     rects: { value: Array.from({ length: MAX_VIEWS }, () => new THREE.Vector4()) }, speeds: { value: new Array(MAX_VIEWS).fill(0) },
   });
   private w = 1; private h = 1; private scale = 1;
   private quality: 'low' | 'high';
+  private courseSat = 1; private satMult = SAT;
+  /** True when the scene buffer holds colours brighter than white (R11G11B10 float); false on the 8-bit fallback. */
+  readonly hdr: boolean;
 
   constructor(private renderer: THREE.WebGLRenderer, quality: 'low' | 'high') {
     this.quality = quality;
-    // 8-bit buffers (half the memory traffic of half-float on integrated GPUs). No MSAA: resolving it
-    // once per view tripled the frame time on the UHD 770; High smooths edges in the composite instead.
-    const type = THREE.UnsignedByteType;
-    const opts = { type, depthBuffer: false };
-    this.rt = new THREE.WebGLRenderTarget(1, 1, { type });
+    // 32 bits a pixel either way: 11/11/10-bit float (room above white for bloom to pick out real lights) where the GPU can
+    // render to it, else 8-bit stored as sRGB (no banding in the dark skies). No MSAA: resolving it once per view tripled
+    // the frame time on the UHD 770; High smooths edges in the composite instead.
+    this.hdr = renderer.extensions.has('EXT_color_buffer_float');
+    const opts: THREE.RenderTargetOptions = this.hdr
+      ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, depthBuffer: false }
+      : { type: THREE.UnsignedByteType, depthBuffer: false };
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: true });
+    if (!this.hdr) this.rt.texture.colorSpace = THREE.SRGBColorSpace;
+    this.bright.m.uniforms.knee.value.fromArray(this.hdr ? KNEE_HDR : KNEE_LDR);
     this.comp.m.uniforms.fxaa.value = quality === 'high' ? 1 : 0;
     this.a = new THREE.WebGLRenderTarget(1, 1, opts);
     this.b = new THREE.WebGLRenderTarget(1, 1, opts);
+  }
+
+  /** The course's colour grade (from its theme). */
+  set grade(g: Grade) {
+    const u = this.comp.m.uniforms;
+    u.tint.value.setHex(g.tint, THREE.LinearSRGBColorSpace);
+    u.lift.value = g.lift; u.gain.value = g.gain; u.bloomK.value = g.bloom;
+    this.courseSat = g.sat;
+    u.sat.value = this.courseSat * this.satMult;
   }
 
   /** Off-screen image = canvas size x scale (render scale). Bloom at half (High) or quarter (Low) of that. */
@@ -151,8 +178,8 @@ export class Post {
 
   /** Turn the radial blur on or off (the first thing Low cuts if it's over budget). */
   set blurOn(on: boolean) { this.comp.m.uniforms.blurOn.value = on ? 1 : 0; }
-  /** Colour saturation of the grade: 1 is untouched; SAT normally, SAT_FINAL on the final lap. */
-  set saturation(s: number) { this.comp.m.uniforms.sat.value = s; }
+  /** Extra saturation on top of the course's: SAT normally, SAT_FINAL on the final lap. */
+  set saturation(s: number) { this.satMult = s; this.comp.m.uniforms.sat.value = this.courseSat * s; }
 
   /** Start a frame: clear the off-screen image. */
   begin() {
