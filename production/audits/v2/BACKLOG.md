@@ -89,16 +89,19 @@ Each line cites the audit finding (e.g. `art F2`) for details, file:line and rea
 | D6 | Start lights that follow the countdown, a grandstand crowd, a start feature per course | courses F7 | 3 | L | M |
 | D7 | Landmarks: a Gearworks factory hall, the snow globe visible, a real Battery bridge, a Coast lighthouse | courses F8–F10, F15 | 3 | M | M–L |
 
-## E. Audio
+## E. Audio, phone first (the owner plays sound from the phones; see [ideas-phone-audio](ideas-phone-audio.md))
 
-| # | Item | Source | Impact | Cost | Effort |
-|---|---|---|---|---|---|
-| E1 | A proper mix: buses, a final limiter, ducking on big moments (no more music pumping) | audio 1 | 5 | L | S |
-| E2 | Engine sound per kart: gears, gas on and off, idle, pops when lifting off | audio 3 | 5 | L–M | M |
-| E3 | Music loop points, per-track loudness, no final-lap pitch slide; final-lap filter or layers and stingers | audio 4, 5 | 4 | L | S–M |
-| E4 | Sustained boost, slipstream and air sounds; impacts scaled by force; pass-bys with Doppler | audio 6, 8, 11 | 4 | L | S |
-| E5 | Surface tyre sounds (offroad, ice, pads, belts); hazard sounds | audio 9, 7 | 4 | L | M |
-| E6 | Per-course reverb, ambience, a light crowd | audio 10 | 3 | M (measure) | M |
+The principle: your phone is your car; the TV is the race. A sound plays in exactly one place.
+
+| # | Item | Source | Impact | Effort |
+|---|---|---|---|---|
+| E1 | One owner per cue. Personal cues (sparks, boosts, hits, laps, items, finish) play only on your phone. The TV keeps music, countdown/GO, world sounds and a quieter pack of engines. The TV covers a seat whose phone has sound off or has dropped | phone-audio 1, audio 2 | 5 | S |
+| E2 | A hum you can hear: an octave up, 3–4× louder, a pitch per vehicle, boost and draft heard through it, no re-sending unchanged values | phone-audio 2 | 5 | S |
+| E3 | Re-voice the 14 phone sounds for small speakers (today `wall` and `hit` sit below what a phone can play, and `hit` can clip); fill the 10 free sound slots | phone-audio 3, 4 | 4 | S |
+| E4 | A sound check when you join: a chime, "heard it?" (catches the silent switch, which the game can't detect) | phone-audio | 4 | S |
+| E5 | Lock-on warning on your phone when a drone or orb targets you (needs a new sim event) | phone-audio, audio 7 | 4 | M |
+| E6 | TV mix: buses plus a limiter, music loop points and loudness, final-lap layers and stingers, hazard and world sounds | audio 1, 4, 5, 7 | 4 | S–M |
+| E7 | Later: engine voices per kart on the TV, surface tyre sounds, reverb and ambience | audio 3, 9, 10 | 3 | M |
 
 ## F. Performance headroom (pays for A–E)
 
@@ -110,6 +113,78 @@ Each line cites the audit finding (e.g. `art F2`) for details, file:line and rea
 | F4 | Less per-tick garbage (snapshots, Recorder, input spreads); skip idle buffer uploads | perf 7, 10 | S | S |
 | F5 | Update the scene graph once per frame, not once per view | perf 5 | S–M | S |
 
+
+## H. Driving and balance (measured; see [ideas-driving](ideas-driving.md))
+
+**Measured:**
+- **Solo laps:** the six karts are within 6–8% of each other.
+- **Six-kart races (48 autopilot races):** Moto and Zip win almost every time. With items on, Moto wins 22 and Zip 17, while Brick wins 0. Hot Rod, Hover and Brick are the bottom three in 45 of 48 races.
+- **Why:**
+  - A hit is close to a full stop, costing Zip 2.3 s and Brick 4.2 s.
+  - Boosts only raise the speed cap, so slow-accelerating karts gain little from them.
+  - Drift tiers 1 and 2 barely pay.
+- **EMP and the lava pit:** confirmed that an EMP 30–40 m before the Gearworks pit drops Zip (and Buggy at 40 m) into the lava.
+
+| # | Item | Impact | Effort |
+|---|---|---|---|
+| H1 | A spin-out slows you to about 35% of top speed instead of stopping you | 5 | S |
+| H2 | 1 s of hit immunity after a spin, so nobody gets chain-stunned (your earlier decision 1) | 4 | S |
+| H3 | Drift boosts give an instant speed kick of 4%, 8% or 12% by tier, so every tier is felt and every kart gains | 5 | S |
+| H4 | Raise acceleration for Hot Rod, Brick and Hover; then trim Moto's grip | 4 | S |
+| H5 | Weight matters in bumps: the lighter kart loses up to 15% speed | 4 | S |
+| H6 | A boost pad clears an EMP, which closes the lava trap | 4 | S |
+| H7 | Slipstream slingshot on pull-out; finished karts stop giving a slipstream | 3 | S |
+| H8 | Boosts from drifts, tricks and near misses add up, capped at 2.5 s | 3 | S |
+| H9 | Catch-up: leaders get fewer shields and shorter ones; a drone fired from the back hunts the leader | 3 | S |
+| H10 | One signature trait per vehicle | 3 | M |
+
+Each change is checked by rerunning the 48-race simulation. Lap-time and race targets are in the report.
+
+## I. Shortcuts and separate paths, redesigned (see [ideas-courses](ideas-courses.md))
+
+**What's wrong today:**
+- Every alternate route copies the main road shifted sideways, beside the start straight. It can't be shorter, so the only gain is a boost pad.
+- Three routes skip an item row.
+- Battery's alley has no risk at all.
+
+**Rules for the redesign:**
+- A route saves 0.6–1.2 s when driven clean and costs 2.5–4 s on a fall, so skilled players take it and beginners don't need to.
+- No fork before lap fraction 0.15; a sign gantry 2.5 s ahead of each fork.
+- 1–2 routes per course plus at most one hidden one.
+- The main road keeps the item rows.
+- Target: each route is taken on 30–70% of laps.
+
+| Course | Routes | Needs |
+|---|---|---|
+| Coast | Cliff path moved into the middle of the lap · a tide jump over an inlet · a hidden beach boardwalk | today's route data · gaps on routes |
+| Battery | Service alley moved mid-lap · a charge lane straight through the chicane that opens only when you're boosting | today's route data · custom route shape plus a gate |
+| Snowglobe | Frozen lake moved to the descent · a cornice jump at the summit · a hidden gap in the pines | today's route data · gaps on routes |
+| Gearworks | Catwalk moved over the rolling gear · a pressure gate that a boosting kart bursts open for 4 s (the karts behind get through too). The lava pit and its rules are untouched | today's route data · a gate |
+
+**Build order:**
+1. Pin the autopilot to one route in a test harness, so each route can be timed. Assist driving is not touched.
+2. Move the forks (data only).
+3. Add gaps on routes.
+4. Add custom route shapes and gates.
+5. Add hazards on routes.
+
+## J. New features, modes and theme (see [ideas-creative](ideas-creative.md))
+
+**Phone limit (checked in the package code):** a game's controller layout is fixed when the phone joins. It allows up to 8 buttons drawn from Gas, Brake, Action, Drift, Item, Camera, flick and Recenter. New modes must reuse tilt plus those buttons with their race labels, as the garage already does. Different labels per mode would need a package change, so that is not planned.
+
+| # | Idea | Pitch | Effort |
+|---|---|---|---|
+| J1 | **Theme: the Skyward Isles Grand Prix** | Floating islands over a sea of clouds; six island crews (one per kart) with code-drawn emblems racing for the Skyward Cup. Courses renamed to drop the toy names: Surfbreak Coast, Neon Boulevard, Frostcap Summit, Foundry Volcano. A cloud-sea horizon replaces the placeholder backdrops | M |
+| J2 | **Sky Crew** | Players who have finished or dropped out steer a blimp with tilt and drop boosts or items on the race. No one sits idle | M |
+| J3 | **Team races** (2v2, 3v3, 2v2v2) | Pooled points, no friendly fire, team colours | M |
+| J4 | **Wildcard Cup** | Before each race, players tilt-vote on a rule card (e.g. items only, mirror, double boosts) | M |
+| J5 | **Cup awards and a stats reel** | "Most hits", "best drift", "photo-finish king"... after a cup | S |
+| J6 | **Per-player handicap** | Head start or item odds (separate from assist driving) | S |
+| J7 | **Mirror courses; time of day and weather variants** | Cheap new content | M |
+| J8 | **Signature looks** | Drift marks in each player's colour, a comic "impact stamp" on big hits, a crew-colour boost trail, a photo-finish postcard on the results screen | S–M |
+| J9 | **New courses** | Dynamo Dam (spillway chute, timed turbine tunnel) · Stormvolt Ridge (lightning that reveals a ridge path) · Crane Quay (cranes moving containers open timed windows) · Sunfield Salt Flats (cheapest to render) | L each |
+| J10 | Later | Elimination, relay, ghost time trial, weekly challenge seed, cosmetic unlocks; arena or battle mode (listed as later in the brief) | M–L |
+
 ## G. Perf gate for every v2 PR (from perf §4)
 - **Setup:** UHD 770 (Chrome `--force_low_power_gpu`), 1920×1080, quality forced in the URL (`quality=low` and `quality=high`) plus Auto, 4 and 6 autopilot seats, all four courses, measured both with vsync and uncapped.
 - **Fail if any of these happen:**
@@ -120,22 +195,36 @@ Each line cites the audit finding (e.g. `art F2`) for details, file:line and rea
 - **Prerequisite:** add a max-frame field and a quality-step log to `stats.ts` first.
 
 ## Decisions only the owner can make
-1. **Post-hit immunity** (feel balance 1): today a spinning kart can be hit again and chain-stunned. Add about 1–1.5 s of protection?
+1. **Driving decisions:**
+   - Post-hit immunity: today a spinning kart can be hit again and chain-stunned. Add about 1 s of protection after a spin (H2)?
+   - Should boosts stay tied to each kart's acceleration, or flatten with the speed kick (H3)?
+   - How much catch-up (H9)?
+   - Contact racing by weight (H5)?
+5. **Theme (J1):** adopt the Skyward Isles and rename the courses?
 2. **Banked corners** (courses F14): needs a sim change and touches handling, which you asked to keep "only a little harder".
 3. **Deeper S-bends or moving the forks** (courses F5, F12): these shift lap positions of items, zones and hazards. Gearworks' pit positions stay pinned either way.
 4. **High-quality budget:** keep "60 fps on the governor" (today) or hold High to 12 ms?
 
 ## Proposed milestones
-- **v2.1, "looks and lands":**
-  - all of 0;
-  - A1–A5;
-  - B1, B2, B4, B5;
-  - C1–C3;
-  - E1;
-  - F1 and F4 to pay for it.
-  - Almost all of this is small and free or cheaper in frame time. This is the single biggest jump.
-- **v2.2, "spectacle":** B3, B6, B7, C4–C7, D1–D3, E2–E4.
-- **v2.3, "places":** D4–D7, A6, A7, E5, E6, F2, F3, F5.
+- **v2.1, "looks, lands, fair":**
+  - Fixes: all of 0.
+  - Look: A1–A5.
+  - Feel: B1, B2, B4, B5.
+  - HUD: C1–C3.
+  - Phone audio: E1–E4.
+  - Driving: H1–H6.
+  - Performance: F1, F4.
+  - Almost all small. The biggest jump in look, feel and fairness.
+- **v2.2, "routes and spectacle":**
+  - Shortcuts redesign: I, steps 1–4.
+  - Spectacle: B3, B6, B7, C4–C7, D1–D3.
+  - Driving and audio: H7–H9, E5, E6.
+  - Look: J8, the signature looks.
+- **v2.3, "a world and a party":**
+  - Theme: J1, with D4–D7 built in that theme.
+  - Modes: J2–J6.
+  - Remaining: E7, A6, A7, F2, F3, F5.
+- **Later:** J7, J9 (new courses), J10.
 
 Every PR goes to the `v2` branch and deploys to a separate `tilt-rally-v2` worker, so v1.0 stays live.
 
