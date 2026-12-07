@@ -46,6 +46,7 @@ export const COUNTDOWN = 180; // ticks
 export const FINISH_GRACE = 30 * 60; // ticks after the first finisher
 export const ROULETTE = 60; // ticks a fresh item spins before it can be used
 const KART_GAP = 1.8;
+const BUMP_CLOSE = 3, BUMP_LOSS = 0.08, BUMP_MAX = 0.15; // m/s closing speed for a knock; speed lost per unit of weight ratio over 1; cap
 export const START_WINDOW = 20; // ticks before GO: press Gas in here (and hold it) for a start boost
 export const START_BOOST = 1.2; // seconds
 export const NEAR_BOOST = 0.4, NEAR_MISS = 3.5; // seconds of boost; metres
@@ -66,6 +67,7 @@ export class Race {
   /** The first two finishers crossed within PHOTO_TICKS: their seats and finish ticks. */
   photo: { seats: [number, number]; ticks: [number, number] } | null = null;
   private finished = 0;
+  private touching = new Set<number>(); // pairs (i * 64 + j) in contact last tick: a knock costs speed once per contact
 
   constructor(track: Track, entries: Entry[], seed: number, laps = track.def.laps) {
     this.track = track;
@@ -176,7 +178,7 @@ export class Race {
         if (this.tick - r.hazardAt < 60 || k.guard > 0 || k.route !== 0 || ds > hz.wid + 0.9 || Math.abs(k.lateral - h.lateral) > hz.len + 0.9 || Math.abs(k.y - h.y) > 3) continue;
         r.hazardAt = this.tick; // one knock per pass (a shield soaks it, then you're through)
         if (hitKart(k)) this.events.push({ t: 'hit', seat: r.seat, by: -1 });
-        else k.speed *= 0.5;
+        else if (k.spin === 0 && k.immune === 0) k.speed *= 0.5; // a shield took it
       }
       // Near miss: just past it (within a few metres), at speed, untouched on this pass.
       for (const r of this.racers) {
@@ -218,7 +220,7 @@ export class Race {
       this.racers.forEach((o, j) => {
         if (j === n || o.finish !== null) return;
         if (kind === 'emp' && (o.k.x - k.x) ** 2 + (o.k.z - k.z) ** 2 > EMP_RADIUS ** 2) return;
-        if (o.k.guard > 0) return; // just back from the lava: untouchable
+        if (o.k.guard > 0 || o.k.spin > 0 || o.k.immune > 0) return; // just back from the lava, or spinning out: untouchable
         if (o.k.shield > 0) { o.k.shield = 0; return; }
         if (kind === 'emp') o.k.slow = EMP_SLOW; else o.k.shrink = SURGE; // set, not add: no stacking
         this.events.push({ t: 'zap', seat: o.seat, by: me.seat, kind });
@@ -259,7 +261,8 @@ export class Race {
 
   /** Karts closer than KART_GAP are pushed apart; the lighter one moves more. */
   private bump() {
-    const rs = this.racers;
+    const rs = this.racers, was = this.touching;
+    this.touching = new Set();
     for (let i = 0; i < rs.length; i++)
       for (let j = i + 1; j < rs.length; j++) {
         if (rs[i].finish !== null || rs[j].finish !== null) continue; // a lap of honour shoves nobody
@@ -268,10 +271,22 @@ export class Race {
         let dx = b.x - a.x, dz = b.z - a.z;
         const d = Math.hypot(dx, dz);
         if (d >= KART_GAP || Math.abs(a.y - b.y) > 2) continue;
+        const pair = i * 64 + j, fresh = !was.has(pair);
+        this.touching.add(pair);
         if (d < 1e-6) { dx = -Math.cos(a.heading); dz = Math.sin(a.heading); } else { dx /= d; dz /= d; } // same spot: push b to a's right
         const wa = VEHICLES[rs[i].vehicle].weight, wb = VEHICLES[rs[j].vehicle].weight, over = KART_GAP - d;
         a.x -= dx * over * (wb / (wa + wb)); a.z -= dz * over * (wb / (wa + wb));
         b.x += dx * over * (wa / (wa + wb)); b.z += dz * over * (wa / (wa + wb));
+        // A real knock (the first tick of a contact, closing faster than BUMP_CLOSE): the lighter kart loses speed by the
+        // weight ratio, the heavier none. Not when the lighter one is in front, shunted from behind: that pushes it on.
+        if (!fresh || wa === wb) continue;
+        const vel = (k: KartState) => [Math.sin(k.heading) * k.speed - Math.cos(k.heading) * k.slip, Math.cos(k.heading) * k.speed + Math.sin(k.heading) * k.slip];
+        const [ax, az] = vel(a), [bx, bz] = vel(b);
+        const light = wa < wb ? a : b, away = light === b ? 1 : -1; // d points from a to b: from the heavy kart to the light one is d * away
+        const inFront = (Math.sin(light.heading) * dx + Math.cos(light.heading) * dz) * away > 0.7;
+        if ((ax - bx) * dx + (az - bz) * dz > BUMP_CLOSE && !inFront) {
+          light.speed *= 1 - Math.min(BUMP_MAX, BUMP_LOSS * (Math.max(wa, wb) / Math.min(wa, wb) - 1));
+        }
       }
   }
 }
