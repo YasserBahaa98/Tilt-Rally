@@ -1,0 +1,32 @@
+== coast 4 uncapped
+{"frames":4017,"avg":10.54,"p99":26.3,"max":240.8,"over35":4,"hist":"129,1021,3900,3959,3963,3967,3969,3969,4013","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1079}
+== coast 4 vsync
+{"frames":3871,"avg":11.64,"p99":14.5,"max":20.8,"over35":0,"hist":"1255,1255,1255,3119,3870,3870,3870,3871,3871","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== battery 4 uncapped
+{"frames":4616,"avg":9.77,"p99":25.9,"max":44.7,"over35":1,"hist":"162,3409,4509,4530,4534,4541,4543,4546,4614","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== battery 4 vsync
+undefined
+== snowglobe 4 uncapped
+undefined
+== snowglobe 4 vsync
+{"frames":4009,"avg":11.25,"p99":14.5,"max":20.9,"over35":0,"hist":"1530,1530,1530,3273,4005,4005,4005,4009,4009","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== gearworks 4 uncapped
+undefined
+== gearworks 4 vsync
+{"frames":4027,"avg":11.19,"p99":14.5,"max":326.5,"over35":2,"hist":"1639,1639,1639,3227,4020,4020,4020,4024,4025","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== coast 6 uncapped
+{"frames":121,"avg":14.5,"p99":30.5,"max":30.8,"over35":0,"hist":"3,4,4,43,115,117,117,117,119","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== coast 6 vsync
+{"frames":216,"avg":11.32,"p99":34.8,"max":35.3,"over35":1,"hist":"91,91,91,202,212,212,212,212,213","steps":"000000000","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1079}
+== battery 6 uncapped
+{"frames":3535,"avg":12.78,"p99":28.5,"max":40.2,"over35":1,"hist":"99,108,725,3159,3469,3478,3480,3481,3528","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== battery 6 vsync
+{"frames":3315,"avg":13.59,"p99":21.2,"max":27.9,"over35":0,"hist":"277,277,277,2732,3183,3183,3183,3313,3315","steps":"334444444","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== snowglobe 6 uncapped
+{"frames":3453,"avg":13.08,"p99":28.9,"max":31.7,"over35":0,"hist":"79,91,280,3077,3398,3402,3406,3408,3447","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== snowglobe 6 vsync
+{"frames":3258,"avg":13.83,"p99":21,"max":21.5,"over35":0,"hist":"109,109,110,2812,3175,3175,3175,3258,3258","steps":"333333333","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== gearworks 6 uncapped
+{"frames":3476,"avg":13,"p99":28.8,"max":94.4,"over35":1,"hist":"84,93,635,2961,3414,3428,3428,3428,3465","steps":"111111111","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
+== gearworks 6 vsync
+{"frames":3264,"avg":13.8,"p99":21.5,"max":138.6,"over35":1,"hist":"210,210,210,2730,3111,3111,3111,3263,3263","steps":"222344444","phase":"racing","gpu":"ANGLE (Intel, Intel(R) UHD Graphics 770 ","w":1920,"h":1080}
