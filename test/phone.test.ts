@@ -121,3 +121,17 @@ test('the TV skips a seat\'s personal cues only while that seat\'s phone plays t
   for (const e of [{ t: 'go' }, { t: 'hit', seat: 1, by: 2 }, { t: 'fire', seat: 1, kind: 'orb' }, { t: 'finish', seat: 1, place: 1 }] as const)
     assert.equal(tvSkips(e as any, owns), false, `${e.t} stays on the TV`);
 });
+
+test('a phone that drops and comes back gets no stale chimes (an overtake or item from while it was away)', () => {
+  const sent: string[] = [];
+  let on = true;
+  const pa = makePhoneAudio({ sfx: (s, n) => sent.push(n), hum: () => {} }, () => on);
+  const k = { driftDir: 0, driftCharge: 0, speed: 0, boost: 0, air: false, draft: 0 };
+  const me = { seat: 1, vehicle: 'buggy', place: 3, item: { kind: 'orb', uses: 1 }, itemIn: 9, k, finish: null };
+  const race = { laps: 3, shots: [], racers: [me] } as any;
+  pa.update(race, [], 0);
+  on = false; pa.update(race, [], 2000);
+  me.place = 1; me.itemIn = 0;
+  on = true; pa.update(race, [], 4000);
+  assert.deepEqual(sent, []);
+});

@@ -111,7 +111,7 @@ export function makePhoneAudio(out: PhoneOut, on: (slot: number) => boolean) {
         if ((e.t === 'hit' || e.t === 'block') && e.by !== e.seat && phone(e.by)) out.sfx(e.by, 'confirm');
       }
       race.racers.forEach((r, i) => {
-        if (!phone(r.seat)) { hums.delete(r.seat); return; } // back on later: send the hum afresh
+        if (!phone(r.seat)) { for (const m of [hums, tiers, rolling, places, locked]) m.delete(r.seat); return; } // back on later: start afresh (no stale chimes)
         // Drift sparks: a ping each time the spark colour steps up.
         const t = r.k.driftDir !== 0 ? driftTier(r.k.driftCharge) : 0;
         if (t > (tiers.get(r.seat) ?? 0)) out.sfx(r.seat, `spark${t}`);
