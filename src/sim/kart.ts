@@ -32,6 +32,8 @@ export interface KartState {
   tricked: boolean; // a trick done this jump: boost on landing
   trickLanded: boolean; // landed a trick this tick
   guard: number; // seconds of protection after a lava fall: nothing can hit you, and you accelerate at half rate
+  immune: number; // seconds a spun-out kart can't be hit again (during the spin and IMMUNE after): no chain-stuns
+  counter: number; // seconds of hard counter-steer in the current drift (COUNTER_EXIT ends it)
   safeS: number; // last on-road, on-ground distance: where a lost kart respawns
 }
 
@@ -47,7 +49,15 @@ const DRAG = 7;
 const SPIN_RATE = 4 * Math.PI; // rad/s while spinning out
 const OFFROAD = 0.45;
 const BOOST = 1.35;
-const WALL_LOSS = 0.6; // fraction of speed lost hitting a wall head-on
+const WALL_LOSS = 0.6; // fraction of speed lost hitting a wall head-on (scaled by sin² of the angle: a glance is a scrape)
+const SCRAPE_KEEP_DRIFT = 0.5; // sin of the hit angle (30°) below which a wall scrape keeps the drift
+const DRIFT_REPICK = 0.15; // seconds after pressing Drift in which a firm steer the other way flips its side (phone latency)
+const COUNTER_EXIT = 0.15; // seconds of hard counter-steer that end a drift like a release
+const AIR_STEER = 0.3; // share of the turn rate you get in the air
+const LAND_ALIGN = 0.5, LAND_ALIGN_MAX = 0.45; // landing within 26° of the road turns you half way back to it
+export const HIT_FLOOR = 0.35; // a spin-out never slows you below this share of top speed (or the speed the hit left you)
+export const IMMUNE = 1; // seconds after a spin-out you can't be hit again
+const KICK = [0, 0.04, 0.08, 0.12]; // instant speed (share of top) when a drift tier fires: every tier is felt
 // Fraction of turn rate lost at top speed: at full speed a kart turns about half as tightly as it did
 // in milestone 1 (radius about 2x), so fast corners need a lift, a brake or a drift.
 export const SPEED_UNDERSTEER = 0.62; // 0.58 in milestone 2: a touch harder (feedback)
@@ -77,7 +87,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
     driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0, pull: 0,
     i: 0, s: p.s, lateral, route: 0, offroad: Math.abs(lateral) > track.halfWidthAt(p.s), walled: false, safeS: p.s,
-    draft: 0, trick: 0, tricked: false, trickLanded: false, guard: 0,
+    draft: 0, trick: 0, tricked: false, trickLanded: false, guard: 0, immune: 0, counter: 0,
   };
   k.i = track.project(k.x, k.z).i;
   return k;
@@ -100,7 +110,13 @@ function lavaRespawn(k: KartState, track: Track) {
   k.guard = GUARD;
 }
 
-const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; };
+const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; k.counter = 0; };
+/** Fire the drift's mini-turbo (on gas: a boost and an instant kick; without gas it fizzles) and end it. */
+function releaseDrift(k: KartState, v: VehicleStats, gas: boolean) {
+  const tier = driftTier(k.driftCharge);
+  if (gas && tier > 0) { k.boost = Math.max(k.boost, TIER_BOOST[tier]); k.speed = Math.max(k.speed, v.top * (1 + KICK[tier])); }
+  endDrift(k);
+}
 
 /** Advance one kart by one DT. Mutates k. */
 export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Track): void {
@@ -109,12 +125,15 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   let { steer, gas, brake } = input;
   // The surface under us (from last tick's position): boost pads, ice, conveyor belts.
   const zone = k.air ? null : track.zoneAt(k.s, k.lateral, k.route);
-  if (zone === 'boost') k.boost = Math.max(k.boost, BOOST_PAD);
+  if (zone === 'boost') { k.boost = Math.max(k.boost, BOOST_PAD); k.slow = 0; } // a pad shakes off an EMP (no forced lava falls)
   steer = Math.max(-1, Math.min(1, Number.isFinite(steer) ? steer : 0));
 
+  let spinFloor = -Infinity;
   if (k.spin > 0) {
     k.spin = Math.max(0, k.spin - DT);
-    k.speed *= 0.96;
+    if (k.spin === 0) k.immune = IMMUNE;
+    spinFloor = Math.min(k.speed, HIT_FLOOR * v.top); // a hit slows you, it doesn't stop you
+    k.speed = Math.max(spinFloor, k.speed * 0.96);
     k.heading += SPIN_RATE * DT; // two whole turns over a 1 s spin-out: you end up facing the way you were
     steer = 0; gas = brake = false;
     endDrift(k);
@@ -126,6 +145,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   k.shrink = Math.max(0, k.shrink - DT);
   k.pull = Math.max(0, k.pull - DT);
   k.guard = Math.max(0, k.guard - DT);
+  if (k.spin === 0) k.immune = Math.max(0, k.immune - DT);
   k.trick = Math.max(0, k.trick - DT);
   k.trickLanded = false;
   // Jump trick: flick the phone up while airborne (once per jump), land it for a boost.
@@ -145,6 +165,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   } else {
     k.speed = k.speed > 0 ? Math.max(0, k.speed - DRAG * DT) : Math.min(0, k.speed + DRAG * DT);
   }
+  k.speed = Math.max(k.speed, spinFloor);
 
   // Drift: tap Drift while steering at speed; hold it to charge a mini-turbo, release to fire it.
   if (!k.air && k.spin === 0) {
@@ -153,7 +174,9 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       k.driftCharge = 0;
     } else if (k.driftDir !== 0) {
       // Released on the gas: fire the mini-turbo. Released with no gas (or a dropped phone): it fizzles.
-      if (!input.drift) { if (input.gas) k.boost = Math.max(k.boost, TIER_BOOST[driftTier(k.driftCharge)]); endDrift(k); }
+      if (k.driftCharge < DRIFT_REPICK && Math.abs(steer) > 0.4 && Math.sign(steer) !== k.driftDir) { k.driftDir = steer > 0 ? 1 : -1; k.slip = 0; }
+      k.counter = steer * k.driftDir < -0.6 ? k.counter + DT : 0;
+      if (!input.drift || k.counter >= COUNTER_EXIT) releaseDrift(k, v, input.gas); // let go, or straighten up hard: fire it
       else if (k.speed < 6) endDrift(k);
       else k.driftCharge += DT * (1 + 0.5 * Math.abs(steer));
     }
@@ -174,6 +197,8 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     // Less grip at speed: fast karts must lift or drift through tight corners.
     const grip = (zone === 'ice' ? ICE_GRIP : 1) * v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - under * Math.min(1, Math.abs(k.speed) / v.top));
     k.heading -= v.turn * eff * mult * grip * Math.sign(k.speed) * DT;
+  } else if (k.spin === 0) {
+    k.heading -= v.turn * steer * AIR_STEER * v.grip * Math.sign(k.speed) * DT; // a little air control: jumps aren't dead time
   }
 
   // Move
@@ -203,10 +228,11 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     const backwards = Math.cos(k.heading - tangent) < 0;
     const along = tangent + (backwards ? Math.PI : 0); // parallel to the wall, the way we were facing
     const d = Math.atan2(Math.sin(along - k.heading), Math.cos(along - k.heading));
-    k.speed *= 1 - WALL_LOSS * Math.abs(Math.sin(d));
+    const sd = Math.abs(Math.sin(d));
+    k.speed *= 1 - WALL_LOSS * sd * sd; // a glancing scrape keeps its momentum; head-on still costs 60%
     k.heading = along + side * (backwards ? -0.02 : 0.02); // nose just off the wall (left turns raise heading)
     k.slip = 0;
-    endDrift(k);
+    if (sd > SCRAPE_KEEP_DRIFT) endDrift(k);
   }
   k.offroad = Math.abs(k.lateral - lane.centre) > lane.half;
 
@@ -231,8 +257,12 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       // Land moving with the road, or a still-falling slope throws us straight back up.
       k.y = groundY;
       const laneY = (s: number) => track.at(s).y + (k.route > 0 ? track.branchAt(k.route - 1, s).dy : 0);
-      k.vy = (laneY(k.s + 0.5) - laneY(k.s - 0.5)) * k.speed;
+      // Slope just ahead (forward difference): a sample behind could fall in a pit just cleared and fling you skywards.
+      k.vy = track.gapAt(k.s + 1) ? 0 : (laneY(k.s + 1) - laneY(k.s)) * k.speed;
       k.air = false;
+      // A crooked landing is pulled half way back towards the road (not a kart that's facing the wrong way).
+      const tp = track.at(k.s), off = Math.atan2(Math.sin(Math.atan2(tp.tx, tp.tz) - k.heading), Math.cos(Math.atan2(tp.tx, tp.tz) - k.heading));
+      if (Math.abs(off) < LAND_ALIGN_MAX) k.heading += off * LAND_ALIGN;
       if (k.tricked) { k.tricked = false; k.trickLanded = true; k.boost = Math.max(k.boost, TRICK_BOOST); }
     }
   }

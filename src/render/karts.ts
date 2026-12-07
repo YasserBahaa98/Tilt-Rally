@@ -13,7 +13,15 @@ const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos
 const lerpAngle = (a: number, b: number, t: number) => a + angleDiff(a, b) * t;
 const clamp = THREE.MathUtils.clamp;
 
-interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number; blink: boolean }
+interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number; blink: boolean; drift: number; snap: number }
+
+/** How far a drifting kart's body swings tail-out (rad; + turns the nose left): 17° at a neutral steer, 26° steering in,
+ *  easing in over the drift's first 0.4 s like the drift's own turn. Visual only: the sim's heading is the path. */
+export function driftYaw(driftDir: number, driftCharge: number, steer: number): number {
+  if (driftDir === 0) return 0;
+  const into = clamp(steer * driftDir, 0, 1);
+  return -driftDir * (0.3 + 0.15 * into) * Math.min(1, driftCharge / 0.4);
+}
 
 /** The race number on a seat's kart: phones 1-6, keyboards K1/K2, dummies 7 and up. */
 export const raceNumber = (seat: number) => (seat >= 201 ? String(seat - 194) : seat >= 101 ? `K${seat - 100}` : String(seat));
@@ -43,7 +51,7 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     scene.add(m.root);
     const hulls: THREE.Object3D[] = [];
     m.root.traverse((o) => { if (o.name === 'outline') hulls.push(o); });
-    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0, blink: false };
+    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0, blink: false, drift: 0, snap: 0 };
   });
 
   return {
@@ -65,7 +73,11 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
       race.racers.forEach((r, i) => {
         const k = r.k, p = prev[i] ?? k, v = views[i], m = v.m;
         m.root.position.set(lerp(p.x, k.x, alpha), lerp(p.y, k.y, alpha), lerp(p.z, k.z, alpha));
-        m.root.rotation.y = lerpAngle(p.heading, k.heading, alpha);
+        // The body swings tail-out in a drift, and a wall's heading snap is eased out instead of popping.
+        if (k.walled && Math.abs(angleDiff(p.heading, k.heading)) > 0.2) v.snap -= angleDiff(p.heading, k.heading);
+        v.snap *= Math.exp(-dt / 0.05);
+        v.drift += (driftYaw(k.driftDir, k.driftCharge, v.steer) - v.drift) * (1 - Math.exp(-dt * 10));
+        m.root.rotation.y = lerpAngle(p.heading, k.heading, alpha) + v.drift + v.snap;
         // Power Surge: low-power mode makes the kart small for a while (eased in and out).
         v.size += ((k.shrink > 0 ? 0.68 : 1) - v.size) * (1 - Math.exp(-dt * 8));
         m.root.scale.setScalar(v.size);
