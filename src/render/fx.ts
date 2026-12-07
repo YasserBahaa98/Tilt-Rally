@@ -131,6 +131,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
   const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 2), new THREE.MeshBasicMaterial({ color: 0x7df9ff }), 32);
   const mines = new THREE.InstancedMesh(paint(new THREE.SphereGeometry(0.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x3a3550), TOON.solid, 32);
   const mineLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial(), 32);
+  mineLights.setColorAt(0, new THREE.Color(0x888888)); // the colour buffer from the start: added later it is a new shader, compiled mid-race
   // Homing drone: a little orange propeller bot with a screen face.
   const droneGeo = merge([
     paint(new THREE.CapsuleGeometry(0.32, 0.35, 4, 10).rotateZ(Math.PI / 2), 0xff9f1c),

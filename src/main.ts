@@ -73,11 +73,12 @@ let world = buildWorld(track, scene, step.quality);
 const post = new Post(renderer, step.quality);
 const scaleParam = params.has('scale') ? Math.min(1, Math.max(0.5, Number(params.get('scale')))) : null;
 let raceFrames = 0, settled = false;
+let noteFrame = (_: string) => {}; // ?stats tags the frame with it (set once the overlay exists)
 const SKIP = 30; // race frames not judged after a start or a step (compiles, the swap's own hitch)
 /** swapWorld false (mid-race): only cheap changes now; a Low world is built at the next screen change (no mid-race hitch). */
 function applyStep(s: Step, swapWorld = true) {
   step = s;
-  setAnisotropy(s.quality === 'high' ? Math.min(16, renderer.capabilities.getMaxAnisotropy()) : 2);
+  noteFrame(`step ${s.quality}/${s.cut}/${s.scale}${swapWorld ? '' : ' mid-race'}`);
   post.setQuality(s.quality);
   post.blurOn = s.cut < 2;
   LOOK.particles = s.cut >= 1 ? 0.5 : 1;
@@ -89,6 +90,8 @@ function applyStep(s: Step, swapWorld = true) {
 }
 /** Build the world for the current quality if it was left behind (stepped down mid-race). */
 function syncWorld() {
+  // Changing anisotropy re-uploads every painted texture (a long freeze), so it waits for a screen change too.
+  setAnisotropy(step.quality === 'high' ? Math.min(16, renderer.capabilities.getMaxAnisotropy()) : 2);
   if (world.quality === step.quality) return;
   const old = world;
   world = buildWorld(track, scene, step.quality);
@@ -153,6 +156,7 @@ let podium: { blocks: THREE.Mesh; karts: DisplayKart[] } | null = null;
 let diorama: DisplayKart[] = [];
 
 function go(next: Screen) {
+  document.body.classList.toggle('racing', next === 'race');
   titleView?.destroy(); garageView?.destroy(); tracksView?.destroy(); resultsView?.destroy();
   titleView = garageView = tracksView = resultsView = null;
   for (const d of diorama) d.dispose();
@@ -487,6 +491,7 @@ let acc = 0, last = performance.now(), size = '', autoAt = 0, courseAt = 0;
 const menuDeltas: number[] = [];
 const menuInterval = () => { const s = [...menuDeltas].sort((a, b) => a - b); return s[s.length >> 1] ?? 1000 / 60; };
 const stats = params.has('stats') ? makeStats(ui, renderer) : null;
+if (stats) noteFrame = stats.note;
 
 function frame(now: number) {
   stats?.frame(now - last, now); // reports the previous frame, after its draw calls were counted
@@ -531,6 +536,7 @@ function frame(now: number) {
       inputs = readInputs(race);
       race.step(inputs);
       frameEvents.push(...race.events);
+      if (stats) for (const e of race.events) if (e.t === 'go') stats.reset(); else stats.note(e.t === 'fire' ? `fire:${e.kind}` : e.t);
       recorder.push(race.tick, race.racers.map((r) => r.k));
       const ph = race.photo;
       if (ph && !photoClip && race.tick >= ph.ticks[1] + PHOTO_AFTER) photoClip = recorder.clip(ph.ticks[0] - PHOTO_BEFORE, ph.ticks[1] + PHOTO_AFTER);

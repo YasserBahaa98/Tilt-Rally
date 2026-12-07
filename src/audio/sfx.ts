@@ -53,8 +53,7 @@ const notes = (a: AudioEngine, seq: [f: number, at: number, dur: number][], type
 
 export const SFX = {
   countBeep: (a: AudioEngine) => tone(a, { type: 'square', f: 440, dur: 0.22, gain: 0.18, cutoff: 3000 }),
-  go: (a: AudioEngine) => { notes(a, [[880, 0, 0.5], [1108.7, 0, 0.5], [1318.5, 0, 0.5]], 'square', 0.12); SFX.ratchet(a); },
-  ratchet: (a: AudioEngine) => { for (let i = 0; i < 6; i++) noise(a, { at: i * 0.045, dur: 0.03, f: 3200, q: 6, gain: 0.25, filter: 'bandpass' }); },
+  go: (a: AudioEngine) => { notes(a, [[880, 0, 0.5], [1108.7, 0, 0.5], [1318.5, 0, 0.5]], 'square', 0.12); noise(a, { dur: 0.45, f: 600, f2: 3000, q: 1.5, gain: 0.22, attack: 0.02 }); }, // chord plus a launch whoosh
   pickup: (a: AudioEngine, pan = 0) => { tone(a, { type: 'triangle', f: 1046, dur: 0.12, gain: 0.25, pan }); tone(a, { type: 'triangle', f: 1568, at: 0.07, dur: 0.22, gain: 0.22, pan }); },
   rouletteTick: (a: AudioEngine, pan = 0) => tone(a, { type: 'square', f: 1400, dur: 0.03, gain: 0.05, pan, cutoff: 5000 }),
   itemReady: (a: AudioEngine, pan = 0) => tone(a, { type: 'triangle', f: 1318, f2: 1760, dur: 0.15, gain: 0.2, pan }),

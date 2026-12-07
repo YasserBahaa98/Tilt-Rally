@@ -6,6 +6,7 @@
     "dev": "vite --port 5175 --strictPort",
     "build": "vite build",
     "deploy": "vite build && wrangler deploy",
+    "deploy:v2": "vite build && wrangler deploy --env v2",
     "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
     "typecheck": "tsc -p ."
   },
