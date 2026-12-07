@@ -196,6 +196,9 @@ function signTexture(colors: ArchColors): THREE.CanvasTexture {
   return t;
 }
 
+/** Prop chunk size (m): instanced scenery is split into squares this big, each culled per view on its own. */
+const CHUNK = 200;
+
 export interface Scenery { lighthouse: [number, number]; pier: [number, number]; bars: number[]; kites: number[]; seaX: number }
 
 /** Shared prop helpers for every course: placement along the track, instancing, fences, the start arch, distant hills. */
@@ -210,15 +213,26 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
   // Clear of every bit of road, branches included (the lap loops back near itself in places), and on dry land (not in the sea or lava).
   const clear = (x: number, z: number, margin: number) => track.clear(x, z, margin) && ground.height(x, z) > SEA_Y + 0.1;
   const dense = quality === 'high' ? 1 : 0.5;
+  /** One prop type, instanced, in square chunks of the course (CHUNK m) so each view draws only the chunks it can see.
+   *  Returns the first chunk (they all share the material). */
   function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], colors?: THREE.Color[], ink = 0.05) {
-    const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
-    m.count = mats.length;
-    mats.forEach((mm, i) => m.setMatrixAt(i, mm));
-    colors?.forEach((c, i) => m.setColorAt(i, c));
-    m.computeBoundingSphere();
-    group.add(m);
-    if (ink > 0) outlineProp(m, ink);
-    return m;
+    const cells = new Map<string, number[]>();
+    mats.forEach((mm, i) => {
+      const key = `${Math.floor(mm.elements[12] / CHUNK)},${Math.floor(mm.elements[14] / CHUNK)}`;
+      (cells.get(key) ?? cells.set(key, []).get(key)!).push(i);
+    });
+    if (cells.size === 0) cells.set('', []);
+    let first: THREE.InstancedMesh | null = null;
+    for (const ids of cells.values()) {
+      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, ids.length));
+      m.count = ids.length;
+      ids.forEach((id, n) => { m.setMatrixAt(n, mats[id]); if (colors) m.setColorAt(n, colors[id]); });
+      m.computeBoundingSphere();
+      group.add(m);
+      if (ink > 0) outlineProp(m, ink);
+      first ??= m;
+    }
+    return first!;
   }
   const mat = (x: number, y: number, z: number, ry: number, s: number | THREE.Vector3) => {
     tmp.position.set(x, y, z);

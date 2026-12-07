@@ -332,9 +332,10 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
       }
       glow.end(); plain.end();
       orbs.count = o; mines.count = m; mineLights.count = m; drones.count = dr;
-      drones.instanceMatrix.needsUpdate = true;
-      orbs.instanceMatrix.needsUpdate = mines.instanceMatrix.needsUpdate = mineLights.instanceMatrix.needsUpdate = true;
-      if (mineLights.instanceColor) mineLights.instanceColor.needsUpdate = true;
+      // Upload only what is on the track (most frames there are no shots at all).
+      if (dr) drones.instanceMatrix.needsUpdate = true;
+      if (o) orbs.instanceMatrix.needsUpdate = true;
+      if (m) { mines.instanceMatrix.needsUpdate = mineLights.instanceMatrix.needsUpdate = true; if (mineLights.instanceColor) mineLights.instanceColor.needsUpdate = true; }
     },
   };
 }

@@ -162,6 +162,9 @@ function ribbon(track: Track, st: Strip, extra?: (x: number, z: number) => numbe
   return g;
 }
 
+/** The terrain grid is drawn as TILES x TILES tiles, each culled per view on its own. */
+const TILES = 4;
+
 export function buildGround(track: Track, theme: GroundTheme, kerb: [string, string]): Ground {
   const seaX = theme.liquid ? theme.liquidX : -1e6;
   const group = new THREE.Group();
@@ -226,9 +229,23 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   tg.setAttribute('blend', new THREE.BufferAttribute(blend, 1));
   tg.setIndex(idx);
-  tg.computeVertexNormals();
+  tg.computeVertexNormals(); // on the whole grid, so the tiles meet without seams
   const terrainMat = terrainMaterial(theme);
-  group.add(new THREE.Mesh(tg, terrainMat));
+  // Tiles of the one grid (shared vertex buffers, an index and bounds each), so each view draws only the ground it can see.
+  const tile = (n: number) => Array.from({ length: TILES }, (_, t) => [Math.round((t * n) / TILES), Math.round(((t + 1) * n) / TILES)]);
+  for (const [j0, j1] of tile(nz)) for (const [i0, i1] of tile(nx)) {
+    const ti: number[] = [], box = new THREE.Box3();
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      ti.push(a, c, b, b, c, d);
+      for (const k of [a, d]) box.expandByPoint(new THREE.Vector3(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]));
+    }
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'blend', 'normal']) g.setAttribute(name, tg.getAttribute(name));
+    g.setIndex(ti);
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    group.add(new THREE.Mesh(g, terrainMat));
+  }
 
   // Verge and skirt: hug the road out past the walls, then slope down into the terrain.
   for (const side of [-1, 1]) {
