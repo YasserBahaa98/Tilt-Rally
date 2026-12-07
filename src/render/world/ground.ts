@@ -392,14 +392,15 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const glowMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
     uniforms: { time: glowTime },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform float time; varying vec2 vUv;
+    vertexShader: 'varying vec2 vUv; varying float vDist; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDist = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `uniform float time; varying vec2 vUv; varying float vDist;
       void main() {
         float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
         float flick = 0.75 + 0.25 * sin(time * 3.0 + vUv.x * 18.0) * sin(time * 1.7 - vUv.x * 7.0);
-        float a = pow(1.0 - vUv.y, 1.6) * edge * flick;
+        // Fades out as the camera reaches it: driving through a full-screen additive sheet whited out the view mid-jump.
+        float a = pow(1.0 - vUv.y, 1.6) * edge * flick * smoothstep(6.0, 22.0, vDist);
         vec3 c = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.85, 0.45), pow(1.0 - vUv.y, 5.0));
-        gl_FragColor = vec4(c * a * 1.5, 1.0);
+        gl_FragColor = vec4(c * a * 1.2, 1.0);
       }`,
   });
   const emberPos: number[] = [], emberPhase: number[] = [];
@@ -420,7 +421,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       const p = track.at(s0 + 2 + ((b * 7.3) % (s1 - s0 - 4))), l = ((b * 5.7) % (2 * wall)) - wall;
       bubbleSpots.push(new THREE.Vector3(p.x - p.tz * l, floor + 2, p.z + p.tx * l));
     }
-    for (const f of [0.2, 0.5, 0.8]) {
+    for (const f of [0.5]) { // one sheet: three stacked up to a whiteout
       const p = track.at(s0 + (s1 - s0) * f), lipY = track.at(s0 - 2).y;
       const curtain = new THREE.Mesh(new THREE.PlaneGeometry(2 * (wall + 4), lipY - floor + 9), glowMat);
       curtain.position.set(p.x, (floor + 2 + lipY + 9) / 2, p.z);
