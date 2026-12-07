@@ -134,6 +134,8 @@ addEventListener('blur', () => keys.clear()); // no stuck keys after alt-tab
 const isKeys = (slot: number) => slot >= 101 && slot < 200;
 const isDummy = (slot: number) => slot >= 201;
 const player = (slot: number): Player | undefined => (slot <= 6 ? remote.players[slot - 1] : undefined);
+/** This seat's own phone plays its personal sounds (sound on in Settings, and connected); otherwise the TV covers them. */
+const phoneOwns = (slot: number) => slot >= 1 && slot <= 6 && phoneSound[slot - 1] && !!player(slot)?.connected;
 const tag = (slot: number) => ({ name: seatName(slot), color: seatColor(slot, SLOT_COLORS) });
 
 let lobby: Lobby = { seats: [], startAt: null };
@@ -206,7 +208,7 @@ function press(slot: number, b: Button | 'next' | 'prev') {
   else if (mode === 'garage') {
     const s = lobby.seats.find((x) => x.slot === slot);
     if (!s) return;
-    if (b === 'gas' && !s.ready) { SFX.confirm(audio); act({ t: 'ready', slot }); }
+    if (b === 'gas' && !s.ready) { SFX.confirm(audio); act({ t: 'ready', slot }); if (phoneOwns(slot)) remote.sfx(slot, 'check'); } // a sound check: no chime means the silent switch or volume
     else if (b === 'brake' && s.ready) { SFX.back(audio); act({ t: 'unready', slot }); }
     else if ((b === 'next' || b === 'prev') && !s.ready) { SFX.move(audio); act({ t: b, slot }); }
     else if (b === 'drift') { SFX.move(audio); act({ t: 'assist', slot }); }
@@ -371,8 +373,8 @@ function startRace() {
   hud = mountHud(ui, track);
   // Each engine is panned by its view's screen column.
   const rects = layout(race.racers.length, innerWidth, innerHeight);
-  raceAudio = makeRaceAudio(audio, race.racers.length, (i) => (rects[i] ? ((rects[i].x + rects[i].w / 2) / innerWidth * 2 - 1) * 0.7 : 0));
-  phoneAudio = makePhoneAudio(remote, (slot) => phoneSound[slot - 1]);
+  raceAudio = makeRaceAudio(audio, race.racers.length, (i) => (rects[i] ? ((rects[i].x + rects[i].w / 2) / innerWidth * 2 - 1) * 0.7 : 0), phoneOwns);
+  phoneAudio = makePhoneAudio(remote, phoneOwns);
 }
 let phoneAudio: ReturnType<typeof makePhoneAudio> | null = null;
 

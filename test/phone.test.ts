@@ -35,16 +35,16 @@ test('phone sound goes only to that player, and not at all when they turned it o
   const sent: string[] = [];
   const pa = makePhoneAudio({ sfx: (s, n) => sent.push(`${s}:${n}`), hum: () => {} }, (slot) => slot !== 2);
   const k = { driftDir: 0, driftCharge: 0, speed: 0 };
-  const race = { laps: 3, racers: [1, 2, 101].map((seat) => ({ seat, vehicle: 'buggy', k, finish: null })) } as any;
+  const race = { laps: 3, shots: [], racers: [1, 2, 101].map((seat) => ({ seat, vehicle: 'buggy', k, finish: null })) } as any;
   pa.update(race, [{ t: 'hit', seat: 1, by: 2 }, { t: 'hit', seat: 2, by: 1 }, { t: 'hit', seat: 101, by: 1 }], 0);
-  assert.deepEqual(sent, ['1:hit']);
+  assert.deepEqual(sent, ['1:hit', '1:confirm', '1:confirm']); // seat 1 also hit 2 and 101: it hears both land
 });
 
 test('drift sparks ping each time the colour steps up, once', () => {
   const sent: string[] = [];
   const pa = makePhoneAudio({ sfx: (s, n) => sent.push(n), hum: () => {} }, () => true);
   const k = { driftDir: 1, driftCharge: 0, speed: 20 };
-  const race = { laps: 3, racers: [{ seat: 1, vehicle: 'buggy', k, finish: null }] } as any;
+  const race = { laps: 3, shots: [], racers: [{ seat: 1, vehicle: 'buggy', k, finish: null }] } as any;
   for (let c = 0; c < 3; c += 0.05) { k.driftCharge = c; pa.update(race, [], 0); }
   assert.deepEqual(sent, ['spark1', 'spark2', 'spark3']);
 });
@@ -57,4 +57,67 @@ test('the new thrills ring on your phone: trick, perfect start, near miss (each 
     assert.ok(LAYOUT.sounds![t], t);
   }
   assert.ok(Object.keys(LAYOUT.sounds!).length <= 24, 'Wii-Phone accepts at most 24 sounds');
+});
+
+// v2.1 PR 5: phone-first audio.
+test('every phone sound fits a phone speaker: 300 Hz-5 kHz, never louder than 0.8 at any moment, 24 sounds at most', () => {
+  const sounds = Object.entries(LAYOUT.sounds!);
+  assert.ok(sounds.length <= 24);
+  for (const [name, parts] of sounds) {
+    for (const p of parts) for (const f of [p.f0, p.f1]) assert.ok(f >= 300 && f <= 5000, `${name}: ${f} Hz`);
+    const peak = Math.max(...parts.map((p) => parts.filter((q) => (q.delay ?? 0) <= (p.delay ?? 0) && (p.delay ?? 0) < (q.delay ?? 0) + q.ms).reduce((s, q) => s + q.gain, 0)));
+    assert.ok(peak <= 0.8 + 1e-9, `${name}: peak ${peak}`);
+  }
+});
+
+test('the hum is a phone-audible engine: an octave up, louder, a pitch per vehicle, boost heard through it, silent at the finish', async () => {
+  const { humFor } = await import('../src/phone.ts');
+  const k = (o = {}) => ({ speed: 30, boost: 0, air: false, draft: 0, ...o }) as any;
+  const [f, g] = humFor(k(), 'buggy', false);
+  assert.ok(f >= 110 && f <= 500 && g >= 0.1 && g <= 0.25, `${f} ${g}`);
+  assert.ok(humFor(k(), 'moto', false)[0] !== humFor(k(), 'brick', false)[0], 'each kart has its own pitch');
+  const [fb, gb] = humFor(k({ boost: 1 }), 'buggy', false);
+  assert.ok(fb > f && gb > g, 'boost');
+  assert.equal(humFor(k(), 'buggy', true)[1], 0);
+});
+
+test('an unchanged hum is not sent again', () => {
+  const hums: number[] = [];
+  const pa = makePhoneAudio({ sfx: () => {}, hum: (s) => hums.push(s) }, () => true);
+  const race = { laps: 3, shots: [], racers: [{ seat: 1, vehicle: 'buggy', place: 1, item: null, itemIn: 0, k: { driftDir: 0, driftCharge: 0, speed: 20, boost: 0, air: false, draft: 0 }, finish: null }] } as any;
+  pa.update(race, [], 0); pa.update(race, [], 300); pa.update(race, [], 600);
+  assert.equal(hums.length, 1);
+});
+
+test('the attacker hears a hit land (or a shield take it); EMP, shield breaks and slipstreams have their own sounds', () => {
+  const sent: string[] = [];
+  const pa = makePhoneAudio({ sfx: (s, n) => sent.push(`${s}:${n}`), hum: () => {} }, () => true);
+  const k = { driftDir: 0, driftCharge: 0, speed: 0, boost: 0, air: false, draft: 0 };
+  const race = { laps: 3, shots: [], racers: [1, 2].map((seat) => ({ seat, vehicle: 'buggy', place: seat, item: null, itemIn: 0, k, finish: null })) } as any;
+  pa.update(race, [{ t: 'hit', seat: 1, by: 2 }, { t: 'block', seat: 2, by: 1 }, { t: 'zap', seat: 1, by: 2, kind: 'emp' }, { t: 'draft', seat: 2 }, { t: 'hit', seat: 1, by: -1 }], 0);
+  assert.deepEqual(sent, ['1:hit', '2:confirm', '2:block', '1:confirm', '1:zap', '2:draft', '1:hit']);
+  for (const n of new Set(sent.map((s) => s.split(':')[1]))) assert.ok(LAYOUT.sounds![n], n);
+});
+
+test('a homing drone locking on warns its target once; an item landing and an overtake ring too', () => {
+  const sent: string[] = [];
+  const pa = makePhoneAudio({ sfx: (s, n) => sent.push(`${s}:${n}`), hum: () => {} }, () => true);
+  const k = { driftDir: 0, driftCharge: 0, speed: 0, boost: 0, air: false, draft: 0 };
+  const me = { seat: 1, vehicle: 'buggy', place: 2, item: { kind: 'orb', uses: 1 }, itemIn: 5, k, finish: null };
+  const race = { laps: 3, shots: [], racers: [me] } as any;
+  pa.update(race, [], 0);
+  race.shots = [{ kind: 'drone', target: 0 }]; me.itemIn = 0; me.place = 1;
+  pa.update(race, [], 10); pa.update(race, [], 20);
+  assert.deepEqual(sent.sort(), ['1:pass', '1:ready', '1:warn']);
+  for (const n of ['pass', 'ready', 'warn']) assert.ok(LAYOUT.sounds![n], n);
+});
+
+test('the TV skips a seat\'s personal cues only while that seat\'s phone plays them', async () => {
+  const { tvSkips } = await import('../src/audio/race-audio.ts');
+  const owns = (seat: number) => seat === 1;
+  for (const e of [{ t: 'pickup', seat: 1 }, { t: 'lap', seat: 1, lap: 1 }, { t: 'trick', seat: 1 }, { t: 'start', seat: 1 }, { t: 'near', seat: 1 }, { t: 'boost', seat: 1, tier: 2 }] as const)
+    assert.equal(tvSkips(e as any, owns), true, e.t);
+  assert.equal(tvSkips({ t: 'pickup', seat: 2 } as any, owns), false, 'no phone: the TV covers it');
+  for (const e of [{ t: 'go' }, { t: 'hit', seat: 1, by: 2 }, { t: 'fire', seat: 1, kind: 'orb' }, { t: 'finish', seat: 1, place: 1 }] as const)
+    assert.equal(tvSkips(e as any, owns), false, `${e.t} stays on the TV`);
 });

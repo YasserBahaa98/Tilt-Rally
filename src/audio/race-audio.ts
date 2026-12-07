@@ -8,7 +8,15 @@ import type { AudioEngine } from './engine.ts';
 import { SFX, screechVoice, windVoice } from './sfx.ts';
 import { engineParams, engineVoice, type EngineVoice } from './voices.ts';
 
-export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: number) => number) {
+/** Personal cues: about one player only. While that player's phone can play them (owns), the TV leaves them to it. */
+const PERSONAL = new Set<RaceEvent['t']>(['pickup', 'boost', 'lap', 'trick', 'start', 'near']);
+/** Whether the TV skips this event's sound because the player's own phone plays it. Shared moments always stay on the TV. */
+export function tvSkips(e: RaceEvent, owns: (seat: number) => boolean): boolean {
+  return PERSONAL.has(e.t) && 'seat' in e && owns(e.seat);
+}
+
+/** owns(seat): that seat's phone plays its personal cues (sound on and connected), so the TV covers only the others. */
+export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: number) => number, owns: (seat: number) => boolean = () => false) {
   let engines: (EngineVoice | null)[] = [];
   let screeches: (ReturnType<typeof screechVoice>)[] = [];
   let winds: (ReturnType<typeof windVoice>)[] = [];
@@ -52,20 +60,23 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
         if (wasAir[i] && !k.air) SFX.land(a, panFor(i));
         if (!wasAir[i] && k.air && k.vy > 3) SFX.boing(a, panFor(i));
         wasAir[i] = k.air;
-        // Roulette: a tick every 4 sim ticks while it spins, a ding when it lands.
+        // Roulette: a tick every 4 sim ticks while it spins, a ding when it lands (on the TV only for a seat without its phone).
         const was = rolling[i] ?? 0;
+        if (owns(r.seat)) { rolling[i] = r.itemIn; return; }
         if (r.itemIn > 0 && Math.floor(r.itemIn / 4) !== Math.floor(was / 4)) SFX.rouletteTick(a, panFor(i));
         if (was > 0 && r.itemIn === 0 && r.item) SFX.itemReady(a, panFor(i));
         rolling[i] = r.itemIn;
       });
 
       for (const e of events) {
+        if (tvSkips(e, owns)) continue;
         switch (e.t) {
           case 'go': SFX.go(a); break;
           case 'pickup': SFX.pickup(a, pan(e.seat)); break;
           case 'fire': SFX[e.kind](a, pan(e.seat)); break;
           case 'zap': SFX.zapped(a, pan(e.seat)); break;
           case 'hit': SFX.hit(a, pan(e.seat)); break;
+          case 'block': SFX.zapped(a, pan(e.seat)); break;
           case 'boost': if (e.tier > 0) { SFX.tierPing(a, e.tier, pan(e.seat)); SFX.boost(a, pan(e.seat)); } break;
           case 'wall': SFX.thud(a, pan(e.seat)); break;
           case 'lap': (e.lap === race.laps - 1 ? SFX.finalLap : SFX.lap)(a); break;
