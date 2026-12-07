@@ -55,7 +55,7 @@ interface View {
   queue: { text: string; color: string }[]; stampUntil: number; lastTier: number; lastPlace: number; deltaAt: number;
 }
 /** Callouts waiting per view at most: a pack's burst of events doesn't back up for seconds. */
-const QUEUE = 3, STAMP_MS = 900;
+const QUEUE = 3, STAMP_MS = 850; // a little under the 0.9 s stamp animation, so it is never seen again at full size after it ends
 
 export function mountHud(root: HTMLElement, track: Track) {
   const box = el('hud', root);

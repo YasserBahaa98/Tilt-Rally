@@ -190,7 +190,7 @@
     .hud .drift i b { position: absolute; inset: 0; background: var(--t); transform-origin: left; transform: scaleX(0); will-change: transform; }
     .hud .drift i.on { border-color: #fff; box-shadow: 0 0 0.6em var(--t); }
     .hud .stamp { position: absolute; left: 0; right: 0; top: 60%; text-align: center; font-size: 2.3em; color: var(--k, #fff); -webkit-text-stroke: 0.07em #1d1b2e; paint-order: stroke fill; pointer-events: none; }
-    .hud .stamp.bump { animation: stamp 0.9s ease-out; }
+    .hud .stamp.bump { animation: stamp 0.9s ease-out forwards; }
     @keyframes stamp { 0% { transform: scale(2); opacity: 0; } 15% { transform: scale(0.95); opacity: 1; } 25% { transform: scale(1.05); } 75% { opacity: 1; } 100% { transform: scale(1) translateY(-0.4em); opacity: 0; } }
     .hud .warn { position: absolute; left: 50%; bottom: 28%; transform: translateX(-50%); display: none; align-items: center; gap: 0.2em; font-size: 1.6em; color: #ff4d3d; -webkit-text-stroke: 0.05em #1d1b2e; paint-order: stroke fill; }
     .hud .warn.on { display: flex; animation: blink 0.5s steps(2) infinite; }

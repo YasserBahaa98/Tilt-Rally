@@ -24,3 +24,16 @@ test('a shot into an unshielded kart is a plain hit', () => {
   Object.assign(mine, { age: 99, x: b.x, z: b.z, y: b.y });
   assert.deepEqual(stepShots([mine], [a, b], t), [{ hit: 1, by: 0, kind: 'mine', block: false }]);
 });
+
+test('a shot passes a shielded kart that cannot be hit anyway (just spun, or back from the lava): no false shield break', () => {
+  for (const state of [{ immune: 0.5 }, { guard: 2 }, { spin: 0.4 }]) {
+    const t = straightTrack(), a = spawnKart(t, 300, 0), b = spawnKart(t, 330, 0);
+    Object.assign(b, { shield: 5 }, state);
+    const mine = fire('mine', a, 0, false, t)!;
+    Object.assign(mine, { age: 99, x: b.x, z: b.z, y: b.y });
+    const shots = [mine];
+    assert.deepEqual(stepShots(shots, [a, b], t), [], JSON.stringify(state));
+    assert.equal(b.shield, 5);
+    assert.equal(shots.length, 1);
+  }
+});
