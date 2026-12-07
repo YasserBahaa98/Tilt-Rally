@@ -149,7 +149,8 @@
     .hud .view { --c: #fff; position: absolute; overflow: hidden; color: #fff; contain: strict; }
     /* Parts that change while racing get their own compositor layers, so a change repaints only them. */
     .hud .timer, .hud .minimap, .hud .item, .hud .place, .hud .speedo, .hud .drift, .hud .center, .hud .banner, .hud .standings { will-change: transform; }
-    .hud .view::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 0.28em; background: var(--c); }
+    .hud .view::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 0.5em; background: var(--c); }
+    .hud .view { box-shadow: inset 0 0 0 2px #1d1b2e; } /* dark gutters between views */
     .hud .item { position: absolute; left: 2.5%; top: 5%; width: 3.6em; height: 3.6em; border-radius: 0.9em; background: #1d1b2ecc;
       border: 0.22em solid #fff; box-shadow: 0 0.2em 0 #1d1b2e, inset 0 0 0 0.12em #1d1b2e; display: grid; place-items: center; opacity: 0.7; }
     .hud .item.on { opacity: 1; background: radial-gradient(circle at 40% 30%, #4a6cff, #23308a); }
@@ -157,7 +158,8 @@
     .hud .item .icon { width: 76%; height: 76%; }
     .hud .item .icon svg { width: 100%; height: 100%; display: block; }
     .hud .item .uses { position: absolute; right: -0.5em; bottom: -0.4em; font-size: 1.15em; color: #ffe14d; }
-    .hud .who { position: absolute; left: 2.5%; top: calc(5% + 4.3em); font-size: 1.1em; color: var(--c); }
+    /* Whose view this is: a name plate hanging from the seat-colour bar, readable on any course. */
+    .hud .who { position: absolute; left: 50%; top: 0.3em; transform: translateX(-50%); font-size: 1.05em; padding: 0.05em 0.8em 0.12em; border-radius: 0 0 0.7em 0.7em; background: var(--c); color: #fff; -webkit-text-stroke: 0.06em #1d1b2e; paint-order: stroke fill; box-shadow: 0 0.12em 0 #1d1b2e; }
     .hud .lapbox { position: absolute; right: 2.5%; top: 4%; text-align: right; line-height: 1; }
     .hud .lap { font-size: 2.2em; }
     .hud .lap small { font-size: 0.55em; }
@@ -183,7 +185,22 @@
     .hud .standings div { display: flex; align-items: center; gap: 0.4em; padding: 0.15em 0.6em 0.15em 0.2em; border-radius: 1em; background: #1d1b2eaa; border: 0.12em solid var(--c); width: fit-content; }
     .hud .standings div b { display: grid; place-items: center; width: 1.4em; height: 1.4em; border-radius: 50%; background: var(--c); color: #1d1b2e; text-shadow: none; }
     .hud .standings div.me { transform: translateX(0.5em) scale(1.08); background: color-mix(in srgb, var(--c) 45%, #1d1b2e); }
-    .hud .drift { position: absolute; left: 50%; bottom: 20%; height: 0.45em; transform: translateX(-50%); border-radius: 1em; transition: opacity 0.15s; box-shadow: 0 0 0.6em currentColor; }
+    .hud .drift { position: absolute; left: 50%; bottom: 23%; display: flex; gap: 0.3em; transform: translateX(-50%); transition: opacity 0.15s; }
+    .hud .drift i { position: relative; width: 2.2em; height: 0.6em; border-radius: 1em; background: #1d1b2ecc; border: 0.12em solid #1d1b2e; overflow: hidden; }
+    .hud .drift i b { position: absolute; inset: 0; background: var(--t); transform-origin: left; transform: scaleX(0); will-change: transform; }
+    .hud .drift i.on { border-color: #fff; box-shadow: 0 0 0.6em var(--t); }
+    .hud .stamp { position: absolute; left: 0; right: 0; top: 60%; text-align: center; font-size: 2.3em; color: var(--k, #fff); -webkit-text-stroke: 0.07em #1d1b2e; paint-order: stroke fill; pointer-events: none; }
+    .hud .stamp.bump { animation: stamp 0.9s ease-out; }
+    @keyframes stamp { 0% { transform: scale(2); opacity: 0; } 15% { transform: scale(0.95); opacity: 1; } 25% { transform: scale(1.05); } 75% { opacity: 1; } 100% { transform: scale(1) translateY(-0.4em); opacity: 0; } }
+    .hud .warn { position: absolute; left: 50%; bottom: 28%; transform: translateX(-50%); display: none; align-items: center; gap: 0.2em; font-size: 1.6em; color: #ff4d3d; -webkit-text-stroke: 0.05em #1d1b2e; paint-order: stroke fill; }
+    .hud .warn.on { display: flex; animation: blink 0.5s steps(2) infinite; }
+    .hud .warn span { width: 1.4em; height: 1.4em; display: block; }
+    .hud .warn svg { width: 100%; height: 100%; display: block; }
+    .hud .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+    .hud .flash.go { animation: flash 0.18s ease-out; }
+    @keyframes flash { 0% { opacity: 0.7; } 100% { opacity: 0; } }
+    .hud .delta { font-size: 2em; order: -1; }
+    .hud .delta.up { color: #7dff8a; } .hud .delta.down { color: #ff5a4d; }
     .hud .center { position: absolute; inset: 0; display: grid; place-items: center; font-size: 7em; color: #fff3c4; pointer-events: none; }
     .hud .center.go { color: #7dff8a; }
     .hud .banner { position: absolute; left: 0; right: 0; top: 26%; text-align: center; font-size: 3em; color: #ffe14d; }
@@ -191,7 +208,7 @@
     .hud .lost { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font-size: 1.5em; color: #ffd84d; }
     .photo { position: fixed; left: 0; right: 0; top: 7vh; text-align: center; font-size: clamp(36px, calc(5 * var(--u)), 90px); color: #f4f1ea; letter-spacing: 0.12em; -webkit-text-stroke: 0.045em #1d1b2e; paint-order: stroke fill; }
     .photo small { display: block; font-size: 0.35em; letter-spacing: 0.3em; color: #f2a51a; }
-    .hud .banner:empty, .hud .center:empty, .hud .tag:empty, .hud .lost:empty { display: none; }
+    .hud .banner:empty, .hud .center:empty, .hud .tag:empty, .hud .lost:empty, .hud .stamp:empty, .hud .delta:empty { display: none; }
     .soundhint { position: fixed; left: 50%; bottom: calc(2 * var(--u)); transform: translateX(-50%); padding: 0.3em 0.9em; border-radius: 1em; background: #1d1b2ecc; z-index: 5; font-size: clamp(14px, calc(1.3 * var(--u)), 22px); color: #ffe14d; animation: blink 1.6s ease-in-out infinite; will-change: opacity; }
     @keyframes blink { 50% { opacity: 0.45; } }
     body.racing .soundhint { display: none; } /* never over the race: phones carry most of the sound anyway */

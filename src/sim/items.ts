@@ -103,8 +103,9 @@ export function fire(kind: ItemKind, k: KartState, owner: number, backward: bool
 }
 
 /** Advance shots one tick: move and bounce orbs, arm mines, apply hits. Mutates shots and karts. */
-export function stepShots(shots: Shot[], karts: KartState[], track: Track): { hit: number; by: number; kind: Shot['kind'] }[] {
-  const hits: { hit: number; by: number; kind: Shot['kind'] }[] = [];
+/** Moves the shots one tick. Returns each kart reached: block is true when its shield soaked the shot instead. */
+export function stepShots(shots: Shot[], karts: KartState[], track: Track): { hit: number; by: number; kind: Shot['kind']; block: boolean }[] {
+  const hits: { hit: number; by: number; kind: Shot['kind']; block: boolean }[] = [];
   for (let n = shots.length - 1; n >= 0; n--) {
     const s = shots[n];
     s.age++;
@@ -141,7 +142,8 @@ export function stepShots(shots: Shot[], karts: KartState[], track: Track): { hi
       (k.x - s.x) ** 2 + (k.z - s.z) ** 2 < r * r && Math.abs(k.y - s.y) < 2.5);
     if (j < 0) continue;
     shots.splice(n, 1);
-    if (hitKart(karts[j])) hits.push({ hit: j, by: s.owner, kind: s.kind });
+    const shielded = karts[j].shield > 0;
+    if (hitKart(karts[j]) || shielded) hits.push({ hit: j, by: s.owner, kind: s.kind, block: shielded });
   }
   return hits;
 }

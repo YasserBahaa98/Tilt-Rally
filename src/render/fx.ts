@@ -11,6 +11,9 @@ import { merge, paint } from './geo.ts';
 import { shared } from './dispose.ts';
 
 export const TIER_COLORS = [0xfff6d8, 0x4cc9f0, 0xff9f1c, 0xd77dff];
+/** Drift sparks escalate by tier: per side per tick, and size. */
+const SPARKS = [1, 1, 2, 3], SPARK_SIZE = [0.35, 0.5, 0.65, 0.8];
+const FLAME = 0xffb347, ORB = 0xff3db8, ORB_GLOW = 0xff5fd0; // flames from starts, tricks, pads and Nitro; a Bounce Orb is hostile pink, unlike the cyan capsules
 const SHAPE = { soft: 0, star: 1, square: 2 } as const;
 type Shape = (typeof SHAPE)[keyof typeof SHAPE];
 
@@ -125,11 +128,16 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
 
   // Boost flames: a cone of hot colour per exhaust with a paler core (instanced), plus glow sprites.
   const flameGeo = new THREE.ConeGeometry(0.2, 1.1, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.55);
-  const flames = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), kartCount * 2);
+  const flames = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), kartCount * 2);
   const cores = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }), kartCount * 2);
   // Shots: glowing orbs, and toon mines with a blinking light.
-  const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 2), new THREE.MeshBasicMaterial({ color: 0x7df9ff }), 32);
-  const mines = new THREE.InstancedMesh(paint(new THREE.SphereGeometry(0.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x3a3550), TOON.solid, 32);
+  const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 2), new THREE.MeshBasicMaterial({ color: ORB }), 32);
+  // A mine: a wider dome with a beacon pole, so it reads from about 40 m (the light sits on top of the pole).
+  const MINE_POLE = 1.4;
+  const mines = new THREE.InstancedMesh(merge([
+    paint(new THREE.SphereGeometry(0.85, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x3a3550),
+    paint(new THREE.CylinderGeometry(0.06, 0.08, MINE_POLE, 6).translate(0, MINE_POLE / 2, 0), 0x2a2b36),
+  ]), TOON.solid, 32);
   const mineLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial(), 32);
   mineLights.setColorAt(0, new THREE.Color(0x888888)); // the colour buffer from the start: added later it is a new shader, compiled mid-race
   // Homing drone: a little orange propeller bot with a screen face.
@@ -146,6 +154,10 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
   for (const m of [flames, cores, orbs, mines, mineLights, drones, winds]) { m.frustumCulled = false; m.count = 0; }
   scene.add(flames, cores, orbs, mines, mineLights, drones, winds);
 
+  // Flames take the colour of what fired them (a drift tier's, else orange); set from the start so it isn't a new shader mid-race.
+  const flameColor: number[] = Array.from({ length: kartCount }, () => FLAME);
+  for (let n = 0; n < kartCount * 2; n++) flames.setColorAt(n, new THREE.Color(FLAME));
+  const lastTier: number[] = [];
   const tmp = new THREE.Object3D(), col = new THREE.Color(), red = new THREE.Color(0xff2a2a), dim = new THREE.Color(0x551111), grey = new THREE.Color(0x888888);
   const CONFETTI = [0xe63946, 0x2a9df4, 0x2bb673, 0xf4b400, 0x9b5de5, 0xff5fa2, 0xffffff];
   let lastTick = -1;
@@ -159,11 +171,16 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
       const tier = driftTier(k.driftCharge);
       for (const side of [-1, 1]) {
         const wx = k.x - fx * 0.8 + rx * side * 0.7, wz = k.z - fz * 0.8 + rz * side * 0.7, out = -k.driftDir;
-        for (let n = 0; n < (tier === 3 ? 2 : 1); n++)
+        for (let n = 0; n < SPARKS[tier]; n++)
           emit(wx, k.y + 0.15, wz, rx * out * 3 + (Math.random() - 0.5) * 2 - fx * 3, 2 + Math.random() * 2.5, rz * out * 3 + (Math.random() - 0.5) * 2 - fz * 3,
-            { color: TIER_COLORS[tier], life: 0.25 + Math.random() * 0.2, size: tier ? 0.55 : 0.35, shape: SHAPE.star, glow: true, grav: 12 });
+            { color: TIER_COLORS[tier], life: 0.25 + Math.random() * 0.2, size: SPARK_SIZE[tier], shape: SHAPE.star, glow: true, grav: 12 });
+        if (tier > 0 && Math.random() < 0.35) // tyre smoke once the drift is charging
+          emit(wx, k.y + 0.3, wz, -fx * 2 + (Math.random() - 0.5), 0.6, -fz * 2 + (Math.random() - 0.5), { color: 0xdedbe6, life: 0.5, size: 0.6, grow: 1.5, shape: SHAPE.soft, glow: false, drag: 3, grav: -0.5 });
       }
-    }
+      // A tier reached: a ring of stars in its colour.
+      if (tier > (lastTier[i] ?? 0)) burst(k.x, k.y + 0.6, k.z, 12, TIER_COLORS[tier], 5);
+      lastTier[i] = tier;
+    } else lastTier[i] = 0;
     if (k.offroad && !k.air && Math.abs(k.speed) > 6 && Math.random() < 0.3)
       emit(k.x - fx * 1.1 + (Math.random() - 0.5), k.y + 0.3, k.z - fz * 1.1 + (Math.random() - 0.5), (Math.random() - 0.5) * 2 - fx * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2 - fz * 2,
         { color: 0xe8cf98, life: 0.6, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 2, grav: -0.5 });
@@ -176,8 +193,13 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
     if (k.boost > 0)
       for (const e of exhaustsFor(r.vehicle)) {
         const ex = k.x + fx * e.z + rx * e.x, ez = k.z + fz * e.z + rz * e.x;
-        emit(ex - fx * 0.6, k.y + e.y, ez - fz * 0.6, -fx * 6 + (Math.random() - 0.5), 0.5, -fz * 6 + (Math.random() - 0.5), { color: 0xff8a2a, life: 0.18, size: 0.9, grow: -2, shape: SHAPE.soft, glow: true, grav: 0 });
+        emit(ex - fx * 0.6, k.y + e.y, ez - fz * 0.6, -fx * 6 + (Math.random() - 0.5), 0.5, -fz * 6 + (Math.random() - 0.5), { color: flameColor[i], life: 0.18, size: 0.9, grow: -2, shape: SHAPE.soft, glow: true, grav: 0 });
       }
+  }
+
+  /** A ring of n stars flying out from a point. */
+  function burst(x: number, y: number, z: number, n: number, color: number, speed: number) {
+    for (let j = 0; j < n; j++) { const a = (j / n) * Math.PI * 2; emit(x, y, z, Math.cos(a) * speed, 2 + Math.random() * 2, Math.sin(a) * speed, { color, life: 0.45, size: 0.6, shape: SHAPE.star, glow: true, grav: 4, drag: 2 }); }
   }
 
   return {
@@ -193,10 +215,20 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         if (k) for (let n = 0; n < 14; n++) emit(k.x, k.y + 1.6, k.z, (Math.random() - 0.5) * 7, 2 + Math.random() * 4, (Math.random() - 0.5) * 7, { color: e.kind === 'surge' ? 0xffe14d : 0xc77dff, life: 0.5, size: 0.7, shape: SHAPE.star, glow: true, grav: 6 });
       }
       // Landing a trick, a top-tier mini-turbo, a perfect start: a burst of stars in the moment's colour.
-      for (const e of events) if (e.t === 'trick' || e.t === 'start' || (e.t === 'boost' && e.tier === 3)) {
+      // A mini-turbo release (bigger for tier 3); flames take the tier's colour. Starts and tricks: their own colour, orange flames.
+      for (const e of events) if (e.t === 'trick' || e.t === 'start' || (e.t === 'boost' && e.tier > 0)) {
+        const i = race.racers.findIndex((r) => r.seat === e.seat), k = race.racers[i]?.k;
+        if (!k) continue;
+        flameColor[i] = e.t === 'boost' ? TIER_COLORS[e.tier] : FLAME;
+        const color = e.t === 'trick' ? 0xffd23f : e.t === 'start' ? 0x7dff8a : TIER_COLORS[e.tier];
+        burst(k.x, k.y + 0.8, k.z, e.t === 'boost' && e.tier < 3 ? 8 : 18, color, 6);
+      }
+      // A hit lands: an impact burst. A shield breaks: glass shards.
+      for (const e of events) if (e.t === 'hit' || e.t === 'block') {
         const k = race.racers.find((r) => r.seat === e.seat)?.k;
-        const color = e.t === 'trick' ? 0xffd23f : e.t === 'start' ? 0x7dff8a : TIER_COLORS[3];
-        if (k) for (let n = 0; n < 18; n++) { const a = (n / 18) * Math.PI * 2; emit(k.x, k.y + 0.8, k.z, Math.cos(a) * 6, 2 + Math.random() * 2, Math.sin(a) * 6, { color, life: 0.5, size: 0.6, shape: SHAPE.star, glow: true, grav: 4, drag: 2 }); }
+        if (!k) continue;
+        if (e.t === 'hit') burst(k.x, k.y + 1, k.z, 12, 0xfff3c4, 7);
+        else for (let n = 0; n < 16; n++) emit(k.x, k.y + 1, k.z, (Math.random() - 0.5) * 9, 2 + Math.random() * 4, (Math.random() - 0.5) * 9, { color: 0xbff4ff, life: 0.6, size: 0.3, shape: SHAPE.square, glow: true, grav: 9, drag: 1 });
       }
       for (const e of events) if (e.t === 'finish') {
         const k = race.racers.find((r) => r.seat === e.seat)!.k;
@@ -229,8 +261,10 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         exhaustsFor(r.vehicle).forEach((e, n) => {
           tmp.position.set(x + fx * e.z + rx * e.x, y + e.y, z + fz * e.z + rz * e.x);
           tmp.rotation.set(0, k.heading, 0);
-          const s = k.boost > 0 ? 0.9 + Math.random() * 0.5 : 0;
-          tmp.scale.set(s, s, s * (1 + Math.random() * 0.4));
+          if (k.boost <= 0) flameColor[i] = FLAME; // the next boost may come from a pad
+          const s = k.boost > 0 ? 0.9 + Math.random() * 0.5 : 0, len = 0.7 + 0.5 * Math.min(1, k.boost / 2); // longer with more boost left
+          tmp.scale.set(s, s, s * len * (1 + Math.random() * 0.4));
+          flames.setColorAt(i * 2 + n, col.setHex(flameColor[i]));
           tmp.updateMatrix();
           flames.setMatrixAt(i * 2 + n, tmp.matrix);
           tmp.scale.multiplyScalar(0.55);
@@ -258,6 +292,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
       });
       flames.count = cores.count = race.racers.length * 2;
       flames.instanceMatrix.needsUpdate = cores.instanceMatrix.needsUpdate = true;
+      flames.instanceColor!.needsUpdate = true;
       winds.count = wn;
       if (wn) winds.instanceMatrix.needsUpdate = true;
 
@@ -272,7 +307,8 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
           tmp.scale.setScalar(1 + Math.sin(time * 20) * 0.08);
           tmp.updateMatrix();
           orbs.setMatrixAt(o++, tmp.matrix);
-          glow.add(sx, s.y + 0.1, sz, 2.6, 0, SHAPE.soft, col.setHex(0x5ff2ff), 0.6);
+          glow.add(sx, s.y + 0.1, sz, 2.6, 0, SHAPE.soft, col.setHex(ORB_GLOW), 0.6);
+          for (let n = 1; n <= 3; n++) glow.add(sx - s.dx * 0.03 * n, s.y + 0.1, sz - s.dz * 0.03 * n, 1.2 - n * 0.25, 0, SHAPE.soft, col.setHex(ORB_GLOW), 0.5 - n * 0.12); // a short trail
         } else if (s.kind === 'drone' && dr < 16) {
           tmp.position.set(sx, s.y + Math.sin(time * 8) * 0.1, sz);
           tmp.rotation.set(0, Math.atan2(s.dx, s.dz), Math.sin(time * 6) * 0.15);
@@ -285,10 +321,11 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
           tmp.position.set(s.x, s.y - 0.5, s.z);
           tmp.updateMatrix();
           mines.setMatrixAt(m, tmp.matrix);
-          tmp.position.y += 0.6;
+          tmp.position.y += MINE_POLE + 0.1;
           tmp.updateMatrix();
           mineLights.setMatrixAt(m, tmp.matrix);
           const armed = s.age >= 30;
+          if (armed && Math.floor(time * 4) % 2) glow.add(s.x, tmp.position.y, s.z, 1.6, 0, SHAPE.soft, red, 0.8); // the beacon flashes
           mineLights.setColorAt(m, armed && Math.floor(time * 4) % 2 ? red : armed ? dim : grey);
           m++;
         }
