@@ -322,7 +322,7 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
   /** A wordless arrow gantry before each route's mouth, in the course's arch colours (one per route). */
   function forkSigns(c: ArchColors) {
     (track.def.branches ?? []).forEach((b) => {
-      const st = track.at(((b.from * L - FORK_LEAD) % L + L) % L), span = 2 * (wall + 1.6);
+      const s = ((b.from * L - FORK_LEAD) % L + L) % L, st = track.at(s), span = 2 * (track.wallAt(s) + 1.6); // narrows too
       const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
       outlineProp(a, 0.08);
       a.position.set(st.x, st.y, st.z);
