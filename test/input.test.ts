@@ -11,9 +11,9 @@ const player = (o: Partial<Player>): Player => ({
   quaternion: [0, 0, 0, 1], path: 'direct', rtt: 5, ...o,
 });
 
-test('no player, or a disconnected one, gives neutral input (the kart coasts)', () => {
-  assert.deepEqual(fromPlayer(undefined), NEUTRAL);
-  assert.deepEqual(fromPlayer(player({ connected: false, gas: true, steer: 1 })), NEUTRAL);
+test('no player, or a disconnected one, gives hands-off input marked lost (the kart coasts; a drift fizzles)', () => {
+  assert.deepEqual(fromPlayer(undefined), { ...NEUTRAL, lost: true });
+  assert.deepEqual(fromPlayer(player({ connected: false, gas: true, steer: 1 })), { ...NEUTRAL, lost: true });
 });
 
 test('phone: Item no longer counts as gas (Gas has its own thumb); Look back is the Action button', () => {

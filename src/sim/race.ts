@@ -2,7 +2,7 @@
 // Plain data in, plain data out, one fixed tick per step(), seeded randomness only.
 import { autopilot, branchPick } from './input.ts';
 import { BOX_RESPAWN, EMP_RADIUS, EMP_SLOW, MAGNET, SURGE, bucket, fire, hitKart, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
-import { DRAFT_ON, DT, NEUTRAL, chainBoost, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
+import { DRAFT_ON, DT, LOST, NEUTRAL, chainBoost, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
 import { makeRng } from './rng.ts';
 import { hazardAt, type Track } from './track.ts';
 import { VEHICLES, type VehicleId } from './vehicles.ts';
@@ -108,7 +108,7 @@ export class Race {
     this.racers.forEach((r, n) => {
       const k = r.k;
       // Finished karts take a lap of honour on autopilot.
-      const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle], branchPick(r.seat, r.lap)) : inputs[n] ?? NEUTRAL;
+      const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle], branchPick(r.seat, r.lap)) : inputs[n] ?? LOST;
 
       if (r.itemIn > 0) r.itemIn--;
       const press = !!input.trick && !r.trickHeld; // held keys don't trick on every jump

@@ -1,6 +1,6 @@
 // Turns phones (or keyboards, while developing) into the sim's plain Input objects.
 import type { Player } from 'remote-three';
-import { DRIFT_UNDERSTEER, DT, NEUTRAL, SPEED_UNDERSTEER, type Input, type KartState } from './kart.ts';
+import { DRIFT_UNDERSTEER, DT, LOST, NEUTRAL, SPEED_UNDERSTEER, type Input, type KartState } from './kart.ts';
 import { VEHICLES, type VehicleStats } from './vehicles.ts';
 import type { Track } from './track.ts';
 
@@ -10,7 +10,7 @@ export { NEUTRAL, type Input } from './kart.ts';
  *  (the layout lets you press Item or Drift without letting go). A flick of the phone is a jump trick in
  *  the air, and fires the item on the ground (the Race decides which). */
 export function fromPlayer(p: Player | undefined): Input {
-  if (!p?.connected) return NEUTRAL;
+  if (!p?.connected) return LOST;
   return { steer: p.steer, gas: p.gas, brake: p.brake, drift: p.drift, item: p.item, back: p.action, trick: p.flick };
 }
 
