@@ -31,7 +31,7 @@ import { LOOK } from './render/style.ts';
 import { buildWorld } from './render/world/index.ts';
 import { COURSES, openCourses } from './tracks/index.ts';
 import { makeStats } from './stats.ts';
-import { AudioEngine } from './audio/engine.ts';
+import { AudioEngine, mixLevels } from './audio/engine.ts';
 import { FINAL_LAP_RATE, Music, musicFor } from './audio/music.ts';
 import { makeRaceAudio } from './audio/race-audio.ts';
 import { SFX } from './audio/sfx.ts';
@@ -358,7 +358,7 @@ function startRace() {
   scene.add(layer);
   const colors = race.racers.map((r) => seatColor(r.seat, SLOT_COLORS));
   karts = buildKarts(race, layer, colors);
-  fx = buildFx(layer, race.racers.length);
+  fx = buildFx(layer, race.racers.length, colors.map((c) => new THREE.Color(c).getHex()));
   cams = race.racers.map((r) => { const c = new ChaseCam(); c.preset = CAM_PRESETS[camChoice[r.seat] ?? 0] ?? CAM_PRESETS[0]; return c; });
   filters = race.racers.map(() => new SteerFilter());
   inputs = race.racers.map(() => NEUTRAL);
@@ -574,6 +574,7 @@ function frame(now: number) {
     music.duck(race.phase === 'countdown');
     const finalLap = race.racers.some((r) => r.lap >= race!.laps - 1) && race.laps > 1 && race.phase === 'racing';
     music.rate(finalLap ? FINAL_LAP_RATE : 1);
+    audio.mix(mixLevels(race.phase, finalLap));
     // Stronger colours on the final lap, eased in.
     satNow += ((finalLap ? SAT_FINAL : SAT) - satNow) * (1 - Math.exp(-dt * 2));
     post.saturation = satNow;
@@ -628,6 +629,7 @@ function frame(now: number) {
   }
 
   // Menus: the course behind, plus 3D extras drawn into their boxes.
+  audio.mix(mixLevels('menu', false));
   placeMenuCam(time, w / h);
   post.view(0, 0, w, h);
   renderer.render(scene, menuCam);

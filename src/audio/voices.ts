@@ -21,7 +21,7 @@ export interface EngineVoice { set(p: { freq: number; cutoff: number; gain: numb
 
 export function engineVoice(a: AudioEngine, pan: number): EngineVoice | null {
   const ctx = a.ctx;
-  if (!ctx || !a.sfx) return null;
+  if (!ctx || !a.beds) return null;
   const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), lfo = ctx.createOscillator();
   o1.type = 'triangle'; o2.type = 'sine';
   const mix2 = ctx.createGain(); mix2.gain.value = 0.6;
@@ -30,7 +30,7 @@ export function engineVoice(a: AudioEngine, pan: number): EngineVoice | null {
   const depth = ctx.createGain(); depth.gain.value = PUTT_DEPTH;
   const g = ctx.createGain(); g.gain.value = 0;
   const p = ctx.createStereoPanner(); p.pan.value = pan;
-  o1.connect(lp); o2.connect(mix2); mix2.connect(lp); lp.connect(putt); putt.connect(g); g.connect(p); p.connect(a.sfx);
+  o1.connect(lp); o2.connect(mix2); mix2.connect(lp); lp.connect(putt); putt.connect(g); g.connect(p); p.connect(a.beds);
   lfo.connect(depth); depth.connect(putt.gain);
   o1.start(); o2.start(); lfo.start();
   return {
