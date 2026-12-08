@@ -168,23 +168,25 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
   for (let n = 0; n < marks.instanceMatrix.count; n++) marks.setColorAt(n, new THREE.Color(0xffffff)); // the colour buffer from the start (no new shader mid-race)
   scene.add(marks);
   const markColor = Array.from({ length: kartCount }, (_, i) => new THREE.Color(colors[i] ?? 0xffffff).lerp(new THREE.Color(ROAD_GREY), MARK_TINT));
-  const anchor: ({ x: number; z: number }[] | null)[] = []; // per kart: each rear wheel's last mark end, null when the line is broken
+  const anchor: ({ x: number; y: number; z: number }[] | null)[] = []; // per kart: each rear wheel's last mark end, null when the line is broken
   let markNext = 0;
   function layMarks(i: number, k: KartState, fx: number, fz: number, rx: number, rz: number) {
-    const wheels = [-1, 1].map((side) => ({ x: k.x - fx * 0.8 + rx * side * 0.7, z: k.z - fz * 0.8 + rz * side * 0.7 }));
+    const wheels = [-1, 1].map((side) => ({ x: k.x - fx * 0.8 + rx * side * 0.7, y: k.y, z: k.z - fz * 0.8 + rz * side * 0.7 }));
     const last = anchor[i];
     if (!last) { anchor[i] = wheels; return; } // a new line starts here
     if (Math.hypot(wheels[0].x - last[0].x, wheels[0].z - last[0].z) < MARK_STEP) return;
     wheels.forEach((w, n) => {
-      const a = last[n], dx = w.x - a.x, dz = w.z - a.z;
-      tmp.position.set((w.x + a.x) / 2, k.y + 0.05, (w.z + a.z) / 2);
-      tmp.rotation.set(0, Math.atan2(dx, dz), 0);
-      tmp.scale.set(1, 1, Math.hypot(dx, dz));
+      const a = last[n], dx = w.x - a.x, dy = w.y - a.y, dz = w.z - a.z, flat = Math.hypot(dx, dz);
+      // Between its two ends and pitched with the road, so it lies on a slope instead of cutting through it.
+      tmp.position.set((w.x + a.x) / 2, (w.y + a.y) / 2 + 0.05, (w.z + a.z) / 2);
+      tmp.rotation.set(-Math.atan2(dy, flat), Math.atan2(dx, dz), 0, 'YXZ');
+      tmp.scale.set(1, 1, Math.hypot(flat, dy));
       tmp.updateMatrix();
       const at = markNext++ % marks.instanceMatrix.count;
       marks.setMatrixAt(at, tmp.matrix);
       marks.setColorAt(at, markColor[i]);
     });
+    tmp.rotation.order = 'XYZ'; // tmp is shared: leave it as the other effects expect
     marks.count = Math.min(markNext, marks.instanceMatrix.count);
     marks.instanceMatrix.needsUpdate = true; marks.instanceColor!.needsUpdate = true;
     anchor[i] = wheels;

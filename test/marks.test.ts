@@ -42,3 +42,14 @@ test('drift marks: a jump or the end of a drift breaks the line (no mark across 
   k.driftDir = 0; step(3); k.x += 20; k.driftDir = 1; step(1);
   assert.equal(marks.count, before, 'the first tick of a new drift only starts a line');
 });
+
+test('drift marks: on a slope each strip sits between its two ends, not at the kart height', () => {
+  const { scene, k, step } = drifting();
+  const marks = scene.getObjectByName('drift-marks') as THREE.InstancedMesh;
+  Object.assign(k, { driftDir: 1, air: false, y: 0 });
+  step(2); // the first update only notes the tick; the second starts the line at y 0
+  k.y = 1; step(4);
+  const m = new THREE.Matrix4(), p = new THREE.Vector3();
+  marks.getMatrixAt(0, m); p.setFromMatrixPosition(m);
+  assert.ok(p.y > 0.2 && p.y < 0.9, `mid-height, got ${p.y}`);
+});

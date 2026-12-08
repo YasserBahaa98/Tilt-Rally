@@ -21,9 +21,9 @@ export class AudioEngine {
     const ctx = (this.ctx = new AudioContext({ latencyHint: 'interactive' }));
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
-    // A hard ceiling after the glue compressor: a pile-up of hits and boosts can't clip the TV.
+    // A peak tamer after the glue compressor (a fast, steep compressor, not a true brickwall): pile-ups of hits and boosts stay under 0 dB.
     const lim = (this.limiter = ctx.createDynamicsCompressor());
-    lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1;
+    lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1;
     comp.connect(lim); lim.connect(ctx.destination);
     this.master = ctx.createGain(); this.master.gain.value = 0.9; this.master.connect(comp);
     this.music = ctx.createGain(); this.music.gain.value = 0.55; this.music.connect(this.master);
