@@ -383,12 +383,12 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     else for (const side of [-1, 1]) {
       const e = (s: number) => o(s) + side * hb, f = (s: number) => e(s) + side * 0.3;
       const down = (k: number) => (s: number) => dy(s) - k;
-      if (b.lava) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: f, to: e, dy0: down(0.6), dy1: down(0), range } : { from: e, to: f, dy0: down(0), dy1: down(0.6), range }), toon({ color: 0xffc61a })));
+      if (b.lava) for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: f, to: e, dy0: down(0.6), dy1: down(0), range } : { from: e, to: f, dy0: down(0), dy1: down(0.6), range }), toon({ color: 0xffc61a })));
       else for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: (s) => e(s) - 2.5, to: e, dy0: down(9), dy1: down(0), range } : { from: e, to: (s) => e(s) + 2.5, dy0: down(0), dy1: down(9), range }), cliffMat));
     }
     if (b.lava) for (let s = s0 + 8; s < s1 - 8; s += 10) {
       const at = track.branchAt(bi, s), p = track.at(s), h = p.y + at.dy - SEA_Y;
-      if (at.dy < 0.5) continue;
+      if (at.dy < 0.5 || track.branchGapAt(bi, s)) continue; // no legs standing in a hole
       for (const side of [-1, 1]) {
         const l = at.o + side * (hb - 0.4);
         legs.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x - p.tz * l, SEA_Y + h / 2 - 0.3, p.z + p.tx * l), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));

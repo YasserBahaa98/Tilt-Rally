@@ -249,3 +249,12 @@ test('a gap on a branch: fast enough and you fly it, too slow and you drop in an
   assert.ok(slow.fell, 'slow drops in');
 });
 
+
+test('a mine dropped over a branch gap falls into it (no mine hanging in the air)', () => {
+  const t = branched({ gaps: [{ from: 0.5, to: 0.5 + 7 / 400 }] });
+  const k = spawnKart(t, 406, mid(t, 406)); // the mine lands 3 m behind: s 403, inside the gap
+  k.route = 1;
+  assert.equal(fire('mine', k, 1, false, t), null);
+  const k2 = spawnKart(t, 380, mid(t, 380)); k2.route = 1;
+  assert.ok(fire('mine', k2, 1, false, t), 'clear of the gap it is dropped as usual');
+});

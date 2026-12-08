@@ -98,6 +98,7 @@ export function fire(kind: ItemKind, k: KartState, owner: number, backward: bool
   const shot: Shot = { kind, owner, x: k.x + fx * off * dir, z: k.z + fz * off * dir, y: 0, dx: fx * speed * dir, dz: fz * speed * dir, age: 0, i: k.i, target: kind === 'drone' ? target : -1, route: k.route };
   // Never drop or launch it outside the walls: pull it back onto its lane.
   const { p, lane } = onLane(shot, track, 0.5);
+  if (kind === 'mine' && lane.route > 0 && track.branchGapAt(lane.route - 1, p.s)) return null; // dropped over a hole: it falls in
   shot.y = p.y + lane.dy + (kind === 'drone' ? 1.5 : 0.5);
   return shot;
 }
