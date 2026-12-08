@@ -220,6 +220,21 @@ function forkTexture(colors: ArchColors, left: boolean): THREE.CanvasTexture {
   t.anisotropy = 4;
   return t;
 }
+/** A red chevron board for the outside of a tight corner (points left; mirrored for right-hand corners). */
+function chevronTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#e53b2c'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.moveTo(84, 14); g.lineTo(108, 14); g.lineTo(58, 64); g.lineTo(108, 114); g.lineTo(84, 114); g.lineTo(34, 64); g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/** Chevron boards along a narrow corner's outside wall: spacing (m), and how far before the narrow they start. */
+const CHEVRON_GAP = 12, CHEVRON_LEAD = 30;
+
 /** Fork boards stand this far before each route's mouth (m): about 2.5 s at racing speed. */
 const FORK_LEAD = 65;
 
@@ -334,9 +349,29 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
       group.add(a);
     });
   }
-  /** Start / finish arch over the line, with the TILT RALLY sign on both faces; also the fork gantries. */
+  /** Chevron boards on the outside of every narrow corner, pointing the way it turns (one draw per course). */
+  function narrowSigns() {
+    const ms: THREE.Matrix4[] = [];
+    for (const n of track.def.narrows ?? []) {
+      const s0 = n.from * L - CHEVRON_LEAD, s1 = n.to * L, a = track.at(n.from * L), b = track.at(s1);
+      const left = a.tx * b.tz - a.tz * b.tx < 0; // turning left (the tangent swings toward -right): the outside is on the right
+      const side = left ? 1 : -1;
+      for (let s = s0; s <= s1; s += CHEVRON_GAP) {
+        const w = ((s % L) + L) % L, p = track.at(w), l = side * (track.wallAt(w) + 0.5);
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(p.tx, p.tz) + Math.PI);
+        ms.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x - p.tz * l, ground.surface(p.x - p.tz * l, p.z + p.tx * l) + 1.4, p.z + p.tx * l), q, new THREE.Vector3(left ? 1 : -1, 1, 1))); // the board points left; mirrored for a right-hander
+      }
+    }
+    if (!ms.length) return;
+    const board = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: chevronTexture(), side: THREE.DoubleSide }), ms.length);
+    ms.forEach((m, i) => board.setMatrixAt(i, m));
+    board.computeBoundingSphere();
+    group.add(board);
+  }
+  /** Start / finish arch over the line, with the TILT RALLY sign on both faces; also the fork gantries and corner chevrons. */
   function arch(c: ArchColors) {
     forkSigns(c);
+    narrowSigns();
     const st = track.at(1.5), span = 2 * (wall + 1.6);
     const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
     outlineProp(a, 0.08);

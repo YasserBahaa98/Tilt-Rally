@@ -9,6 +9,22 @@ import { TOON, outlineProp } from '../style.ts';
 import { groomerGeo } from './props-snow.ts';
 
 const DARK = 0x23262d;
+/** Warning beacons: red while the hazard is on the road, a slow amber pulse while it waits off to the side. */
+const BEACON_ON = new THREE.Color(0xff3b2e), BEACON_IDLE = new THREE.Color(0xffb020), BEACON_OFF = new THREE.Color(0x3a2a10);
+
+/** Yellow and black hatching for the crossing strip (shared by every hazard). */
+function hatch(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffc61a'; g.fillRect(0, 0, 256, 64);
+  g.fillStyle = '#1d1b2e';
+  for (let x = -64; x < 256; x += 40) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 20, 64); g.lineTo(x + 84, 0); g.lineTo(x + 64, 0); g.fill(); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
 
 function wheels(x: number, z: number[], r: number) {
   return z.flatMap((zz) => [-1, 1].map((s) => paint(at(new THREE.CylinderGeometry(r, r, 0.35, 12), s * x, r, zz, 0, 0, Math.PI / 2), DARK)));
@@ -43,12 +59,32 @@ function model(kind: HazardDef['kind']): THREE.BufferGeometry {
 }
 
 export function buildHazards(track: Track, group: THREE.Group) {
+  const stripe = (track.def.hazards ?? []).length ? hatch() : null;
   const items = (track.def.hazards ?? []).map((h) => {
     const root = new THREE.Group(), mesh = new THREE.Mesh(model(h.kind), TOON.solid);
     outlineProp(mesh, 0.05);
     root.add(mesh);
     group.add(root);
-    return { h, root, mesh, facing: 0, roll: 0, last: 0 };
+    // Where it crosses: a hatched strip across the road, and a beacon post on each side.
+    const s = h.at * track.length, p = track.at(s), heading = Math.atan2(p.tx, p.tz), hw = track.halfWidthAt(s), wall = track.wallAt(s);
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, h.wid * 2 + 1.5), new THREE.MeshBasicMaterial({ map: stripe, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    stripe!.repeat.set(hw / 4, 1);
+    strip.rotation.order = 'YXZ'; // turn to the road, then lay it flat
+    strip.rotation.set(-Math.PI / 2, heading, 0);
+    strip.position.set(p.x, p.y + 0.04, p.z);
+    strip.renderOrder = 1;
+    group.add(strip);
+    const lamp = new THREE.MeshBasicMaterial({ color: BEACON_IDLE });
+    const post = merge([paint(new THREE.CylinderGeometry(0.12, 0.15, 3, 6).translate(0, 1.5, 0), DARK), paint(rbox(0.5, 0.3, 0.5, 0.08).translate(0, 3.05, 0), DARK)]);
+    for (const side of [-1, 1]) {
+      const l = side * (wall + 0.8), x = p.x - p.tz * l, z = p.z + p.tx * l;
+      const pm = new THREE.Mesh(post, TOON.solid);
+      pm.position.set(x, p.y, z);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), lamp);
+      bulb.position.set(x, p.y + 3.45, z);
+      group.add(pm, bulb);
+    }
+    return { h, root, mesh, facing: 0, roll: 0, last: 0, lamp, hw };
   });
   return {
     update(race: Race | null, time: number) {
@@ -65,6 +101,9 @@ export function buildHazards(track: Track, group: THREE.Group) {
           it.mesh.position.y = 3.2;
         }
         it.last = p.lateral;
+        // On the road (or about to be): steady red. Off to the side: a slow amber pulse.
+        if (Math.abs(p.lateral) < it.hw + 3) it.lamp.color.copy(BEACON_ON);
+        else it.lamp.color.copy(BEACON_IDLE).lerp(BEACON_OFF, 0.5 + 0.5 * Math.sin(t * 5));
       }
     },
   };
