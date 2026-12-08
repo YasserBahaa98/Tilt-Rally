@@ -8,7 +8,7 @@ export type ItemKind = 'nitro' | 'orb' | 'mine' | 'drone' | 'shield' | 'emp' | '
 type Bucket = 'front' | 'mid' | 'back';
 
 export const ODDS: Record<Bucket, Partial<Record<ItemKind, number>>> = {
-  front: { nitro: 2, orb: 3, mine: 4, shield: 4, drone: 1 },
+  front: { nitro: 3, orb: 3, mine: 3, shield: 2, drone: 1 }, // v2.2: fewer shields up front (they also block EMP and Surge)
   mid: { nitro: 3, orb: 3, mine: 2, drone: 3, emp: 2, shield: 1, magnet: 1 },
   back: { nitro: 4, orb: 2, drone: 2, emp: 2, magnet: 3, surge: 1.5 },
 };
@@ -19,7 +19,7 @@ const NITRO = 1.2; // seconds of boost
 const ORB_SPEED = 30, ORB_LIFE = 360, ORB_GRACE = 20, ORB_RADIUS = 1.6;
 const MINE_ARM = 30, MINE_RADIUS = 1.8;
 const DRONE_SPEED = 64, DRONE_LIFE = 480, DRONE_RADIUS = 1.8;
-export const SHIELD = 8, EMP_RADIUS = 12, EMP_SLOW = 1.5, MAGNET = 120, SURGE = 4; // seconds, metres, seconds, ticks, seconds
+export const SHIELD = 5, EMP_RADIUS = 12, EMP_SLOW = 1.5, MAGNET = 120, SURGE = 4; // seconds, metres, seconds, ticks, seconds
 
 /** Place 1 = front; the last third (rounded up) = back; a solo racer is mid. */
 export function bucket(place: number, count: number): Bucket {
