@@ -1,10 +1,9 @@
 // Tilt Rally's own phone controller: the button layout every phone gets on joining, and each
-// player's personal sound cues and engine hum, played on their own phone (the TV keeps the music,
+// player's personal sound cues, played on their own phone (the TV keeps the music,
 // the countdown and what everyone shares: the phone is your car, the TV is the race).
 import type { Layout, Synth } from 'remote-three';
-import { DRAFT_ON, driftTier, type KartState } from './sim/kart.ts';
+import { driftTier } from './sim/kart.ts';
 import type { Race, RaceEvent } from './sim/race.ts';
-import { VEHICLES, type VehicleId } from './sim/vehicles.ts';
 
 /** A bell-ish note for small speakers: a sine and a triangle about 7 cents apart (two of a sound's four parts). */
 const bell = (f: number, ms: number, gain: number, delay = 0): Synth[] => [
@@ -75,31 +74,14 @@ export function cueFor(e: RaceEvent, laps: number): { seat: number; name: string
   }
 }
 
-const HUM_MS = 250; // engine tone updates: 4 a second at most (it glides)
-/** Each kart's engine note on the phone (Hz at standstill): low and heavy to high and whiny, all above a phone speaker's roll-off. */
-const HUM_BASE: Record<VehicleId, number> = { brick: 110, hotrod: 117, buggy: 123, moto: 139, zip: 147, hover: 156 };
-const HUM_GAIN = [0.1, 0.2], HUM_BOOST = [1.25, 0.04], HUM_AIR = 1.15, HUM_DRAFT = [1.05, 0.02];
-
-/** The phone hum for one kart: [Hz, gain]. Rises an octave with speed; boost, air and a slipstream are heard through it. */
-export function humFor(k: Pick<KartState, 'speed' | 'boost' | 'air' | 'draft'>, vehicle: VehicleId, finished: boolean): [number, number] {
-  if (finished) return [0, 0];
-  const v = Math.min(1.3, Math.abs(k.speed) / VEHICLES[vehicle].top);
-  let f = HUM_BASE[vehicle] * (1 + v), g = HUM_GAIN[0] + (HUM_GAIN[1] - HUM_GAIN[0]) * Math.min(1, v);
-  if (k.boost > 0) { f *= HUM_BOOST[0]; g += HUM_BOOST[1]; }
-  if (k.draft >= DRAFT_ON) { f *= HUM_DRAFT[0]; g += HUM_DRAFT[1]; }
-  if (k.air) f *= HUM_AIR;
-  return [f, Math.min(0.5, g)];
-}
-
 /**
  * Per-player phone audio: everything that is only about you plays on your own phone (the TV skips it, see tvSkips).
  * `on(slot)`: that player's phone can play it (sound on in Settings, and connected).
  */
 export function makePhoneAudio(out: PhoneOut, on: (slot: number) => boolean) {
-  const tiers = new Map<number, number>(), hums = new Map<number, [number, number]>();
+  const tiers = new Map<number, number>();
   const rolling = new Map<number, number>(), places = new Map<number, number>(), locked = new Map<number, boolean>();
   const passAt = new Map<number, number>();
-  let humAt = -Infinity;
   const phone = (seat: number) => seat >= 1 && seat <= 6 && on(seat);
   return {
     update(race: Race, events: RaceEvent[], now: number) {
@@ -111,7 +93,7 @@ export function makePhoneAudio(out: PhoneOut, on: (slot: number) => boolean) {
         if ((e.t === 'hit' || e.t === 'block') && e.by !== e.seat && phone(e.by)) out.sfx(e.by, 'confirm');
       }
       race.racers.forEach((r, i) => {
-        if (!phone(r.seat)) { for (const m of [hums, tiers, rolling, places, locked]) m.delete(r.seat); return; } // back on later: start afresh (no stale chimes)
+        if (!phone(r.seat)) { for (const m of [tiers, rolling, places, locked]) m.delete(r.seat); return; } // back on later: start afresh (no stale chimes)
         // Drift sparks: a ping each time the spark colour steps up.
         const t = r.k.driftDir !== 0 ? driftTier(r.k.driftCharge) : 0;
         if (t > (tiers.get(r.seat) ?? 0)) out.sfx(r.seat, `spark${t}`);
@@ -128,17 +110,9 @@ export function makePhoneAudio(out: PhoneOut, on: (slot: number) => boolean) {
         if (was !== undefined && r.place < was && r.finish === null && now - (passAt.get(r.seat) ?? -Infinity) > 1000) { out.sfx(r.seat, 'pass'); passAt.set(r.seat, now); }
         places.set(r.seat, r.place);
       });
-      if (now - humAt < HUM_MS) return;
-      humAt = now;
-      for (const r of race.racers) {
-        if (!phone(r.seat)) continue;
-        const [f, g] = humFor(r.k, r.vehicle, r.finish !== null), last = hums.get(r.seat);
-        if (last && Math.abs(last[0] - f) < 2 && Math.abs(last[1] - g) < 0.005) continue; // unchanged: don't send it again
-        hums.set(r.seat, [f, g]);
-        out.hum(r.seat, f, g);
-      }
     },
-    /** Silence every phone (race over, or sound turned off). */
-    stop() { for (let s = 1; s <= 6; s++) out.hum(s, 0, 0); tiers.clear(); hums.clear(); },
+    /** Silence every phone (race over, or sound turned off). The engine plays on the TV only: the phone's hum is a raw
+     *  sawtooth drone (Wii-Phone package), so it is never started, but a phone left humming by an older build is still hushed. */
+    stop() { for (let s = 1; s <= 6; s++) out.hum(s, 0, 0); tiers.clear(); },
   };
 }
