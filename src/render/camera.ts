@@ -3,6 +3,7 @@
 // Each player picks a placement with the Camera button (kept between races).
 import * as THREE from 'three';
 import type { KartState } from '../sim/kart.ts';
+import { speedAmount } from './speed.ts';
 
 /** back: metres behind the kart (negative = in front, on the bumper); up: height; ahead: look-at point. */
 export interface CamPreset { name: string; back: number; up: number; ahead: number; lookUp: number; fov: number }
@@ -14,6 +15,8 @@ export const CAM_PRESETS: readonly CamPreset[] = [
 ];
 const BOOST_FOV = 12, SPEED_FOV = 10, WIDE_HFOV = 76;
 const REF_TOP = 37; // m/s: the speed-FOV and rumble scale (about every kart's top speed)
+// The camera reacts (B6): leans into a drift, rises a little with air time, dips on landing (m, rad).
+const DRIFT_LEAN = 0.03, AIR_LIFT = 1.1, LAND_DIP = 0.35;
 
 export class ChaseCam {
   camera = new THREE.PerspectiveCamera(CAM_PRESETS[0].fov, 1, 0.1, 1200);
@@ -26,6 +29,10 @@ export class ChaseCam {
   private shakeAmt = 0;
   private wasBack = false;
   private shakeT = 0;
+  private lean = 0;
+  private lift = 0;
+  private dip = 0;
+  private wasAir = false;
 
   /** Kick the camera: landing 0.25, hit 0.5, wall 0.2. Decays over about a quarter of a second. */
   shake(amount: number) { this.shakeAmt = Math.max(this.shakeAmt, amount); }
@@ -42,12 +49,19 @@ export class ChaseCam {
     this.yaw = this.yaw === null ? at.heading : this.yaw + Math.atan2(Math.sin(at.heading - this.yaw), Math.cos(at.heading - this.yaw)) * follow;
     const yaw = this.yaw + (back ? Math.PI : 0);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const target = this.pos.set(at.x - fx * c.back, at.y + c.up, at.z - fz * c.back);
+    const ease = (rate: number) => 1 - Math.exp(-dt * rate);
+    this.lift += ((k.air ? AIR_LIFT : 0) - this.lift) * ease(k.air ? 2 : 6);
+    if (this.wasAir && !k.air) this.dip = LAND_DIP;
+    this.wasAir = k.air;
+    this.dip *= Math.exp(-dt * 9);
+    this.lean += (k.driftDir * DRIFT_LEAN - this.lean) * ease(5);
+    const target = this.pos.set(at.x - fx * c.back, at.y + c.up + (bumper ? 0 : this.lift - this.dip), at.z - fz * c.back);
     const flipped = back !== this.wasBack;
     this.wasBack = back;
     if (back || first || flipped || bumper) this.camera.position.copy(target); // no swoop on the first frame, or through the kart when flipping either way
     else this.camera.position.lerp(target, 1 - Math.exp(-dt * 12));
     this.camera.lookAt(this.look.set(at.x + fx * c.ahead, at.y + c.lookUp, at.z + fz * c.ahead));
+    if (!back) this.camera.rotation.z += this.lean;
     // A light rumble near top speed (and more on boost): the road is fast, not smooth.
     const fast = Math.max(0, Math.min(1.4, k.speed / REF_TOP) - 0.8) * (k.air ? 0 : 1) * (k.boost > 0 ? 1.6 : 1);
     if (fast > 0) {
@@ -66,7 +80,8 @@ export class ChaseCam {
     }
 
     const FOV = c.fov;
-    let want = FOV + (k.boost > 0 ? BOOST_FOV : 0) + SPEED_FOV * Math.min(1.2, Math.max(0, k.speed) / REF_TOP) ** 1.5;
+    // A bigger boost kicks the view wider.
+    let want = FOV + BOOST_FOV * speedAmount(k.boost) + SPEED_FOV * Math.min(1.2, Math.max(0, k.speed) / REF_TOP) ** 1.5;
     // Very wide views (2 players stacked, ~3.6:1): a fixed vertical FOV would be ~140° across and
     // fish-eyed. Set the horizontal FOV instead (78° at rest, scaled by the same speed/boost kick).
     const a = this.camera.aspect;

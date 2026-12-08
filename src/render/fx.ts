@@ -11,6 +11,8 @@ import { merge, paint } from './geo.ts';
 import { shared } from './dispose.ts';
 
 export const TIER_COLORS = [0xfff6d8, 0x4cc9f0, 0xff9f1c, 0xd77dff];
+/** Scraping a wall at speed: orange sparks off the side touching it (per tick), and the pickup pop's colour. */
+const SCRAPE_SPEED = 10, SCRAPE_SPARKS = 2, PICKUP_POP = 0x5ff2ff;
 /** Drift sparks escalate by tier: per side per tick, and size. */
 const SPARKS = [1, 1, 2, 3], SPARK_SIZE = [0.35, 0.5, 0.65, 0.8];
 const FLAME = 0xffb347, ORB = 0xff3db8, ORB_GLOW = 0xff5fd0; // flames from starts, tricks, pads and Nitro; a Bounce Orb is hostile pink, unlike the cyan capsules
@@ -167,6 +169,14 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
   function emitKart(race: Race, i: number) {
     const r = race.racers[i], k = r.k;
     const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
+    if (k.walled && Math.abs(k.speed) > SCRAPE_SPEED) {
+      // lateral + is right of travel, so the wall is on the side the kart has been pushed to.
+      const c = race.track.lanes(k.s).find((l) => l.route === k.route)?.centre ?? 0;
+      const side = Math.sign(k.lateral - c) || 1, wx = k.x + rx * side * 0.9, wz = k.z + rz * side * 0.9;
+      for (let n = 0; n < SCRAPE_SPARKS; n++)
+        emit(wx, k.y + 0.4, wz, -fx * k.speed * 0.25 + rx * side * 2 + (Math.random() - 0.5) * 3, 2 + Math.random() * 3, -fz * k.speed * 0.25 + rz * side * 2 + (Math.random() - 0.5) * 3,
+          { color: Math.random() < 0.5 ? 0xffb347 : 0xfff3c4, life: 0.35, size: 0.22, shape: SHAPE.star, glow: true, grav: 14, drag: 1 });
+    }
     if (k.driftDir !== 0 && !k.air) {
       const tier = driftTier(k.driftCharge);
       for (const side of [-1, 1]) {
@@ -229,6 +239,11 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         if (!k) continue;
         if (e.t === 'hit') burst(k.x, k.y + 1, k.z, 12, 0xfff3c4, 7);
         else for (let n = 0; n < 16; n++) emit(k.x, k.y + 1, k.z, (Math.random() - 0.5) * 9, 2 + Math.random() * 4, (Math.random() - 0.5) * 9, { color: 0xbff4ff, life: 0.6, size: 0.3, shape: SHAPE.square, glow: true, grav: 9, drag: 1 });
+      }
+      // Grabbing an item: a quick pop of stars where you are.
+      for (const e of events) if (e.t === 'pickup') {
+        const k = race.racers.find((r) => r.seat === e.seat)?.k;
+        if (k) burst(k.x, k.y + 1.2, k.z, 10, PICKUP_POP, 4);
       }
       for (const e of events) if (e.t === 'finish') {
         const k = race.racers.find((r) => r.seat === e.seat)!.k;

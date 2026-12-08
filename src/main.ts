@@ -553,7 +553,7 @@ function frame(now: number) {
       for (const e of race.events) {
         const i = race.racers.findIndex((r) => r.seat === (e as { seat?: number }).seat);
         if (i >= 0 && e.t === 'wall') cams[i].shake(0.2);
-        if (i >= 0 && e.t === 'hit') { cams[i].shake(0.5); holdUntil[i] = now + HIT_HOLD_MS; hud?.flash(i); }
+        if (i >= 0 && e.t === 'hit') { cams[i].shake(0.5); holdUntil[i] = now + HIT_HOLD_MS; hud?.flash(i); if (e.by === -1) karts?.hop(i); }
         if (i >= 0 && e.t === 'block') hud?.glow(i, BLOCK_GLOW);
         // The attacker learns it landed (or that a shield took it).
         if (e.t === 'hit' || e.t === 'block') {
