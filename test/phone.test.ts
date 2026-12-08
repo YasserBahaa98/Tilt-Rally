@@ -70,23 +70,14 @@ test('every phone sound fits a phone speaker: 300 Hz-5 kHz, never louder than 0.
   }
 });
 
-test('the hum is a phone-audible engine: an octave up, louder, a pitch per vehicle, boost heard through it, silent at the finish', async () => {
-  const { humFor } = await import('../src/phone.ts');
-  const k = (o = {}) => ({ speed: 30, boost: 0, air: false, draft: 0, ...o }) as any;
-  const [f, g] = humFor(k(), 'buggy', false);
-  assert.ok(f >= 110 && f <= 500 && g >= 0.1 && g <= 0.25, `${f} ${g}`);
-  assert.ok(humFor(k(), 'moto', false)[0] !== humFor(k(), 'brick', false)[0], 'each kart has its own pitch');
-  const [fb, gb] = humFor(k({ boost: 1 }), 'buggy', false);
-  assert.ok(fb > f && gb > g, 'boost');
-  assert.equal(humFor(k(), 'buggy', true)[1], 0);
-});
-
-test('an unchanged hum is not sent again', () => {
-  const hums: number[] = [];
-  const pa = makePhoneAudio({ sfx: () => {}, hum: (s) => hums.push(s) }, () => true);
-  const race = { laps: 3, shots: [], racers: [{ seat: 1, vehicle: 'buggy', place: 1, item: null, itemIn: 0, k: { driftDir: 0, driftCharge: 0, speed: 20, boost: 0, air: false, draft: 0 }, finish: null }] } as any;
-  pa.update(race, [], 0); pa.update(race, [], 300); pa.update(race, [], 600);
-  assert.equal(hums.length, 1);
+test('phones play no engine drone: a race sends no hum, and stop() silences every phone', () => {
+  const hums: [number, number][] = [];
+  const pa = makePhoneAudio({ sfx: () => {}, hum: (_s, f, g) => hums.push([f, g]) }, () => true);
+  const race = { laps: 3, shots: [], racers: [{ seat: 1, vehicle: 'buggy', place: 1, item: null, itemIn: 0, k: { driftDir: 0, driftCharge: 0, speed: 30, boost: 1, air: false, draft: 0 }, finish: null }] } as any;
+  for (let t = 0; t < 2000; t += 100) pa.update(race, [], t);
+  assert.equal(hums.length, 0);
+  pa.stop();
+  assert.ok(hums.length > 0 && hums.every(([, g]) => g === 0));
 });
 
 test('the attacker hears a hit land (or a shield take it); EMP, shield breaks and slipstreams have their own sounds', () => {

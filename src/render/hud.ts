@@ -49,7 +49,7 @@ interface View {
   root: HTMLElement; item: HTMLElement; icon: HTMLElement; uses: HTMLElement; who: HTMLElement; lap: HTMLElement; timer: HTMLElement;
   place: HTMLElement; face: HTMLElement; ord: HTMLElement; dots: HTMLElement[]; speedFg: Element; speedNum: Element; strip: HTMLElement;
   drift: HTMLElement; center: HTMLElement; banner: HTMLElement; tag: HTMLElement; lost: HTMLElement;
-  pips: HTMLElement[]; fills: HTMLElement[]; stamp: HTMLElement; warn: HTMLElement; flash: HTMLElement; delta: HTMLElement;
+  pips: HTMLElement[]; fills: HTMLElement[]; stamp: HTMLElement; warn: HTMLElement; flash: HTMLElement; glow: HTMLElement; delta: HTMLElement;
   lastLap: number; bannerUntil: number; lastCount: string; finished: boolean;
   note: string; noteUntil: number;
   queue: { text: string; color: string }[]; stampUntil: number; lastTier: number; lastPlace: number; deltaAt: number;
@@ -80,12 +80,12 @@ export function mountHud(root: HTMLElement, track: Track) {
     const drift = el('drift', r), center = el('center chunky', r), banner = el('banner chunky', r), tag = el('tag', r), lost = el('lost chunky', r);
     // Drift meter: three pips that fill (transform only, no layout) and pop as each tier is reached.
     drift.innerHTML = [1, 2, 3].map((n) => `<i style="--t:#${TIER_COLORS[n].toString(16).padStart(6, '0')}"><b></b></i>`).join('');
-    const stamp = el('stamp chunky', r), warn = el('warn', r), flash = el('flash', r), delta = el('delta chunky', place);
+    const glow = el('glow', r), stamp = el('stamp chunky', r), warn = el('warn', r), flash = el('flash', r), delta = el('delta chunky', place);
     warn.innerHTML = `<span>${ITEM_ICON.drone}</span>▲`;
     return (views[i] = {
       root: r, item, icon, uses, who, lap, timer, place, face, ord, dots: Array.from(mm.querySelectorAll('i')),
       speedFg: speedo.querySelector('.fg')!, speedNum: speedo.querySelector('b')!, strip, drift, center, banner, tag, lost,
-      pips: Array.from(drift.querySelectorAll('i')), fills: Array.from(drift.querySelectorAll('b')), stamp, warn, flash, delta,
+      pips: Array.from(drift.querySelectorAll('i')), fills: Array.from(drift.querySelectorAll('b')), stamp, warn, flash, glow, delta,
       lastLap: -1, bannerUntil: 0, lastCount: '', finished: false, note: '', noteUntil: 0,
       queue: [], stampUntil: 0, lastTier: 0, lastPlace: 0, deltaAt: -1e9,
     });
@@ -174,7 +174,7 @@ export function mountHud(root: HTMLElement, track: Track) {
           }).join(''));
         }
 
-        // Drift charge: each pip fills towards its tier, pops when reached; the top tier also stamps MAX.
+        // Drift charge: each pip fills towards its tier, pops when reached; at the top tier the whole meter glows.
         const tier = k.driftDir !== 0 ? driftTier(k.driftCharge) : 0;
         put(v.drift, 'opacity', k.driftDir !== 0 ? '1' : '0');
         for (let n = 0; n < 3; n++) {
@@ -182,7 +182,7 @@ export function mountHud(root: HTMLElement, track: Track) {
           put(v.fills[n], 'transform', `scaleX(${f.toFixed(2)})`);
           if (put(v.pips[n], 'class', tier > n ? 'on' : '') && tier > n) bump(v.pips[n]);
         }
-        if (tier === 3 && v.lastTier < 3) callout(i, 'MAX!', '#c77dff');
+        put(v.drift, 'class', tier === 3 ? 'drift max' : 'drift');
         v.lastTier = tier;
         // Incoming homing drone: a pulsing warning at the bottom of the target's view.
         put(v.warn, 'class', race.shots.some((s) => s.kind === 'drone' && s.target === i) ? 'warn on' : 'warn');
@@ -212,8 +212,10 @@ export function mountHud(root: HTMLElement, track: Track) {
       });
       for (let i = rects.length; i < views.length; i++) put(views[i].root, 'display', 'none');
     },
-    /** A big stamp low in one view's centre (PERFECT START!, HIT!), in the moment's colour. Queued behind any showing. */
+    /** A big stamp low in one view's centre, for major moments only (HIT!). Queued behind any showing. */
     callout,
+    /** A soft glow around one view's edges in the moment's colour: the wordless cue for small moments (a trick, a close call, a block). */
+    glow(i: number, color: string) { const v = views[i]; if (v) { v.glow.style.setProperty('--g', color); v.glow.classList.remove('go'); void v.glow.offsetWidth; v.glow.classList.add('go'); } },
     /** A quick white flash over one view (a hit taken, a respawn). */
     flash(i: number) { const v = views[i]; if (v) { v.flash.classList.remove('go'); void v.flash.offsetWidth; v.flash.classList.add('go'); } },
     /** A short note in one view's corner (e.g. the camera just changed). */
