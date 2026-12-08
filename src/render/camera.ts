@@ -81,7 +81,7 @@ export class ChaseCam {
     if (swung) { const a = yaw + sw.turn, d = c.back + sw.dist; target.set(at.x - Math.sin(a) * d, at.y + c.up + sw.rise, at.z - Math.cos(a) * d); }
     const flipped = back !== this.wasBack;
     this.wasBack = back;
-    if (back || first || flipped || bumper || swung) this.camera.position.copy(target); // no swoop on the first frame, or through the kart when flipping either way
+    if (back || first || flipped || bumper) this.camera.position.copy(target); // swung round it still eases: no pop when the finish swing starts // no swoop on the first frame, or through the kart when flipping either way
     else this.camera.position.lerp(target, 1 - Math.exp(-dt * 12));
     // Swung round, it looks at the kart rather than down the road ahead of it.
     const k2 = swung ? Math.min(1, Math.abs(sw.turn) / 1.2 + sw.dist / 4) : 0, ah = c.ahead * (1 - k2);
