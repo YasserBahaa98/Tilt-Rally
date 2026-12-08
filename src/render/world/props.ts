@@ -356,10 +356,11 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
       const s0 = n.from * L - CHEVRON_LEAD, s1 = n.to * L, a = track.at(n.from * L), b = track.at(s1);
       const left = a.tx * b.tz - a.tz * b.tx < 0; // turning left (the tangent swings toward -right): the outside is on the right
       const side = left ? 1 : -1;
+      // Boards stand 2 m up so they clear the fence's top rail.
       for (let s = s0; s <= s1; s += CHEVRON_GAP) {
         const w = ((s % L) + L) % L, p = track.at(w), l = side * (track.wallAt(w) + 0.5);
         const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(p.tx, p.tz) + Math.PI);
-        ms.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x - p.tz * l, ground.surface(p.x - p.tz * l, p.z + p.tx * l) + 1.4, p.z + p.tx * l), q, new THREE.Vector3(left ? 1 : -1, 1, 1))); // the board points left; mirrored for a right-hander
+        ms.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x - p.tz * l, ground.surface(p.x - p.tz * l, p.z + p.tx * l) + 2.0, p.z + p.tx * l), q, new THREE.Vector3(left ? 1 : -1, 1, 1))); // the board points left; mirrored for a right-hander
       }
     }
     if (!ms.length) return;

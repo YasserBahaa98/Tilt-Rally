@@ -59,7 +59,6 @@ function model(kind: HazardDef['kind']): THREE.BufferGeometry {
 }
 
 export function buildHazards(track: Track, group: THREE.Group) {
-  const stripe = (track.def.hazards ?? []).length ? hatch() : null;
   const items = (track.def.hazards ?? []).map((h) => {
     const root = new THREE.Group(), mesh = new THREE.Mesh(model(h.kind), TOON.solid);
     outlineProp(mesh, 0.05);
@@ -67,8 +66,9 @@ export function buildHazards(track: Track, group: THREE.Group) {
     group.add(root);
     // Where it crosses: a hatched strip across the road, and a beacon post on each side.
     const s = h.at * track.length, p = track.at(s), heading = Math.atan2(p.tx, p.tz), hw = track.halfWidthAt(s), wall = track.wallAt(s);
+    const stripe = hatch(); // its own: the stripe count follows this crossing's width
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, h.wid * 2 + 1.5), new THREE.MeshBasicMaterial({ map: stripe, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-    stripe!.repeat.set(hw / 4, 1);
+    stripe.repeat.set(hw / 4, 1);
     strip.rotation.order = 'YXZ'; // turn to the road, then lay it flat
     strip.rotation.set(-Math.PI / 2, heading, 0);
     strip.position.set(p.x, p.y + 0.04, p.z);
@@ -76,12 +76,14 @@ export function buildHazards(track: Track, group: THREE.Group) {
     group.add(strip);
     const lamp = new THREE.MeshBasicMaterial({ color: BEACON_IDLE });
     const post = merge([paint(new THREE.CylinderGeometry(0.12, 0.15, 3, 6).translate(0, 1.5, 0), DARK), paint(rbox(0.5, 0.3, 0.5, 0.08).translate(0, 3.05, 0), DARK)]);
+    // Just before the crossing on each side, clear of the hazard's sweep (it slides across at exactly s, wid either way).
+    const q = track.at(s - h.wid - 2.5);
     for (const side of [-1, 1]) {
-      const l = side * (wall + 0.8), x = p.x - p.tz * l, z = p.z + p.tx * l;
+      const l = side * (track.wallAt(q.s) + 0.8), x = q.x - q.tz * l, z = q.z + q.tx * l;
       const pm = new THREE.Mesh(post, TOON.solid);
-      pm.position.set(x, p.y, z);
+      pm.position.set(x, q.y, z);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), lamp);
-      bulb.position.set(x, p.y + 3.45, z);
+      bulb.position.set(x, q.y + 3.45, z);
       group.add(pm, bulb);
     }
     return { h, root, mesh, facing: 0, roll: 0, last: 0, lamp, hw };
