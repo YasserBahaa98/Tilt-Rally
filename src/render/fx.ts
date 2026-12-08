@@ -111,8 +111,12 @@ class Sprites {
 
 interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; grow: number; color: number; shape: Shape; glow: boolean; spin: number; drag: number; grav: number }
 const MAX_PARTS = 900;
+// Signature looks (J8): tyre marks while drifting and a boost trail, both in the player's colour.
+const MARKS_PER_KART = 240, MARK_STEP = 0.8, MARK_WIDTH = 0.28, MARK_TINT = 0.35; // segments; m between them; m; share of road grey mixed in
+const ROAD_GREY = 0x2a2838, TRAIL_LIFE = 0.45;
 
-export function buildFx(scene: THREE.Object3D, kartCount: number) {
+/** colors: each kart's player colour (drift marks, boost trail). */
+export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number[] = []) {
   const tex = (atlasTex ??= atlas()); // made once, reused by every race
   const glow = new Sprites(MAX_PARTS + 64, tex, true), plain = new Sprites(MAX_PARTS, tex, false);
   scene.add(glow.mesh, plain.mesh);
@@ -156,6 +160,36 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
   for (const m of [flames, cores, orbs, mines, mineLights, drones, winds]) { m.frustumCulled = false; m.count = 0; }
   scene.add(flames, cores, orbs, mines, mineLights, drones, winds);
 
+  // Drift marks: one ring of flat strips shared by every kart (one draw call); the oldest is reused first.
+  const markGeo = new THREE.PlaneGeometry(MARK_WIDTH, 1).rotateX(-Math.PI / 2);
+  const marks = new THREE.InstancedMesh(markGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), MARKS_PER_KART * kartCount);
+  marks.name = 'drift-marks';
+  marks.frustumCulled = false; marks.count = 0;
+  for (let n = 0; n < marks.instanceMatrix.count; n++) marks.setColorAt(n, new THREE.Color(0xffffff)); // the colour buffer from the start (no new shader mid-race)
+  scene.add(marks);
+  const markColor = Array.from({ length: kartCount }, (_, i) => new THREE.Color(colors[i] ?? 0xffffff).lerp(new THREE.Color(ROAD_GREY), MARK_TINT));
+  const anchor: ({ x: number; z: number }[] | null)[] = []; // per kart: each rear wheel's last mark end, null when the line is broken
+  let markNext = 0;
+  function layMarks(i: number, k: KartState, fx: number, fz: number, rx: number, rz: number) {
+    const wheels = [-1, 1].map((side) => ({ x: k.x - fx * 0.8 + rx * side * 0.7, z: k.z - fz * 0.8 + rz * side * 0.7 }));
+    const last = anchor[i];
+    if (!last) { anchor[i] = wheels; return; } // a new line starts here
+    if (Math.hypot(wheels[0].x - last[0].x, wheels[0].z - last[0].z) < MARK_STEP) return;
+    wheels.forEach((w, n) => {
+      const a = last[n], dx = w.x - a.x, dz = w.z - a.z;
+      tmp.position.set((w.x + a.x) / 2, k.y + 0.05, (w.z + a.z) / 2);
+      tmp.rotation.set(0, Math.atan2(dx, dz), 0);
+      tmp.scale.set(1, 1, Math.hypot(dx, dz));
+      tmp.updateMatrix();
+      const at = markNext++ % marks.instanceMatrix.count;
+      marks.setMatrixAt(at, tmp.matrix);
+      marks.setColorAt(at, markColor[i]);
+    });
+    marks.count = Math.min(markNext, marks.instanceMatrix.count);
+    marks.instanceMatrix.needsUpdate = true; marks.instanceColor!.needsUpdate = true;
+    anchor[i] = wheels;
+  }
+
   // Flames take the colour of what fired them (a drift tier's, else orange); set from the start so it isn't a new shader mid-race.
   const flameColor: number[] = Array.from({ length: kartCount }, () => FLAME);
   for (let n = 0; n < kartCount * 2; n++) flames.setColorAt(n, new THREE.Color(FLAME));
@@ -187,10 +221,12 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         if (tier > 0 && Math.random() < 0.35) // tyre smoke once the drift is charging
           emit(wx, k.y + 0.3, wz, -fx * 2 + (Math.random() - 0.5), 0.6, -fz * 2 + (Math.random() - 0.5), { color: 0xdedbe6, life: 0.5, size: 0.6, grow: 1.5, shape: SHAPE.soft, glow: false, drag: 3, grav: -0.5 });
       }
+      layMarks(i, k, fx, fz, rx, rz);
       // A tier reached: a ring of stars in its colour.
       if (tier > (lastTier[i] ?? 0)) burst(k.x, k.y + 0.6, k.z, 12, TIER_COLORS[tier], 5);
       lastTier[i] = tier;
-    } else lastTier[i] = 0;
+    } else { lastTier[i] = 0; anchor[i] = null; }
+    if (k.air) anchor[i] = null;
     if (k.offroad && !k.air && Math.abs(k.speed) > 6 && Math.random() < 0.3)
       emit(k.x - fx * 1.1 + (Math.random() - 0.5), k.y + 0.3, k.z - fz * 1.1 + (Math.random() - 0.5), (Math.random() - 0.5) * 2 - fx * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2 - fz * 2,
         { color: 0xe8cf98, life: 0.6, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 2, grav: -0.5 });
@@ -200,6 +236,8 @@ export function buildFx(scene: THREE.Object3D, kartCount: number) {
         emit(k.x + Math.cos(a) * 0.8, k.y + 0.2, k.z + Math.sin(a) * 0.8, Math.cos(a) * 4, 0.6, Math.sin(a) * 4, { color: 0xdedbe6, life: 0.45, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 4, grav: 0 });
       }
     wasAir[i] = k.air;
+    // The boost trail: soft glows in the player's colour, left hanging behind the kart.
+    if (k.boost > 0) emit(k.x - fx * 1.4, k.y + 0.45, k.z - fz * 1.4, -fx * 1.5, 0.2, -fz * 1.5, { color: colors[i] ?? FLAME, life: TRAIL_LIFE, size: 0.8, grow: -0.8, shape: SHAPE.soft, glow: true, grav: 0 });
     if (k.boost > 0)
       for (const e of exhaustsFor(r.vehicle)) {
         const ex = k.x + fx * e.z + rx * e.x, ez = k.z + fz * e.z + rz * e.x;

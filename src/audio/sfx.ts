@@ -6,12 +6,13 @@ type Wave = OscillatorType;
 interface Tone { type?: Wave; f: number; f2?: number; dur: number; gain?: number; at?: number; attack?: number; pan?: number; q?: number; cutoff?: number }
 interface Noise { dur: number; f: number; f2?: number; q?: number; gain?: number; at?: number; filter?: BiquadFilterType; pan?: number; attack?: number }
 
-function out(a: AudioEngine, pan = 0): AudioNode | null {
-  if (!a.ctx || !a.sfx) return null;
-  if (!pan) return a.sfx;
+/** Where a sound plugs in: the sfx bus (one-shots) or the beds bus (held voices), panned if asked. */
+function out(a: AudioEngine, pan = 0, bus: GainNode | null = a.sfx): AudioNode | null {
+  if (!a.ctx || !bus) return null;
+  if (!pan) return bus;
   const p = a.ctx.createStereoPanner();
   p.pan.value = pan;
-  p.connect(a.sfx);
+  p.connect(bus);
   return p;
 }
 
@@ -92,7 +93,7 @@ export const SFX = {
 
 /** A held drift screech per kart: band-passed noise, faded in and out. */
 export function screechVoice(a: AudioEngine, pan: number): { set(on: boolean, tier: number): void; stop(): void } | null {
-  const ctx = a.ctx, dest = out(a, pan), buf = a.noise();
+  const ctx = a.ctx, dest = out(a, pan, a.beds), buf = a.noise();
   if (!ctx || !dest || !buf) return null;
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   src.buffer = buf; src.loop = true;
@@ -112,7 +113,7 @@ export function screechVoice(a: AudioEngine, pan: number): { set(on: boolean, ti
 
 /** Wind past the karts: low-passed noise whose level and brightness follow speed (0..1.3 of top). One per kart, panned. */
 export function windVoice(a: AudioEngine, pan: number): { set(speed01: number): void; stop(): void } | null {
-  const ctx = a.ctx, dest = out(a, pan), buf = a.noise();
+  const ctx = a.ctx, dest = out(a, pan, a.beds), buf = a.noise();
   if (!ctx || !dest || !buf) return null;
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   src.buffer = buf; src.loop = true;
