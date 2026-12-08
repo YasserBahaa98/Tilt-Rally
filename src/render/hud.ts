@@ -59,6 +59,8 @@ const QUEUE = 3, STAMP_MS = 850; // a little under the 0.9 s stamp animation, so
 
 export function mountHud(root: HTMLElement, track: Track) {
   const box = el('hud', root);
+  // The course's title card over the start, wiped away as the camera swoops in (CSS only).
+  el('card chunky', box).textContent = track.def.name;
   const map = minimapPath(track, 100, 6);
   let L = track.def.laps;
   const views: View[] = [];
@@ -199,7 +201,8 @@ export function mountHud(root: HTMLElement, track: Track) {
           if (racer.lap === L - 1 && L > 1 && v.lastLap >= 0 && !done) { put(v.banner, 'text', 'FINAL LAP!'); v.bannerUntil = now + 2200; bump(v.banner); }
           v.lastLap = racer.lap;
         }
-        if (done && !v.finished) { v.finished = true; put(v.banner, 'text', 'FINISH!'); v.bannerUntil = now + 4000; bump(v.banner); }
+        // Over the line: a big stamp of the place you finished in, high, above the kart the camera swings round to.
+        if (done && !v.finished) { v.finished = true; put(v.banner, 'text', ORD[racer.place - 1]); put(v.banner, 'font-size', '6em'); put(v.banner, 'top', '6%'); put(v.banner, 'color', racer.place === 1 ? '#ffe14d' : '#fff3c4'); v.bannerUntil = now + 4000; bump(v.banner); }
         if (now > v.bannerUntil) put(v.banner, 'text', '');
         put(v.tag, 'text', now < v.noteUntil ? v.note : st.relay ? 'RELAY' : '');
         // Thrill callouts: one big stamp at a time, the rest wait their turn.

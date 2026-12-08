@@ -46,6 +46,8 @@ export type RaceEvent =
   | { t: 'near'; seat: number }; // a near miss (a shot or a hazard, just missed)
 
 export const COUNTDOWN = 180; // ticks
+/** Ticks the race runs on after the last kart crosses the line, before the results. */
+export const FINISH_HOLD = 120;
 export const FINISH_GRACE = 30 * 60; // ticks after the first finisher
 export const ROULETTE = 60; // ticks a fresh item spins before it can be used
 const KART_GAP = 1.8;
@@ -195,7 +197,8 @@ export class Race {
       }
     }
 
-    const allIn = this.racers.every((r) => r.finish !== null);
+    // Everyone in: run on a moment (karts on autopilot) so the last over the line sees their place.
+    const allIn = this.racers.every((r) => r.finish !== null && this.tick - r.finish >= FINISH_HOLD);
     if (allIn || (this.firstFinish !== null && this.tick - this.firstFinish >= FINISH_GRACE)) this.phase = 'done';
   }
 

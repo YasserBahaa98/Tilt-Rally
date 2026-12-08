@@ -2,7 +2,7 @@
 // effects for this frame's race events. Only the events of ticks run this frame play, so a long
 // stall can't release a burst of queued sounds.
 import { driftTier } from '../sim/kart.ts';
-import { COUNTDOWN, type Race, type RaceEvent } from '../sim/race.ts';
+import { COUNTDOWN, type Race, type RaceEvent, type Racer } from '../sim/race.ts';
 import { VEHICLES } from '../sim/vehicles.ts';
 import type { AudioEngine } from './engine.ts';
 import { SFX, screechVoice, windVoice } from './sfx.ts';
@@ -13,6 +13,14 @@ const PERSONAL = new Set<RaceEvent['t']>(['pickup', 'boost', 'lap', 'trick', 'st
 /** Whether the TV skips this event's sound because the player's own phone plays it. Shared moments always stay on the TV. */
 export function tvSkips(e: RaceEvent, owns: (seat: number) => boolean): boolean {
   return PERSONAL.has(e.t) && 'seat' in e && owns(e.seat);
+}
+
+/** Holding Gas on the grid revs the engine to this share of top speed's sound. */
+const COUNTDOWN_REV = 0.6;
+/** The speed an engine sounds at: on the grid, a rev while Gas is held; after GO, the kart's own speed. */
+export function engineSpeed(r: Racer, tick: number): number {
+  if (tick < COUNTDOWN) return r.gasFrom !== null ? VEHICLES[r.vehicle].top * COUNTDOWN_REV : 0;
+  return Math.abs(r.k.speed);
 }
 
 /** owns(seat): that seat's phone plays its personal cues (sound on and connected), so the TV covers only the others. */
@@ -42,7 +50,7 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
 
       race.racers.forEach((r, i) => {
         const k = r.k;
-        engines[i]?.set(engineParams(Math.abs(k.speed), VEHICLES[r.vehicle].top, k.boost > 0, kartCount));
+        engines[i]?.set(engineParams(engineSpeed(r, race.tick), VEHICLES[r.vehicle].top, k.boost > 0, kartCount));
         screeches[i]?.set(k.driftDir !== 0 && !k.air, driftTier(k.driftCharge));
         winds[i]?.set(Math.abs(k.speed) / VEHICLES[r.vehicle].top);
         // Through a row of item capsules at speed: they flash past.

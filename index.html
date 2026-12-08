@@ -137,6 +137,10 @@
     .results .row { --c: #fff; display: grid; grid-template-columns: 2.6em 2.8em 1fr auto; align-items: center; gap: 0.8em; font-size: clamp(16px, calc(1.8 * var(--u)), 32px);
       padding: 0.3em 0.7em; border-radius: 0.7em; background: color-mix(in srgb, var(--c) 22%, #1d1b2ee6); border: 0.15em solid var(--c); }
     .results .row .place { color: #ffe14d; }
+    .results .row.in { animation: rowin 0.5s cubic-bezier(.2,1.4,.4,1) backwards; animation-delay: calc(0.35s + var(--i) * 0.18s); }
+    @keyframes rowin { from { transform: translateX(40%); opacity: 0; } }
+    .hud .card { position: absolute; inset: 0; display: grid; place-items: center; font-size: clamp(40px, 7vw, 130px); color: #fff3c4; background: repeating-linear-gradient(115deg, #1d1b2e 0 2.5em, #26233d 2.5em 5em); -webkit-text-stroke: 0.045em #1d1b2e; paint-order: stroke fill; animation: card 1.4s ease-in forwards; z-index: 5; }
+    @keyframes card { 0%, 45% { clip-path: inset(0 0 0 0); } 100% { clip-path: inset(0 0 0 100%); } }
     .results .row .who { color: var(--c); }
     .results .hint:empty { display: none; }
     .results .row .time { font-variant-numeric: tabular-nums; opacity: 0.9; }
