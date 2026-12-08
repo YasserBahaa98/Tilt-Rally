@@ -9,13 +9,19 @@ import type { VehicleId } from '../sim/vehicles.ts';
 import { buildDriver, driverBody, type Driver } from './models/driver.ts';
 import { TEX } from './textures.ts';
 import { at, merge } from './geo.ts';
+import { spring, type Spring } from './spring.ts';
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const lerpAngle = (a: number, b: number, t: number) => a + angleDiff(a, b) * t;
 const clamp = THREE.MathUtils.clamp;
+// Body spring (B3): nose up under acceleration, down under braking; roll out of turns; squash on a landing, harder from higher.
+const PITCH_PER_ACCEL = 0.005, PITCH_MAX = 0.12, ROLL_MAX = 0.2, LAND_SQUASH = 0.035, SQUASH_MAX = 0.3;
+const SQUASH_STIFF = 420, SQUASH_DAMP = 20;
+const HOP_TIME = 0.55, HOP_HEIGHT = 1.3; // a hazard knocks the kart up into the air (an orb just spins it flat)
 
-interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; squash: number; wasAir: boolean; wheel: number; blink: boolean; drift: number; snap: number; yaw: number }
+interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; wasAir: boolean; wheel: number; blink: boolean; drift: number; snap: number; yaw: number;
+  pitch: Spring; roll: Spring; sq: Spring; hop: number; bodyY: number }
 
 /** How far a drifting kart's body swings tail-out (rad; + turns the nose left): 17° at a neutral steer, 26° steering in,
  *  easing in over the drift's first 0.4 s like the drift's own turn. Visual only: the sim's heading is the path. */
@@ -58,7 +64,8 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     scene.add(m.root);
     const hulls: THREE.Object3D[] = [];
     m.root.traverse((o) => { if (o.name === 'outline') hulls.push(o); });
-    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, squash: 0, wasAir: false, wheel: 0, blink: false, drift: 0, snap: 0, yaw: 0 };
+    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, wasAir: false, wheel: 0, blink: false, drift: 0, snap: 0, yaw: 0,
+      pitch: { x: 0, v: 0 }, roll: { x: 0, v: 0 }, sq: { x: 0, v: 0 }, hop: 0, bodyY: m.body.position.y };
   });
 
   return {
@@ -73,6 +80,8 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         v.m.root.visible = i === own || (!v.blink && d2 > 3.2 * 3.2); // never hide your own kart: it glows instead
       });
     },
+    /** A hazard knocked kart i: it is thrown up as it spins (an orb or a mine only spins it). */
+    hop(i: number) { const v = views[i]; if (v) v.hop = HOP_TIME; },
     /** Draw each kart between its previous tick (prev) and the current one. dt is the frame time. */
     update(race: Race, prev: KartState[], alpha: number, dt: number) {
       bubbleMat.uniforms.time.value += dt;
@@ -104,19 +113,23 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         v.wheel += (k.speed * dt) / 0.4;
         for (const w of m.wheels) w.rotation.x = v.wheel;
 
-        // Body: leans out of turns and drifts, pitches in the air, squashes on landing.
-        if (v.wasAir && !k.air) v.squash = 0.14;
+        // Body, on springs: leans out of turns and drifts, pitches with the throttle (and in the air), squashes on landing.
+        if (v.wasAir && !k.air) v.sq.v -= Math.min(SQUASH_MAX / LAND_SQUASH, Math.abs(p.vy)) * LAND_SQUASH * 20;
         v.wasAir = k.air;
-        v.squash = Math.max(0, v.squash - dt);
-        const sq = v.squash > 0 ? Math.sin((v.squash / 0.14) * Math.PI) : 0;
-        m.body.scale.set(1 + sq * 0.08, 1 - sq * 0.15, 1 + sq * 0.08);
-        m.body.rotation.z = clamp(-v.steer * 0.06 - k.driftDir * 0.08, -0.2, 0.2)
-          + (k.trick > 0 ? (1 - k.trick / TRICK_TIME) ** 0.7 * Math.PI * 2 : 0); // jump trick: one barrel roll
-        m.body.rotation.x = k.air ? clamp(-k.vy * 0.025, -0.3, 0.3) : 0;
+        const accel = k.air || k.spin > 0 ? 0 : (k.speed - p.speed) / DT;
+        spring(v.pitch, k.air ? clamp(-k.vy * 0.025, -0.3, 0.3) : clamp(-accel * PITCH_PER_ACCEL, -PITCH_MAX, PITCH_MAX), dt);
+        spring(v.roll, clamp(-v.steer * 0.06 - k.driftDir * 0.08, -ROLL_MAX, ROLL_MAX), dt);
+        spring(v.sq, 0, dt, SQUASH_STIFF, SQUASH_DAMP);
+        const sq = clamp(-v.sq.x, -SQUASH_MAX, SQUASH_MAX); // > 0: squashed
+        m.body.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+        m.body.rotation.z = v.roll.x + (k.trick > 0 ? (1 - k.trick / TRICK_TIME) ** 0.7 * Math.PI * 2 : 0); // jump trick: one barrel roll
+        m.body.rotation.x = v.pitch.x;
+        v.hop = Math.max(0, v.hop - dt);
+        m.body.position.y = v.bodyY + (v.hop > 0 ? Math.sin((1 - v.hop / HOP_TIME) * Math.PI) * HOP_HEIGHT : 0);
 
         // Driver: leans into the turn, head bobs on landings and turns to look.
         const rb = v.driver;
-        rb.head.position.y = 0.98 - sq * 0.06;
+        rb.head.position.y = 0.98 - Math.max(0, sq) * 0.2;
         rb.setMood(faceFor(k, r.finish !== null, r.place));
         rb.animate(dt, v.steer, clock);
 
