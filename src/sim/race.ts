@@ -1,8 +1,8 @@
 // One race: countdown, laps, places, item cubes, shots and kart-to-kart bumps.
 // Plain data in, plain data out, one fixed tick per step(), seeded randomness only.
 import { autopilot, branchPick } from './input.ts';
-import { BOX_RESPAWN, EMP_RADIUS, EMP_SLOW, MAGNET, SURGE, fire, hitKart, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
-import { DRAFT_ON, DT, NEUTRAL, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
+import { BOX_RESPAWN, EMP_RADIUS, EMP_SLOW, MAGNET, SURGE, bucket, fire, hitKart, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
+import { DRAFT_ON, DT, NEUTRAL, chainBoost, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
 import { makeRng } from './rng.ts';
 import { hazardAt, type Track } from './track.ts';
 import { VEHICLES, type VehicleId } from './vehicles.ts';
@@ -26,6 +26,8 @@ export interface Racer {
   nearAt: number; // tick of the last near-miss bonus
   trickHeld: boolean; // the trick input last tick (a trick needs a fresh press)
   draftAt: number; // tick of the last slipstream callout
+  slingAt: number; // tick of the last slingshot (pulling out of a slipstream)
+  tow: number; // index of the kart whose slipstream we were in last tick (-1: none)
 }
 export type RaceEvent =
   | { t: 'go' }
@@ -53,6 +55,8 @@ export const START_BOOST = 1.2; // seconds
 export const NEAR_BOOST = 0.4, NEAR_MISS = 3.5; // seconds of boost; metres
 export const PHOTO_TICKS = 45; // first two over the line within this: a photo finish (replayed)
 const DRAFT_MIN = 3, DRAFT_MAX = 16, DRAFT_SIDE = 1.6, DRAFT_SPEED = 15; // metres behind, metres across, m/s
+/** Pulling out of a full slipstream slings you past: seconds of boost, at most once per SLING_GAP ticks. */
+const SLING_BOOST = 0.5, SLING_GAP = 180;
 
 export class Race {
   readonly track: Track;
@@ -79,7 +83,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100, gasFrom: null, nearAt: -100, trickHeld: false, draftAt: -1000 };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100, gasFrom: null, nearAt: -100, trickHeld: false, draftAt: -1000, slingAt: -1000, tow: -1 };
     });
   }
 
@@ -118,7 +122,7 @@ export class Race {
 
       const prevS = k.s, prevSpeed = k.speed, prevCharge = k.driftCharge, wasDrifting = k.driftDir !== 0, prevBoost = k.boost;
       stepKart(k, input.trick === press ? input : { ...input, trick: press }, VEHICLES[r.vehicle], this.track);
-      if (wasDrifting && k.driftDir === 0 && k.boost > prevBoost) this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
+      if (wasDrifting && k.driftDir === 0 && k.boost > 0 && k.boost >= prevBoost) // >=: a release at the 2.5 s chain cap still counts this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
       if (k.trickLanded) this.events.push({ t: 'trick', seat: r.seat });
       if (k.walled && prevSpeed - k.speed > 2 && this.tick - r.wallAt > 20) { r.wallAt = this.tick; this.events.push({ t: 'wall', seat: r.seat }); }
 
@@ -197,7 +201,7 @@ export class Race {
 
   private near(r: Racer) {
     r.nearAt = this.tick;
-    r.k.boost = Math.max(r.k.boost, NEAR_BOOST);
+    chainBoost(r.k, NEAR_BOOST);
     this.events.push({ t: 'near', seat: r.seat });
   }
 
@@ -205,11 +209,18 @@ export class Race {
   private slipstreams() {
     for (const r of this.racers) {
       const k = r.k, fx = Math.sin(k.heading), fz = Math.cos(k.heading), was = k.draft;
-      const tucked = k.speed > DRAFT_SPEED && !k.air && this.racers.some((o) => {
-        if (o === r) return false;
-        const dx = o.k.x - k.x, dz = o.k.z - k.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
+      const rel = (o: Racer) => { const dx = o.k.x - k.x, dz = o.k.z - k.z; return { along: dx * fx + dz * fz, across: Math.abs(dx * fz - dz * fx) }; };
+      const tow = k.speed > DRAFT_SPEED && !k.air ? this.racers.findIndex((o) => {
+        if (o === r || o.finish !== null) return false; // a kart on its lap of honour tows nobody
+        const { along, across } = rel(o);
         return along > DRAFT_MIN && along < DRAFT_MAX && across < DRAFT_SIDE && Math.abs(o.k.y - k.y) < 2;
-      });
+      }) : -1;
+      const tucked = tow >= 0;
+      // Slingshot: only for steering out beside the kart you were towed by (not taking off, spinning, or it finishing or falling away).
+      const from = this.racers[r.tow];
+      if (!tucked && from && was >= DRAFT_ON && !k.air && k.spin === 0 && k.speed > DRAFT_SPEED && from.finish === null && !from.k.air
+        && rel(from).across >= DRAFT_SIDE && rel(from).along > -DRAFT_MIN && this.tick - r.slingAt > SLING_GAP) { r.slingAt = this.tick; k.boost = Math.max(k.boost, SLING_BOOST); }
+      r.tow = tow;
       k.draft = tucked ? Math.min(1.5, k.draft + DT) : Math.max(0, k.draft - 2 * DT);
       if (was < DRAFT_ON && k.draft >= DRAFT_ON && this.tick - r.draftAt > 180) { r.draftAt = this.tick; this.events.push({ t: 'draft', seat: r.seat }); } // one callout, not one per wobble
     }
@@ -230,9 +241,18 @@ export class Race {
       return;
     }
     if (kind === 'magnet') { me.magnet = MAGNET; k.pull = MAGNET / 60; return; }
-    const ahead = this.ahead(me);
+    // A drone from the back third hunts the leader (a comeback tool); from anywhere else, the kart just ahead.
+    const lead = kind === 'drone' && bucket(me.place, this.racers.length) === 'back' ? this.leader() : -1;
+    const ahead = lead >= 0 && lead !== n ? lead : this.ahead(me); // never itself (everyone ahead finished)
     const shot = fire(kind, k, n, back, this.track, ahead);
     if (shot) this.shots.push(shot);
+  }
+
+  /** The best-placed kart still racing (index), or -1. */
+  private leader(): number {
+    let best = -1;
+    this.racers.forEach((o, j) => { if (o.finish === null && (best < 0 || o.place < this.racers[best].place)) best = j; });
+    return best;
   }
 
   /** The nearest kart ahead of me that's still racing (index), or -1. Finished karts on their lap of honour don't count. */

@@ -43,6 +43,10 @@ export const DRIFT_TIERS = [0.6, 1.3, 2.2];
 export const TIER_BOOST = [0, 0.5, 0.9, 2.0]; // the top spark tier pays much more (milestone 2)
 export const DRAFT_ON = 0.6, DRAFT_TOP = 1.08; // seconds in a slipstream before it pulls you; top speed while it does
 export const TRICK_TIME = 0.5, TRICK_BOOST = 0.9; // the spin's length; boost for landing a trick
+/** Skill boosts (drift, trick, near miss) add up to this many seconds; pads and Nitro just top up to their own. */
+export const BOOST_CHAIN_MAX = 2.5;
+/** Add a skill boost on top of what's left (a chain), capped. */
+export const chainBoost = (k: KartState, secs: number) => { k.boost = Math.min(BOOST_CHAIN_MAX, Math.max(k.boost, 0) + secs); };
 const GRAVITY = 50; // scaled with top speed squared (x1.3 in milestone 2): jump arcs keep their shape in metres
 const BRAKE = 36;
 const REVERSE_MAX = 8;
@@ -116,7 +120,7 @@ const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; k.counte
  *  The kick lifts you to `top` (this tick's top speed, so offroad, EMP and shrink still cap it) plus the tier's share. */
 function releaseDrift(k: KartState, gas: boolean, top: number) {
   const tier = driftTier(k.driftCharge);
-  if (gas && tier > 0) { k.boost = Math.max(k.boost, TIER_BOOST[tier]); k.speed = Math.max(k.speed, top * (1 + KICK[tier])); }
+  if (gas && tier > 0) { chainBoost(k, TIER_BOOST[tier]); k.speed = Math.max(k.speed, top * (1 + KICK[tier])); }
   endDrift(k);
 }
 
@@ -271,7 +275,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       // A crooked landing is pulled half way back towards the road (not a kart that's facing the wrong way).
       const tp = track.at(k.s), off = Math.atan2(Math.sin(Math.atan2(tp.tx, tp.tz) - k.heading), Math.cos(Math.atan2(tp.tx, tp.tz) - k.heading));
       if (k.route === 0 && Math.abs(off) < LAND_ALIGN_MAX) k.heading += off * LAND_ALIGN;
-      if (k.tricked) { k.tricked = false; k.trickLanded = true; k.boost = Math.max(k.boost, TRICK_BOOST); }
+      if (k.tricked) { k.tricked = false; k.trickLanded = true; chainBoost(k, TRICK_BOOST); }
     }
   }
   if (k.y < road - (overDrop ? 7 : 10)) {
