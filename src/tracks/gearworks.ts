@@ -16,8 +16,9 @@ export const gearworks: TrackDef = {
     [110, 1, -100], [80, 0, -168], [30, 0, -200], // back past the lava lake
   ],
   // The catwalk: out over the lava lake on a raised walkway with no rails and two boost pads. Fall off and it's the lava.
-  branches: [{ name: 'Catwalk', from: 0.02, to: 0.31, offset: 34, width: 6, rise: 3, edge: 'drop', lava: true, ramp: 0.4,
-    zones: [{ kind: 'boost', from: 0.36, to: 0.39 }, { kind: 'boost', from: 0.6, to: 0.63 }] }],
+  // v2.2: over the slag on the inside of the long left, above the rolling gear: saves ~0.9 s clean, lava costs ~4 s. Ends before the pit (0.60).
+  branches: [{ name: 'Catwalk', from: 0.3, to: 0.58, offset: -24, width: 6, rise: 3, edge: 'drop', lava: true, ramp: 0.45, items: [0.55],
+    zones: [{ kind: 'boost', from: 0.4, to: 0.43 }, { kind: 'boost', from: 0.65, to: 0.68 }] }],
   narrows: [{ from: 0.915, to: 0.965, width: 8 }], // the last corner before the line
   hazards: [{ kind: 'gear', at: 0.45, period: 8, len: 3, wid: 0.7 }], // a giant gear rolling across the road
   zones: [
