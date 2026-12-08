@@ -121,15 +121,15 @@ test('a head-on hit still costs real speed', () => {
   assert.ok(min < v.top * 0.7, `min ${min}`);
 });
 
-test('releasing a drift without gas (e.g. a dropped phone) gives no mini-turbo', () => {
+test('releasing a drift off the gas still fires the mini-turbo (the charge you saw is the boost you get)', () => {
   const t = straightTrack(120), k = spawnKart(t, 200, 0);
   for (let i = 0; i < ticks(3); i++) stepKart(k, drive({ gas: true }), v, t);
   for (let i = 0; i < ticks(2.5); i++) stepKart(k, drive({ gas: true, drift: true, steer: 1 }), v, t);
+  assert.ok(driftTier(k.driftCharge) >= 2, 'charged');
   const s0 = k.speed;
-  let max = 0;
-  for (let i = 0; i < ticks(2); i++) { stepKart(k, NEUTRAL, v, t); max = Math.max(max, k.speed); }
-  assert.equal(k.boost, 0);
-  assert.ok(max <= s0 + 1e-9, `surged from ${s0} to ${max}`);
+  stepKart(k, NEUTRAL, v, t); // let go of Drift and Gas together
+  assert.ok(k.boost > 0, 'boost');
+  assert.ok(k.speed > s0, `kicked from ${s0} to ${k.speed}`);
 });
 
 test('Buggy and Hot Rod lap Sunset Coast within 5% of each other (wide turns cost the Hot Rod)', async () => {
@@ -223,4 +223,16 @@ test('starting a drift with a light steer eases in: no sharper than full normal 
   const fullGrip = turn({ ...NEUTRAL, gas: true, steer: 1 });
   const lightDrift = turn({ ...NEUTRAL, gas: true, steer: 0.3, drift: true });
   assert.ok(lightDrift < fullGrip * 0.9, `light drift ${lightDrift.toFixed(3)} vs full grip ${fullGrip.toFixed(3)} rad`);
+});
+
+test('a lost controller mid-drift (phone dropped out) ends the drift with no boost', async () => {
+  const { fromPlayer } = await import('../src/sim/input.ts');
+  const t = straightTrack(120), k = spawnKart(t, 200, 0);
+  for (let i = 0; i < ticks(3); i++) stepKart(k, drive({ gas: true }), v, t);
+  for (let i = 0; i < ticks(2.5); i++) stepKart(k, drive({ gas: true, drift: true, steer: 1 }), v, t);
+  const s0 = k.speed;
+  stepKart(k, fromPlayer(undefined), v, t);
+  assert.equal(k.driftDir, 0);
+  assert.equal(k.boost, 0);
+  assert.ok(k.speed <= s0, 'no kick');
 });

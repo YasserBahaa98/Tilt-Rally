@@ -5,8 +5,11 @@ import type { Track } from './track.ts';
 import type { VehicleStats } from './vehicles.ts';
 
 /** trick: the phone flicked up. In the air it's a jump trick; on the ground the Race treats it as Item. */
-export interface Input { steer: number; gas: boolean; brake: boolean; drift: boolean; item: boolean; back: boolean; trick?: boolean }
+/** lost: the controller is gone (a phone dropped out), not a player letting go: a drift then ends without its boost. */
+export interface Input { steer: number; gas: boolean; brake: boolean; drift: boolean; item: boolean; back: boolean; trick?: boolean; lost?: boolean }
 export const NEUTRAL: Input = { steer: 0, gas: false, brake: false, drift: false, item: false, back: false, trick: false };
+/** No controller: hands off, and a drift in progress fizzles (an unattended kart never surges). */
+export const LOST: Input = { ...NEUTRAL, lost: true };
 
 export interface KartState {
   x: number; y: number; z: number;
@@ -116,11 +119,11 @@ function lavaRespawn(k: KartState, track: Track) {
 }
 
 const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; k.counter = 0; };
-/** Fire the drift's mini-turbo (on gas: a boost and an instant kick; without gas it fizzles) and end it.
+/** Fire the drift's mini-turbo (a boost and an instant kick, on the gas or off it: owner, 2026-12-09) and end it.
  *  The kick lifts you to `top` (this tick's top speed, so offroad, EMP and shrink still cap it) plus the tier's share. */
-function releaseDrift(k: KartState, gas: boolean, top: number) {
+function releaseDrift(k: KartState, top: number, lost = false) {
   const tier = driftTier(k.driftCharge);
-  if (gas && tier > 0) { chainBoost(k, TIER_BOOST[tier]); k.speed = Math.max(k.speed, top * (1 + KICK[tier])); }
+  if (tier > 0 && !lost) { chainBoost(k, TIER_BOOST[tier]); k.speed = Math.max(k.speed, top * (1 + KICK[tier])); }
   endDrift(k);
 }
 
@@ -180,12 +183,12 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       k.driftDir = steer > 0 ? 1 : -1;
       k.driftCharge = 0;
     } else if (k.driftDir !== 0) {
-      // Released on the gas: fire the mini-turbo. Released with no gas (or a dropped phone): it fizzles.
+      // Released: fire the mini-turbo, whether or not Gas is held (the pips you saw fill are the boost you get).
       if (k.driftCharge < DRIFT_REPICK && Math.abs(steer) > 0.4 && Math.sign(steer) !== k.driftDir) { k.driftDir = steer > 0 ? 1 : -1; k.slip = 0; }
       k.counter = steer * k.driftDir < -0.6 ? k.counter + DT : 0;
       if (!input.drift || k.counter >= COUNTER_EXIT) { // let go, or straighten up hard: fire it
         k.driftLock = input.drift;
-        releaseDrift(k, input.gas, Math.min(topNow, v.top)); // penalties lower the kick; boosts, belts and slipstreams do not raise it
+        releaseDrift(k, Math.min(topNow, v.top), input.lost); // penalties lower the kick; boosts, belts and slipstreams do not raise it
       }
       else if (k.speed < 6) endDrift(k);
       else k.driftCharge += DT * (1 + 0.5 * Math.abs(steer));
