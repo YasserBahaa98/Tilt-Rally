@@ -3,6 +3,7 @@
 // Each player picks a placement with the Camera button (kept between races).
 import * as THREE from 'three';
 import type { KartState } from '../sim/kart.ts';
+import { COUNTDOWN } from '../sim/race.ts';
 import { speedAmount } from './speed.ts';
 
 /** back: metres behind the kart (negative = in front, on the bumper); up: height; ahead: look-at point. */
@@ -18,7 +19,27 @@ const REF_TOP = 37; // m/s: the speed-FOV and rumble scale (about every kart's t
 // The camera reacts (B6): leans into a drift, rises a little with air time, dips on landing (m, rad).
 const DRIFT_LEAN = 0.03, AIR_LIFT = 1.1, LAND_DIP = 0.35;
 
+// The start swoop (C5): from out in front and above, round to behind the kart, home by 70% of the countdown.
+const SWOOP_TURN = 2.8, SWOOP_DIST = 8, SWOOP_RISE = 6, SWOOP_END = 0.7;
+// The finish swing: after the line the camera comes round to face the kart over about two seconds.
+const FINISH_TURN = Math.PI, FINISH_RATE = 1.4, FINISH_DIST = 2, FINISH_RISE = 0.8;
+const smooth = (u: number) => u * u * (3 - 2 * u);
+
+/** How far the chase camera is swung off its place behind the kart: tick of the race, seconds since this kart finished (-1: not yet). */
+export function swingPose(tick: number, finishSecs: number): { turn: number; dist: number; rise: number } {
+  if (finishSecs >= 0) {
+    const e = 1 - Math.exp(-finishSecs * FINISH_RATE);
+    return { turn: FINISH_TURN * e, dist: FINISH_DIST * e, rise: FINISH_RISE * e };
+  }
+  const u = Math.max(0, 1 - tick / (COUNTDOWN * SWOOP_END));
+  if (u === 0) return { turn: 0, dist: 0, rise: 0 };
+  const e = smooth(u);
+  return { turn: SWOOP_TURN * e, dist: SWOOP_DIST * e, rise: SWOOP_RISE * e };
+}
+
 export class ChaseCam {
+  /** Set each frame before update: the swoop / finish swing to apply (see swingPose). */
+  swing = { turn: 0, dist: 0, rise: 0 };
   camera = new THREE.PerspectiveCamera(CAM_PRESETS[0].fov, 1, 0.1, 1200);
   preset: CamPreset = CAM_PRESETS[0];
   private yaw: number | null = null;
@@ -49,6 +70,7 @@ export class ChaseCam {
     this.yaw = this.yaw === null ? at.heading : this.yaw + Math.atan2(Math.sin(at.heading - this.yaw), Math.cos(at.heading - this.yaw)) * follow;
     const yaw = this.yaw + (back ? Math.PI : 0);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const sw = this.swing, swung = !back && !bumper && (sw.turn !== 0 || sw.dist !== 0);
     const ease = (rate: number) => 1 - Math.exp(-dt * rate);
     this.lift += ((k.air ? AIR_LIFT : 0) - this.lift) * ease(k.air ? 2 : 6);
     if (this.wasAir && !k.air) this.dip = LAND_DIP;
@@ -56,11 +78,14 @@ export class ChaseCam {
     this.dip *= Math.exp(-dt * 9);
     this.lean += (k.driftDir * DRIFT_LEAN - this.lean) * ease(5);
     const target = this.pos.set(at.x - fx * c.back, at.y + c.up + (bumper ? 0 : this.lift - this.dip), at.z - fz * c.back);
+    if (swung) { const a = yaw + sw.turn, d = c.back + sw.dist; target.set(at.x - Math.sin(a) * d, at.y + c.up + sw.rise, at.z - Math.cos(a) * d); }
     const flipped = back !== this.wasBack;
     this.wasBack = back;
-    if (back || first || flipped || bumper) this.camera.position.copy(target); // no swoop on the first frame, or through the kart when flipping either way
+    if (back || first || flipped || bumper) this.camera.position.copy(target); // swung round it still eases: no pop when the finish swing starts // no swoop on the first frame, or through the kart when flipping either way
     else this.camera.position.lerp(target, 1 - Math.exp(-dt * 12));
-    this.camera.lookAt(this.look.set(at.x + fx * c.ahead, at.y + c.lookUp, at.z + fz * c.ahead));
+    // Swung round, it looks at the kart rather than down the road ahead of it.
+    const k2 = swung ? Math.min(1, Math.abs(sw.turn) / 1.2 + sw.dist / 4) : 0, ah = c.ahead * (1 - k2);
+    this.camera.lookAt(this.look.set(at.x + fx * ah, at.y + c.lookUp, at.z + fz * ah));
     if (!back) this.camera.rotation.z += this.lean;
     // A light rumble near top speed (and more on boost): the road is fast, not smooth.
     const fast = Math.max(0, Math.min(1.4, k.speed / REF_TOP) - 0.8) * (k.air ? 0 : 1) * (k.boost > 0 ? 1.6 : 1);

@@ -192,13 +192,15 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
     /** Cheap to call every frame: the standings are final, so it only redraws when canLeave flips. */
     render(standings: Racer[], canLeave: boolean) {
       if (canLeave === shown) return;
+      const first = shown === null; // rows slide in once, not again when the hint appears
       shown = canLeave;
       if (cup) {
         // Cup: everyone by points so far, with what this race earned them.
         const earned = new Map(standings.map((r, i) => [r.seat, CUP_POINTS[i] ?? 0]));
         list.replaceChildren(...cup.order.map((seat, i) => {
-          const row = el('div', 'row cuprow');
+          const row = el('div', first ? 'row cuprow in' : 'row cuprow');
           row.style.setProperty('--c', seatColor(seat, colors));
+          row.style.setProperty('--i', String(cup.order.length - 1 - i));
           row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(seat)), el('span', 'veh', `+${earned.get(seat) ?? 0}`), el('span', 'time chunky', `${cup.totals[seat] ?? 0} pts`));
           return row;
         }));
@@ -206,8 +208,9 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
         return;
       }
       list.replaceChildren(...standings.map((r, i) => {
-        const row = el('div', 'row');
+        const row = el('div', first ? 'row in' : 'row');
         row.style.setProperty('--c', seatColor(r.seat, colors));
+        row.style.setProperty('--i', String(standings.length - 1 - i)); // last place first, the winner last
         const time = r.finish === null ? 'DNF' : fmtTime(r.finish - COUNTDOWN);
         row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(r.seat)), el('span', 'veh', VEHICLES[r.vehicle].name), el('span', 'time', time));
         return row;

@@ -16,7 +16,7 @@ import { STEP_MS, ticksToRun } from './sim/loop.ts';
 import { COUNTDOWN, Race, type RaceEvent, type Racer } from './sim/race.ts';
 import { buildTrack, type Track } from './sim/track.ts';
 import { VEHICLES, type VehicleId } from './sim/vehicles.ts';
-import { CAM_PRESETS, ChaseCam } from './render/camera.ts';
+import { CAM_PRESETS, ChaseCam, swingPose } from './render/camera.ts';
 import { setAnisotropy } from './render/textures.ts';
 import { disposeTree } from './render/dispose.ts';
 import { buildFx } from './render/fx.ts';
@@ -340,6 +340,7 @@ const GLOWS: Partial<Record<RaceEvent['t'], string>> = { start: '#7dff8a', trick
 const BLOCK_GLOW = '#4cc9f0', MISS_GLOW = '#9fb2c8'; // your shield held / your shot was blocked
 const HIT_HOLD_MS = 70, HIT_FOV = 4, RESPAWN_JUMP = 15; // victim's view holds; attacker's view widens (deg); a move this far in a tick is a respawn (m)
 const snap = (k: KartState) => ({ ...k });
+const PODIUM_DOLLY_MS = 1800;
 const at = { x: 0, y: 0, z: 0, heading: 0 }; // a view's interpolated kart pose (reused every frame)
 
 function startRace() {
@@ -597,6 +598,8 @@ function frame(now: number) {
       at.x = p.x + (k.x - p.x) * alpha; at.y = p.y + (k.y - p.y) * alpha; at.z = p.z + (k.z - p.z) * alpha;
       at.heading = p.heading + Math.atan2(Math.sin(k.heading - p.heading), Math.cos(k.heading - p.heading)) * alpha;
       cams[i].setAspect(r.w / r.h);
+      const fin = race!.racers[i].finish;
+      cams[i].swing = swingPose(race!.tick + alpha, fin === null ? -1 : (race!.tick - fin) / 60);
       if (now >= (holdUntil[i] ?? 0)) cams[i].update(k, at, inputs[i]?.back ?? false, dt);
       post.view(r.x, r.y, r.w, r.h);
       karts!.lod(cams[i].camera, i);
@@ -633,7 +636,9 @@ function frame(now: number) {
   if (mode === 'results' && resultsView && podium) {
     resultsView.render(finalStandings, now - enteredAt > 3000);
     podium.karts.forEach((k, i) => k.animate(time + i, 'cheer'));
-    stage.camera.position.set(0, 4.2, 17);
+    // A dolly in on the podium as the results come up.
+    const u = Math.min(1, (now - enteredAt) / PODIUM_DOLLY_MS), e = 1 - (1 - u) ** 3;
+    stage.camera.position.set(0, 4.2 + 2.5 * (1 - e), 17 + 10 * (1 - e));
     stage.camera.lookAt(0, 1.7, 0);
     drawInto(resultsView.stage);
   }
