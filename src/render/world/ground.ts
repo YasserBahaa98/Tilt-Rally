@@ -359,11 +359,16 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const cliffMat = toon({ color: 0x9c8466 }), legs: THREE.Matrix4[] = [];
   (track.def.branches ?? []).forEach((b, bi) => {
     const s0 = b.from * track.length, s1 = b.to * track.length, range: [number, number] = [s0 + 0.01, s1 - 0.01], hb = b.width / 2;
+    // The road in pieces around any gaps (holes to jump): the road and its rock faces stop at each lip.
+    const pieces: [number, number][] = [];
+    let at0 = range[0];
+    for (const g of [...(b.gaps ?? [])].sort((p, q) => p.from - q.from)) { pieces.push([at0, s0 + (s1 - s0) * g.from]); at0 = s0 + (s1 - s0) * g.to; }
+    pieces.push([at0, range[1]]);
     const o = (s: number) => track.branchAt(bi, s).o, dy = (s: number) => track.branchAt(bi, s).dy;
     const icy = (b.zones ?? []).some((z) => z.kind === 'ice' && z.to - z.from > 0.3);
     // Its road, clipped to outside the main road's (at the mouth they share the main road's surface).
     const lo = (s: number) => (b.offset > 0 ? Math.max(o(s) - hb, hwAt(s)) : o(s) - hb), hi = (s: number) => (b.offset > 0 ? o(s) + hb : Math.min(o(s) + hb, -hwAt(s)));
-    group.add(new THREE.Mesh(ribbon(track, { from: lo, to: (s) => Math.max(lo(s), hi(s)), dy0: dy, uvScale: 7, uMetres: true, range }), b.lava ? grating : icy ? iceRoad : asphalt));
+    for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, { from: lo, to: (s) => Math.max(lo(s), hi(s)), dy0: dy, uvScale: 7, uMetres: true, range }), b.lava ? grating : icy ? iceRoad : asphalt));
     if (b.edge !== 'drop') for (const side of [-1, 1]) {
       // Each kerb only where it's out past the main road's (the inner one once the divider has started).
       const out = (s: number) => {
@@ -379,7 +384,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       const e = (s: number) => o(s) + side * hb, f = (s: number) => e(s) + side * 0.3;
       const down = (k: number) => (s: number) => dy(s) - k;
       if (b.lava) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: f, to: e, dy0: down(0.6), dy1: down(0), range } : { from: e, to: f, dy0: down(0), dy1: down(0.6), range }), toon({ color: 0xffc61a })));
-      else group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: (s) => e(s) - 2.5, to: e, dy0: down(9), dy1: down(0), range } : { from: e, to: (s) => e(s) + 2.5, dy0: down(0), dy1: down(9), range }), cliffMat));
+      else for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: (s) => e(s) - 2.5, to: e, dy0: down(9), dy1: down(0), range } : { from: e, to: (s) => e(s) + 2.5, dy0: down(0), dy1: down(9), range }), cliffMat));
     }
     if (b.lava) for (let s = s0 + 8; s < s1 - 8; s += 10) {
       const at = track.branchAt(bi, s), p = track.at(s), h = p.y + at.dy - SEA_Y;

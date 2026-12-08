@@ -225,3 +225,27 @@ test('leaving a branch at its exit onto the main road puts you back on the main 
   assert.equal(t.laneAt(s, t.branchAt(0, s).o, 1)?.route, 0);
   assert.equal(t.laneAt(400, t.branchAt(0, 400).o, 1)?.route, 1, 'still on it where it is its own road');
 });
+
+/** Drive straight along branch 0 from s0 at a held speed; returns where the kart ended and whether it went back to the main road. */
+function runBranch(t: Track, s0: number, speed: number, ticks = 90) {
+  const k = spawnKart(t, s0, mid(t, s0));
+  k.route = 1; k.speed = speed;
+  let fell = false;
+  for (let i = 0; i < ticks; i++) {
+    k.speed = Math.max(k.speed, k.air ? 0 : speed); // hold the speed on the ground (gas alone would not)
+    const before = k.route;
+    stepKart(k, { ...NEUTRAL, gas: true }, v, t);
+    if (before === 1 && k.route === 0 && k.s < s0 + 20) fell = true;
+  }
+  return { k, fell };
+}
+
+test('a gap on a branch: fast enough and you fly it, too slow and you drop in and go back to the main road', () => {
+  const t = branched({ gaps: [{ from: 0.5, to: 0.5 + 7 / 400 }] }); // 7 m, mid-branch (the branch is 400 m)
+  assert.ok(t.branchGapAt(0, 400 + 2) && !t.branchGapAt(0, 390) && !t.branchGapAt(0, 410));
+  const fast = runBranch(t, 360, 34, 150);
+  assert.ok(!fast.fell && fast.k.route === 1 && fast.k.s > 420, `fast: route ${fast.k.route} s ${fast.k.s.toFixed(0)}`);
+  const slow = runBranch(t, 380, 16);
+  assert.ok(slow.fell, 'slow drops in');
+});
+
