@@ -216,7 +216,8 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   // Where on the track, and on which lane (main road or a branch)?
   const p = track.project(k.x, k.z, k.i);
   const c = track.confine(p.s, p.lateral, k.route), lane = c.lane;
-  const overDrop = c.side !== 0 && lane.drop; // off the side of a road with no walls: falling
+  const inGap = lane.route > 0 && track.branchGapAt(lane.route - 1, p.s); // over a hole in a branch road
+  const overDrop = (c.side !== 0 && lane.drop) || inGap; // off the side of a road with no walls, or into a hole: falling
   if (c.side !== 0 && !overDrop && Math.abs(p.lateral - c.lateral) > 5) return respawn(k, track);
   k.i = p.i; k.s = p.s; k.lateral = p.lateral; k.route = lane.route;
   k.walled = false;
@@ -259,6 +260,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     k.y += k.vy * DT;
     // Came up short of a pit and met its far wall: into the lava, not onto the far lip.
     if (k.route === 0 && p.y - k.y > 1.5 && track.gapAt(k.s - 4)) return lavaRespawn(k, track);
+    if (k.route > 0 && road - k.y > 1.5 && track.branchGapAt(k.route - 1, k.s - 4)) return lane.lava ? lavaRespawn(k, track) : respawn(k, track, DROP_BACK); // short of a branch gap's far lip
     if (k.y <= groundY) {
       // Land moving with the road, or a still-falling slope throws us straight back up.
       k.y = groundY;

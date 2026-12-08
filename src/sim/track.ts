@@ -25,12 +25,14 @@ export interface TrackDef {
 /** A second road beside the main one between from and to (lap fractions, from < to). It swings out to
  *  `offset` metres (+ right of travel) and back, rising `rise` m once it's clear of the main road. Lap
  *  distance on it is the main road's, so progress, places and laps just work. edge 'drop': no walls,
- *  go over the side and you fall (into lava if `lava`). zones and items: fractions along the branch. */
+ *  go over the side and you fall (into lava if `lava`). zones, items and gaps: fractions along the branch.
+ *  gaps: holes in the branch road to jump (too slow and you drop in). */
 export interface BranchDef {
   name: string; from: number; to: number; offset: number; width: number; rise?: number; ramp?: number;
   edge?: 'wall' | 'drop'; lava?: boolean;
   zones?: { kind: ZoneKind; from: number; to: number }[];
   items?: number[];
+  gaps?: { from: number; to: number }[];
 }
 /** len: half its length across the road (the way it moves), wid: half its width along the road. */
 export interface HazardDef { kind: 'jeep' | 'tram' | 'groomer' | 'gear'; at: number; period: number; len: number; wid: number }
@@ -66,6 +68,9 @@ export interface Track {
   confine(s: number, lateral: number, route?: number): { lane: Lane; lateral: number; side: -1 | 0 | 1 };
   /** Branch centre offset and rise at s (0, 0 outside it). */
   branchAt(b: number, s: number): { o: number; dy: number; on: boolean };
+  /** Over a hole in branch b's road at s? */
+  branchGapAt(b: number, s: number): boolean;
+
   /** Not on any road (and its shoulder) within margin m: for scenery. */
   clear(x: number, z: number, margin: number): boolean;
 }
@@ -215,7 +220,14 @@ export function buildTrack(def: TrackDef): Track {
     return null;
   }
 
-  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt, routes: branches.length + 1, halfWidthAt, wallAt, lanes, laneAt, confine, branchAt, clear };
+  function branchGapAt(bi: number, d: number): boolean {
+    const b = branches[bi], w = ((d % length) + length) % length;
+    if (!b || w <= b.s0 || w >= b.s1) return false;
+    const u = (w - b.s0) / (b.s1 - b.s0);
+    return (b.def.gaps ?? []).some((g) => u >= g.from && u <= g.to);
+  }
+
+  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt, routes: branches.length + 1, halfWidthAt, wallAt, lanes, laneAt, confine, branchAt, branchGapAt, clear };
 }
 
 /** Where a moving hazard is at time t (s): it waits off one side of the road, crosses, waits off the other. */
