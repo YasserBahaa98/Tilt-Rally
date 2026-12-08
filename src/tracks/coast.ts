@@ -11,7 +11,8 @@ export const coast: TrackDef = {
   shoulder: 6,
   itemRows: [0.18, 0.52, 0.8],
   // The cliff path: up on the hillside above the beach road, no walls, a boost pad halfway. Fall off and you're back on the beach.
-  branches: [{ name: 'Cliff path', from: 0.02, to: 0.225, offset: -25, width: 7, rise: 6, ramp: 0.4, edge: 'drop', zones: [{ kind: 'boost', from: 0.47, to: 0.53 }] }],
+  // v2.2: on the inside of the long left into the hairpin, unrailed: saves ~0.7 s clean, a fall costs ~3 s.
+  branches: [{ name: 'Cliff path', from: 0.2, to: 0.39, offset: -26, width: 6, rise: 6, ramp: 0.5, edge: 'drop', zones: [{ kind: 'boost', from: 0.3, to: 0.34 }, { kind: 'boost', from: 0.62, to: 0.66 }] }],
   narrows: [{ from: 0.37, to: 0.44, width: 9 }], // the hairpin: no room to straighten it, drift it
   hazards: [{ kind: 'jeep', at: 0.485, period: 9, len: 2.3, wid: 1.2 }], // a lifeguard jeep crossing to the beach
   props: [

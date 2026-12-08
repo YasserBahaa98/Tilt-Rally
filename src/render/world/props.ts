@@ -196,6 +196,33 @@ function signTexture(colors: ArchColors): THREE.CanvasTexture {
   return t;
 }
 
+/** The fork board: no words, just arrows. A plain one straight on, a bold one in the trim colour curving
+ *  off to the route's side (left: the board is drawn as the approaching driver sees it). */
+function forkTexture(colors: ArchColors, left: boolean): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = colors.beam; g.fillRect(0, 0, 512, 128);
+  for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#1d1b2e' : '#ffffff'; g.fillRect(i * 32, 112, 32, 16); }
+  const trim = '#' + colors.trim.toString(16).padStart(6, '0');
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const arrow = (draw: () => void, color: string, w: number) => {
+    g.strokeStyle = '#1d1b2e'; g.lineWidth = w + 12; g.beginPath(); draw(); g.stroke();
+    g.strokeStyle = color; g.lineWidth = w; g.beginPath(); draw(); g.stroke();
+  };
+  const side = left ? 1 : -1, bx = left ? 150 : 362, mx = left ? 380 : 132; // route arrow, main arrow
+  // Straight on: thin, in the text colour.
+  arrow(() => { g.moveTo(mx, 100); g.lineTo(mx, 22); g.moveTo(mx - 22, 44); g.lineTo(mx, 20); g.lineTo(mx + 22, 44); }, colors.text, 12);
+  // The route: thick, curving off to its side, in the trim colour.
+  arrow(() => { g.moveTo(bx + side * 40, 100); g.quadraticCurveTo(bx + side * 40, 40, bx - side * 50, 30); g.moveTo(bx - side * 22, 8); g.lineTo(bx - side * 54, 30); g.lineTo(bx - side * 26, 56); }, trim, 22);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+/** Fork boards stand this far before each route's mouth (m): about 2.5 s at racing speed. */
+const FORK_LEAD = 65;
+
 /** Prop chunk size (m): instanced scenery is split into squares this big, each culled per view on its own. */
 const CHUNK = 200;
 
@@ -292,8 +319,24 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     instanced(merge([paint(at(new THREE.CylinderGeometry(0.16, 0.18, 1.1, 6, 1, true), 0, 0.55, 0), post), paint(at(new THREE.SphereGeometry(0.2, 6, 4), 0, 1.15, 0), top)]), TOON.solid, posts, undefined, 0);
     group.add(new THREE.Mesh(merge(rails), TOON.solid));
   }
-  /** Start / finish arch over the line, with the TILT RALLY sign on both faces. */
+  /** A wordless arrow gantry before each route's mouth, in the course's arch colours (one per route). */
+  function forkSigns(c: ArchColors) {
+    (track.def.branches ?? []).forEach((b) => {
+      const s = ((b.from * L - FORK_LEAD) % L + L) % L, st = track.at(s), span = 2 * (track.wallAt(s) + 1.6); // narrows too
+      const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
+      outlineProp(a, 0.08);
+      a.position.set(st.x, st.y, st.z);
+      a.rotation.y = Math.atan2(st.tx, st.tz);
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.5, span * 0.5 / 4), new THREE.MeshBasicMaterial({ map: forkTexture(c, b.offset < 0) }));
+      board.position.set(0, 9.2, -0.72);
+      board.rotation.y = Math.PI; // faces the karts coming up to it
+      a.add(board);
+      group.add(a);
+    });
+  }
+  /** Start / finish arch over the line, with the TILT RALLY sign on both faces; also the fork gantries. */
   function arch(c: ArchColors) {
+    forkSigns(c);
     const st = track.at(1.5), span = 2 * (wall + 1.6);
     const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
     outlineProp(a, 0.08);

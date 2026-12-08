@@ -33,24 +33,40 @@ test('every branch: its centre line projects back onto the main road at the same
   });
 });
 
-test('every course: the autopilot takes its branch, laps cleanly on it, and it is within 4% of the main road', () => {
-  for (const { id, t } of courses) {
-    const lap = (pick: number) => {
-      const k = spawnKart(t, 0, 0);
-      let ticks = 0, laps = 0, prev = 0, on = 0, back = 0;
-      for (; ticks < 60 * 120 && laps < 2; ticks++) {
-        stepKart(k, autopilot(k, t, v, pick), v, t);
-        if (k.route > 0) on++;
-        if (k.s - prev < -t.length / 2) laps++; else if (k.s - prev < -5) back++;
-        prev = k.s;
-      }
-      return { ticks, on, back };
-    };
-    const main = lap(0), alt = lap(ALL);
+/** Seconds per lap for an autopilot that takes exactly the branches in `pick` (bit b = branch b), from a flying start. */
+function lapTime(t: Track, pick: number) {
+  const k = spawnKart(t, 0, 0);
+  let ticks = 0, laps = 0, prev = 0, on = 0, back = 0, start = 0;
+  for (; ticks < 60 * 200 && laps < 3; ticks++) {
+    stepKart(k, autopilot(k, t, v, pick), v, t);
+    if (k.route > 0) on++;
+    if (k.s - prev < -t.length / 2) { laps++; if (laps === 1) { start = ticks; on = 0; } } else if (k.s - prev < -5 && laps > 0) back++;
+    prev = k.s;
+  }
+  return { secs: (ticks - start) / 60 / 2, on, back };
+}
+
+test('every route: the autopilot takes it cleanly, and it saves 0.5-1.3 s a lap over the main road (worth the risk, not a must)', () => {
+  for (const { id, def, t } of courses) {
+    const main = lapTime(t, 0);
     assert.equal(main.on, 0, `${id}: main never on a branch`);
-    assert.ok(alt.on > 300, `${id}: took the branch (${alt.on} ticks)`);
-    assert.equal(alt.back, 0, `${id}: no respawns on the branch`);
-    assert.ok(Math.abs(alt.ticks / main.ticks - 1) < 0.04, `${id}: ${alt.ticks} vs ${main.ticks}`);
+    (def.branches ?? []).forEach((b, bi) => {
+      const alt = lapTime(t, 1 << bi), gain = main.secs - alt.secs;
+      assert.ok(alt.on > 150, `${id} ${b.name}: took it (${alt.on} ticks)`);
+      assert.equal(alt.back, 0, `${id} ${b.name}: no respawns`);
+      assert.ok(gain >= 0.5 && gain <= 1.3, `${id} ${b.name}: saves ${gain.toFixed(2)} s`);
+    });
+  }
+});
+
+test('route rules: no fork before 0.15 of the lap (the start bunch spreads first), no two overlap, item rows kept or mirrored', () => {
+  for (const { id, def } of courses) {
+    const bs = [...(def.branches ?? [])].sort((p, q) => p.from - q.from);
+    bs.forEach((b, i) => {
+      assert.ok(b.from >= 0.15, `${id} ${b.name} forks at ${b.from}`);
+      if (i > 0) assert.ok(b.from >= bs[i - 1].to, `${id}: ${b.name} overlaps ${bs[i - 1].name}`);
+      if (def.itemRows.some((r) => r > b.from && r < b.to)) assert.ok((b.items ?? []).length > 0, `${id} ${b.name} skips an item row`);
+    });
   }
 });
 
