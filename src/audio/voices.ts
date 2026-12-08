@@ -6,7 +6,7 @@ import type { AudioEngine } from './engine.ts';
 const IDLE_HZ = 48, TOP_HZ = 92, BOOST_LIFT = 1.1; // under an octave of rise: it purrs, it doesn't whine
 const CUT_LO = 280, CUT_HI = 900, CUT_BOOST = 200;   // dark: no buzz up where the ear is sensitive
 const GAIN_LO = 0.03, GAIN_HI = 0.05, GAIN_BOOST = 0.012;
-const PUTT = 0.25, PUTT_DEPTH = 0.25;                // loudness pulse rate (x pitch) and depth
+const PUTT = 0.125, PUTT_DEPTH = 0.15;               // loudness pulse: 6-12 Hz (an engine putt, not a buzz), shallow
 
 /** Pure mapping from kart speed to engine sound (tested). karts: how many engines play at once. */
 export function engineParams(speed: number, top: number, boost: boolean, karts: number): { freq: number; cutoff: number; gain: number } {
