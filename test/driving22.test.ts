@@ -74,3 +74,30 @@ test('a drone fired from the back third hunts the leader, not the kart just ahea
   const d2 = race.shots.filter((s) => s.kind === 'drone').find((s) => s.owner === 2)!;
   assert.equal(d2.target, 1);
 });
+
+test('a drone from the back never targets its own shooter (everyone ahead has finished)', () => {
+  const t = straightTrack();
+  const race = new Race(t, [{ seat: 1, vehicle: 'buggy' }, { seat: 2, vehicle: 'buggy' }], 1);
+  race.phase = 'racing';
+  Object.assign(race.racers[0].k, spawnKart(t, 600, 0));
+  Object.assign(race.racers[1].k, spawnKart(t, 300, 0));
+  race.step([NEUTRAL, NEUTRAL]);
+  race.racers[0].finish = race.tick;
+  race.racers[1].item = { kind: 'drone', uses: 1 };
+  race.step([NEUTRAL, { ...NEUTRAL, item: true }]);
+  const d = race.shots.find((s) => s.kind === 'drone')!;
+  assert.notEqual(d.target, 1);
+});
+
+test('no slingshot for leaving a slipstream by taking off, or because the kart ahead finished', () => {
+  const air = pair();
+  for (let i = 0; i < 60; i++) { hold(air.lead, 25); hold(air.tail, 25); air.race.step([NEUTRAL, NEUTRAL]); }
+  air.tail.air = true; air.tail.y += 2; air.tail.vy = 5;
+  air.race.step([NEUTRAL, NEUTRAL]);
+  assert.ok(air.tail.boost < 0.1, `airborne: ${air.tail.boost}`);
+  const fin = pair();
+  for (let i = 0; i < 60; i++) { hold(fin.lead, 25); hold(fin.tail, 25); fin.race.step([NEUTRAL, NEUTRAL]); }
+  fin.race.racers[0].finish = fin.race.tick;
+  fin.race.step([NEUTRAL, NEUTRAL]);
+  assert.ok(fin.tail.boost < 0.1, `leader finished: ${fin.tail.boost}`);
+});
