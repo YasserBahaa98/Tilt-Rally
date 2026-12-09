@@ -53,3 +53,16 @@ test('drift marks: on a slope each strip sits between its two ends, not at the k
   marks.getMatrixAt(0, m); p.setFromMatrixPosition(m);
   assert.ok(p.y > 0.2 && p.y < 0.9, `mid-height, got ${p.y}`);
 });
+
+test('boost flames: a one-pipe vehicle leaves no lit flame parked at the world origin (playtest: a glow on the start straight)', () => {
+  const race = new Race(circleTrack(), [{ seat: 1, vehicle: 'moto' }], 3, 1);
+  race.phase = 'racing';
+  const scene = new THREE.Group(), fx = buildFx(scene, 1, [RED]);
+  race.racers[0].k.boost = 1;
+  for (let n = 0; n < 3; n++) { race.tick++; fx.update(race, [{ ...race.racers[0].k }], 1, 1 / 60, race.tick / 60, []); }
+  const flames = scene.getObjectByName('boost-flames') as THREE.InstancedMesh, m = new THREE.Matrix4(), s = new THREE.Vector3();
+  flames.getMatrixAt(1, m); s.setFromMatrixScale(m);
+  assert.equal(s.length(), 0, 'the spare slot is hidden');
+  flames.getMatrixAt(0, m); s.setFromMatrixScale(m);
+  assert.ok(s.length() > 0, 'the real pipe still flames');
+});

@@ -2,7 +2,7 @@
 // distant hills); one-offs are merged meshes. Everything is seeded, so all views match.
 import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
-import type { Sample, Track } from '../../sim/track.ts';
+import { branchMouth, type Sample, type Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox, shade } from '../geo.ts';
 import { TOON, outlineProp, toon } from '../style.ts';
 import { SEA_Y, type Ground } from './ground.ts';
@@ -289,8 +289,7 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     // Each wall line: lateral and height along s, and where it stands.
     type Line = { lat: (s: number) => number; dy: (s: number) => number; stands: (s: number) => boolean; s0: number; s1: number; loop: boolean };
     const lines: Line[] = [];
-    const open = (s: number, side: number) => track.lanes(s).some((l) => l.route > 0 && Math.sign(track.def.branches![l.route - 1].offset) === side
-      && (side > 0 ? l.lo <= track.wallAt(s) + 0.01 : l.hi >= -track.wallAt(s) - 0.01));
+    const open = (s: number, side: number) => branchMouth(track, s, side);
     // A gap where a moving hazard crosses.
     const crossing = (s: number) => (track.def.hazards ?? []).some((h) => Math.abs(((s - h.at * L + L * 1.5) % L) - L / 2) < h.wid + 3);
     for (const side of [-1, 1]) lines.push({ lat: (s) => side * (track.wallAt(s) + 0.9), dy: () => 0, stands: (s) => !track.gapAt(s - 1.5) && !track.gapAt(s + 1.5) && !open(s, side) && !crossing(s), s0: 0, s1: L, loop: true });
