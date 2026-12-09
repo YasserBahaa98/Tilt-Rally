@@ -113,7 +113,8 @@ interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: nu
 const MAX_PARTS = 900;
 // Signature looks (J8): tyre marks while drifting and a boost trail, both in the player's colour.
 const MARKS_PER_KART = 240, MARK_STEP = 0.8, MARK_WIDTH = 0.28, MARK_TINT = 0.35; // segments; m between them; m; share of road grey mixed in
-const ROAD_GREY = 0x2a2838, TRAIL_LIFE = 0.45;
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const ROAD_GREY = 0x2a2838, TRAIL_LIFE = 0.3, TRAIL_SIZE = 0.45; // v2.3: a thin streak, not a glow column filling the chase view
 
 /** colors: each kart's player colour (drift marks, boost trail). */
 export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number[] = []) {
@@ -157,6 +158,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
   // Slipstream: thin white wind lines streaming past a kart that's tucked in behind another.
   const WIND = 8;
   const winds = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1.6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }), kartCount * WIND);
+  flames.name = 'boost-flames';
   for (const m of [flames, cores, orbs, mines, mineLights, drones, winds]) { m.frustumCulled = false; m.count = 0; }
   scene.add(flames, cores, orbs, mines, mineLights, drones, winds);
 
@@ -239,7 +241,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
       }
     wasAir[i] = k.air;
     // The boost trail: soft glows in the player's colour, left hanging behind the kart.
-    if (k.boost > 0) emit(k.x - fx * 1.4, k.y + 0.45, k.z - fz * 1.4, -fx * 1.5, 0.2, -fz * 1.5, { color: colors[i] ?? FLAME, life: TRAIL_LIFE, size: 0.8, grow: -0.8, shape: SHAPE.soft, glow: true, grav: 0 });
+    if (k.boost > 0 && race.tick % 2 === 0) emit(k.x - fx * 1.4, k.y + 0.45, k.z - fz * 1.4, -fx * 1.5, 0.2, -fz * 1.5, { color: colors[i] ?? FLAME, life: TRAIL_LIFE, size: TRAIL_SIZE, grow: -0.8, shape: SHAPE.soft, glow: true, grav: 0 });
     if (k.boost > 0)
       for (const e of exhaustsFor(r.vehicle)) {
         const ex = k.x + fx * e.z + rx * e.x, ez = k.z + fz * e.z + rz * e.x;
@@ -313,7 +315,10 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
         const k = r.k, p = prev[i] ?? k;
         const x = p.x + (k.x - p.x) * alpha, y = p.y + (k.y - p.y) * alpha, z = p.z + (k.z - p.z) * alpha;
         const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
-        exhaustsFor(r.vehicle).forEach((e, n) => {
+        const pipes = exhaustsFor(r.vehicle);
+        // A one-pipe bike: hide its spare slot (left at identity, it parked a lit flame at the world origin, on the road).
+        for (let n = pipes.length; n < 2; n++) { flames.setMatrixAt(i * 2 + n, HIDDEN); cores.setMatrixAt(i * 2 + n, HIDDEN); }
+        pipes.forEach((e, n) => {
           tmp.position.set(x + fx * e.z + rx * e.x, y + e.y, z + fz * e.z + rz * e.x);
           tmp.rotation.set(0, k.heading, 0);
           if (k.boost <= 0) flameColor[i] = FLAME; // the next boost may come from a pad

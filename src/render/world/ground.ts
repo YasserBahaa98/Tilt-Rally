@@ -1,7 +1,7 @@
 // The ground: textured road, kerbs, a verge of sand or grass out past the walls, rolling terrain
 // (sand by the sea, grass and hills inland, sea bed under the water) and the animated sea.
 import * as THREE from 'three';
-import type { Track } from '../../sim/track.ts';
+import { branchMouth, type Track } from '../../sim/track.ts';
 import { LOOK, TOON, toon } from '../style.ts';
 import { TEX, kerbOf } from '../textures.ts';
 import type { GroundTheme } from './theme.ts';
@@ -11,6 +11,7 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
 
 export interface Ground { group: THREE.Group; height(x: number, z: number): number; surface(x: number, z: number): number; sand(x: number, z: number): number; update(time: number): void }
 
+const BRANCH_FLAT = 6; // v2.3: the ground stays flat this much further out beside a branch (a bank right at its edge read as a dune over the road)
 const HUG_FAR = 120; // branches stay within ~40 m of the main road; past this the ground only follows the main road
 /** Extra centre-line points the ground hugs (branches): pad shrinks or grows the hugging distance, y is where it sits. */
 type Hug = { x: number; z: number; y: number; pad: number };
@@ -178,7 +179,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     if (b.lava) return;
     for (let s = b.from * track.length; s <= b.to * track.length; s += 2) {
       const p = track.at(s), at = track.branchAt(bi, s);
-      hugs.push({ x: p.x - p.tz * at.o, z: p.z + p.tx * at.o, y: p.y + (b.edge === 'drop' ? Math.max(0, at.dy - 4) : at.dy), pad: wall - (b.width / 2 + 1.2) });
+      hugs.push({ x: p.x - p.tz * at.o, z: p.z + p.tx * at.o, y: p.y + (b.edge === 'drop' ? Math.max(0, at.dy - 4) : at.dy), pad: wall - (b.width / 2 + 1.2) - BRANCH_FLAT });
     }
   });
 
@@ -270,7 +271,20 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       group.add(new THREE.Mesh(g, kerbMat));
     }
   };
-  kerbs(0, hwAt);
+  // Where a branch's road has spread out over this side's kerb line (in its mouth): no kerb, edge line or studs across it.
+  const paved = (s: number, side: number) => branchMouth(track, s, side) && (track.def.branches ?? []).some((b, bi) => {
+    const at = track.branchAt(bi, s);
+    return Math.sign(b.offset) === side && at.on && Math.abs(at.o) + b.width / 2 > hwAt(s) + 1.2;
+  });
+  // The main road's kerbs, broken there.
+  for (const side of [-1, 1]) {
+    let a = -1;
+    for (let s = 0; s <= track.length; s += 1) {
+      const open = s < track.length && paved(s, side);
+      if (!open && a < 0) a = s;
+      if ((open || s === track.length) && a >= 0) { if (s - a > 1) kerbs(0, hwAt, 0, [a, Math.min(s, track.length)], [side]); a = -1; }
+    }
+  }
 
   // Road paint: dashed centre line and a checkered start line (vertex colours, one mesh).
   const paintPos: number[] = [], paintCol: number[] = [], c = new THREE.Color();
@@ -283,7 +297,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   };
   // Centre dashes every 6 m and solid edge lines: they stream past and sell the speed.
   for (let s = 6; s < track.length - 4; s += 6) if (!track.gapAt(s - 2) && !track.gapAt(s + 5)) quad(s, s + 3, -0.16, 0.16, 0xf7f3e8);
-  for (let s = 3; s < track.length - 1; s += 1) if (!track.gapAt(s) && !track.gapAt(s + 1)) for (const l of [-hwAt(s) + 0.35, hwAt(s) - 0.55]) quad(s, s + 1, l, l + 0.2, 0xe9e4d6);
+  for (let s = 3; s < track.length - 1; s += 1) if (!track.gapAt(s) && !track.gapAt(s + 1)) for (const side of [-1, 1]) if (!paved(s, side) && !paved(s + 1, side)) { const l = side < 0 ? -hwAt(s) + 0.35 : hwAt(s) - 0.55; quad(s, s + 1, l, l + 0.2, 0xe9e4d6); }
   // Hazard stripes along both lips of each pit.
   for (const gp of track.def.gaps ?? []) for (const s0 of [gp.from * track.length - 1.8, gp.to * track.length + 0.3]) {
     for (let k = 0; k < 10; k++) quad(s0, s0 + 1.5, -hw + k * (2 * hw / 10), -hw + (k + 1) * (2 * hw / 10), k % 2 ? 0x1d1b2e : 0xffc61a);
@@ -300,7 +314,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
 
   // Road studs every 4 m along both edges (amber right, white left): bright dots that rush at you at speed.
   const studAt: [number, number, number, number][] = [];
-  for (let s = 2; s < track.length - 2; s += 4) if (!track.gapAt(s)) for (const side of [-1, 1]) {
+  for (let s = 2; s < track.length - 2; s += 4) if (!track.gapAt(s)) for (const side of [-1, 1]) if (!paved(s, side)) {
     const p = track.at(s), l = side * (hwAt(s) - 0.12);
     studAt.push([p.x - p.tz * l, p.y + 0.04, p.z + p.tx * l, side]);
   }
@@ -356,7 +370,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   // walls, rock faces under a no-walls ledge, legs under a catwalk, and their pads and ice.
   const branchMat = (m: THREE.Material) => { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2; return m; }; // level with the main road at the mouth: draw on top
   const asphalt = branchMat(toon({ map: TEX.asphalt() })), iceRoad = branchMat(toon({ color: 0xcfe6f5 })), grating = branchMat(toon({ color: 0x4d535e }));
-  const cliffMat = toon({ color: 0x9c8466 }), legs: THREE.Matrix4[] = [];
+  const cliffMat = toon({ color: 0x9c8466 }), capMat = Object.assign(toon({ color: 0x8a7458 }), { side: THREE.DoubleSide }), legs: THREE.Matrix4[] = [];
   (track.def.branches ?? []).forEach((b, bi) => {
     const s0 = b.from * track.length, s1 = b.to * track.length, range: [number, number] = [s0 + 0.01, s1 - 0.01], hb = b.width / 2;
     // The road in pieces around any gaps (holes to jump): the road and its rock faces stop at each lip.
@@ -385,6 +399,15 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       const down = (k: number) => (s: number) => dy(s) - k;
       if (b.lava) for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: f, to: e, dy0: down(0.6), dy1: down(0), range } : { from: e, to: f, dy0: down(0), dy1: down(0.6), range }), toon({ color: 0xffc61a })));
       else for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: (s) => e(s) - 2.5, to: e, dy0: down(9), dy1: down(0), range } : { from: e, to: (s) => e(s) + 2.5, dy0: down(0), dy1: down(9), range }), cliffMat));
+    }
+    // Both lips of each hole in a rock ledge: a solid end of rock, so the break reads as a break (not a paper road and loose faces).
+    if (b.edge === 'drop' && !b.lava) for (const g of b.gaps ?? []) for (const u of [g.from, g.to]) {
+      const s = s0 + (s1 - s0) * u, p = track.at(s), at = track.branchAt(bi, s);
+      const v = (l: number, h: number) => [p.x - p.tz * l, p.y + at.dy + h, p.z + p.tx * l];
+      const cap = new THREE.BufferGeometry();
+      cap.setAttribute('position', new THREE.Float32BufferAttribute([...v(at.o - hb - 2.5, -9), ...v(at.o - hb, 0), ...v(at.o + hb, 0), ...v(at.o - hb - 2.5, -9), ...v(at.o + hb, 0), ...v(at.o + hb + 2.5, -9)], 3));
+      cap.computeVertexNormals();
+      group.add(new THREE.Mesh(cap, capMat));
     }
     if (b.lava) for (let s = s0 + 8; s < s1 - 8; s += 10) {
       const at = track.branchAt(bi, s), p = track.at(s), h = p.y + at.dy - SEA_Y;

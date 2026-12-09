@@ -78,6 +78,7 @@ export interface Track {
 const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const BRANCH_SHOULDER = 1.2; // a branch's drivable strip past its road edge
 const NARROW_SHOULDER = 1.5; // the shoulder left in a narrow stretch
+const LIFT_RUN = 6; // metres of road per metre a branch rises or falls (v2.3: a 6 m climb was a 20 m wall)
 
 const WINDOW = 40;
 
@@ -156,8 +157,10 @@ export function buildTrack(def: TrackDef): Track {
     let sep = 0.5;
     for (let u = 0; u <= 0.5; u += 0.002) if (Math.abs(b.offset) * ease(u) - half > halfWidth + def.shoulder + 3) { sep = u; break; } // the divider starts 3 m wide
     if (b.rise && sep >= 0.5) throw new Error(`branch ${b.name} never clears the main road`);
-    const lift = (u: number) => smoothstep(sep, sep + 0.1, u) * smoothstep(sep, sep + 0.1, 1 - u);
-    return { def: b, s0, s1, half, ease, lift, sep };
+    const up = Math.max(0.1, (LIFT_RUN * Math.abs(b.rise ?? 0)) / (s1 - s0));
+    if (sep + up > 0.5) throw new Error(`branch ${b.name} has no room to climb ${b.rise} m`);
+    const lift = (u: number) => smoothstep(sep, sep + up, u) * smoothstep(sep, sep + up, 1 - u);
+    return { def: b, s0, s1, half, ease, lift, sep, up };
   });
   function branchAt(bi: number, d: number) {
     const b = branches[bi], w = ((d % length) + length) % length;
@@ -228,6 +231,13 @@ export function buildTrack(def: TrackDef): Track {
   }
 
   return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt, routes: branches.length + 1, halfWidthAt, wallAt, lanes, laneAt, confine, branchAt, branchGapAt, clear };
+}
+
+/** At s, does a branch open off the main road on this side (-1 left, +1 right)? True across its mouth and exit,
+ *  where its lane reaches the main road's wall: no wall, fence or kerb belongs there. */
+export function branchMouth(track: Track, s: number, side: number): boolean {
+  return track.lanes(s).some((l) => l.route > 0 && Math.sign(track.def.branches![l.route - 1].offset) === side
+    && (side > 0 ? l.lo <= track.wallAt(s) + 0.01 : l.hi >= -track.wallAt(s) - 0.01));
 }
 
 /** Where a moving hazard is at time t (s): it waits off one side of the road, crosses, waits off the other. */
