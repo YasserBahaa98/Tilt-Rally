@@ -86,7 +86,11 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
       if (l === shown) return;
       shown = l;
       stages.clear();
-      grid.replaceChildren(...Array.from({ length: maxSeats }, (_, i) => {
+      // The seats in, plus one card to join: up to 4 sit in one tall row (big turntables), 5-6 in a 3 x 2 grid.
+      const cards = Math.min(maxSeats, l.seats.length + 1);
+      grid.style.gridTemplateColumns = `repeat(${cards <= 4 ? cards : 3}, 1fr)`;
+      grid.style.gridTemplateRows = cards <= 4 ? '1fr' : 'repeat(2, 1fr)';
+      grid.replaceChildren(...Array.from({ length: cards }, (_, i) => {
         const s = l.seats[i];
         const card = el('div', 'seat' + (s ? (s.connected ? (s.ready ? ' ready' : '') : ' away') : ' empty'));
         if (!s) {

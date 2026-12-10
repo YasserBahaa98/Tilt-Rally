@@ -50,6 +50,16 @@ export class Stage {
   }
 }
 
+/** The garage turntable: a dark disc the kart stands on, ringed in the seat's colour. Top face at y = 0. */
+export function turntable(color: THREE.ColorRepresentation): THREE.Mesh {
+  const m = new THREE.Mesh(merge([
+    paint(at(new THREE.CylinderGeometry(1.75, 1.85, 0.18, 48), 0, -0.09, 0), 0x34324a),
+    paint(at(new THREE.CylinderGeometry(1.95, 2.0, 0.1, 48), 0, -0.13, 0), color),
+  ]), TOON.solid);
+  outline(m, 0.03);
+  return m;
+}
+
 /** The results podium: three rounded blocks (2nd, 1st, 3rd) with numbers painted on. */
 export function podiumBlocks(): THREE.Mesh {
   const gold = 0xffc61a, silver = 0xdfe6ef, bronze = 0xe08a4a;
