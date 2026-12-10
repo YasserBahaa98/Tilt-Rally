@@ -69,6 +69,8 @@ const KICK = [0, 0.04, 0.08, 0.12]; // instant speed (share of top) when a drift
 // Fraction of turn rate lost at top speed: at full speed a kart turns about half as tightly as it did
 // in milestone 1 (radius about 2x), so fast corners need a lift, a brake or a drift.
 export const SPEED_UNDERSTEER = 0.62; // 0.58 in milestone 2: a touch harder (feedback)
+/** Normal (non-drift) steering, a touch sharper for every vehicle (owner, 2026-12-11). Blends to the drift's own turn as a drift eases in. */
+export const GRIP_TURN = 1.06;
 export const DRIFT_UNDERSTEER = 0.2; // a held drift keeps most of its bite at speed: the fastest line
 const DRIFT_ENTRY = 0.08; // how fast the back steps out (per tick): gentle, not a snap
 const DRIFT_EASE = 0.4; // seconds of drift charge for the drift's turn to come fully in
@@ -201,14 +203,14 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   // Turn. Right steer lowers heading (three.js: +rotation.y turns left).
   if (!k.air) {
-    let eff = steer, mult = 1, under = SPEED_UNDERSTEER;
+    let eff = steer, mult = GRIP_TURN, under = SPEED_UNDERSTEER;
     if (k.driftDir !== 0) {
       // Steer out of the drift and it opens to straight; steer into it and it tightens. The drift's own turn
       // eases in over DRIFT_EASE s, so pressing Drift doesn't snap the nose into the inside wall.
       const ease = Math.min(1, k.driftCharge / DRIFT_EASE);
       const s = steer * k.driftDir;
       eff = steer + (k.driftDir * (DRIFT_BASE + (s >= 0 ? DRIFT_IN : DRIFT_OUT) * s) - steer) * ease;
-      mult = 1 + (1.15 * v.drift - 1) * ease;
+      mult = GRIP_TURN + (1.15 * v.drift - GRIP_TURN) * ease;
       under = SPEED_UNDERSTEER + (DRIFT_UNDERSTEER - SPEED_UNDERSTEER) * ease;
       k.slip += (-k.driftDir * k.speed * DRIFT_SLIDE * (1 - DRIFT_SLIDE_STEER * steer * k.driftDir) - k.slip) * DRIFT_ENTRY; // the back steps out
     }

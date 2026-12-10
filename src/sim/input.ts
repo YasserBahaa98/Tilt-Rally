@@ -1,6 +1,6 @@
 // Turns phones (or keyboards, while developing) into the sim's plain Input objects.
 import type { Player } from 'remote-three';
-import { DRIFT_UNDERSTEER, DT, LOST, NEUTRAL, SPEED_UNDERSTEER, type Input, type KartState } from './kart.ts';
+import { DRIFT_UNDERSTEER, DT, GRIP_TURN, LOST, NEUTRAL, SPEED_UNDERSTEER, type Input, type KartState } from './kart.ts';
 import { VEHICLES, type VehicleStats } from './vehicles.ts';
 import type { Track } from './track.ts';
 
@@ -78,7 +78,7 @@ export function autopilot(k: KartState, track: Track, v: VehicleStats = AUTO_V, 
   const bend = Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz); // + = left
   const need = Math.abs(bend) * sp / L;
   const f = Math.min(1, sp / v.top), low = Math.min(1, sp / 8);
-  const gripRate = v.turn * v.grip * low * (1 - SPEED_UNDERSTEER * f);
+  const gripRate = GRIP_TURN * v.turn * v.grip * low * (1 - SPEED_UNDERSTEER * f);
   const driftRate = v.turn * 1.25 * v.drift * v.grip * low * (1 - DRIFT_UNDERSTEER * f) * 0.9;
   const sameWay = Math.sign(bend) === -Math.sign(steer) || Math.abs(steer) < 0.2; // right steer = negative bend
   const drift = sp > 14 && sameWay && (k.driftDir !== 0 ? need > gripRate * 0.45 : need > gripRate * 0.95);

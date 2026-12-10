@@ -475,7 +475,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
 
   // Pits: a pool of lava down in the hole (the road and verges drop into it on their own), with bubbles swelling and popping,
   // a curtain of heat glow rising out of it (so you see it coming over the crest) and embers drifting up.
-  const bubbleSpots: THREE.Vector3[] = [], glowTime = { value: 0 };
+  const bubbleSpots: THREE.Vector3[] = [], bubbleSize: number[] = [], glowTime = { value: 0 };
   const glowMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
     uniforms: { time: glowTime },
@@ -506,7 +506,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     group.add(new THREE.Mesh(g, lava));
     for (let b = 0; b < 10; b++) {
       const p = track.at(s0 + 2 + ((b * 7.3) % (s1 - s0 - 4))), l = ((b * 5.7) % (2 * wall)) - wall;
-      bubbleSpots.push(new THREE.Vector3(p.x - p.tz * l, floor + 2, p.z + p.tx * l));
+      bubbleSpots.push(new THREE.Vector3(p.x - p.tz * l, floor + 2, p.z + p.tx * l)); bubbleSize.push(1);
     }
     for (const f of [0.5]) { // one sheet: three stacked up to a whiteout
       const p = track.at(s0 + (s1 - s0) * f), lipY = track.at(s0 - 2).y;
@@ -521,6 +521,32 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       emberPos.push(p.x - p.tz * l, floor + 2, p.z + p.tx * l);
       emberPhase.push(((e * 0.731) % 1) * 18);
     }
+  }
+  // Lava beside the road gets the pit's life too (owner, 2026-12-11): bubbles, embers and a low heat glow along the strip.
+  for (const z of track.def.zones ?? []) {
+    if (z.kind !== 'lava') continue;
+    const [l0, l1] = z.lat ?? [-wall - 1, wall + 1];
+    const s0 = z.from * track.length, s1 = (z.to >= z.from ? z.to : z.to + 1) * track.length, len = s1 - s0;
+    const lm = (l0 + l1) / 2, half = Math.max(0.5, (l1 - l0) / 2 - 1.2);
+    const spot = (f: number, u: number) => { const p = track.at(s0 + f * len), l = lm + u * half; return [p.x - p.tz * l, p.y + 0.02, p.z + p.tx * l] as const; };
+    for (let b = 0, n = Math.max(2, Math.round(len / 7)); b < n; b++) { bubbleSpots.push(new THREE.Vector3(...spot((b + 0.5) / n, ((b * 0.618) % 1) * 2 - 1))); bubbleSize.push(0.45); } // a narrow strip: smaller bubbles
+    for (let e = 0, n = Math.round(len * (l1 - l0) * 0.16); e < n; e++) {
+      emberPos.push(...spot((e * 0.618) % 1, ((e * 0.377) % 1) * 2 - 1));
+      emberPhase.push(((e * 0.731) % 1) * 18);
+    }
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [], steps = Math.max(1, Math.ceil(len / 2)), H = 5;
+    for (let k = 0; k <= steps; k++) {
+      const p = track.at(s0 + (len * k) / steps);
+      for (const [y, v] of [[0, 0], [H, 1]]) { pos.push(p.x - p.tz * lm, p.y + y, p.z + p.tx * lm); uv.push(k / steps, v); }
+    }
+    for (let k = 0; k < steps; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    const sheet = new THREE.Mesh(g, glowMat);
+    sheet.renderOrder = 4;
+    group.add(sheet);
   }
   if (emberPos.length) {
     const eg = new THREE.BufferGeometry();
@@ -550,7 +576,8 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       bubbleSpots.forEach((sp, i) => {
         const a = (time * 0.6 + i * 0.37) % 1; // each swells for a while, then pops and starts again
         bm.position.copy(sp);
-        bm.scale.set(0.2 + a * 1.4, (0.2 + a * 1.4) * (a > 0.92 ? 0.2 : 0.8), 0.2 + a * 1.4);
+        const r = (0.2 + a * 1.4) * bubbleSize[i];
+        bm.scale.set(r, r * (a > 0.92 ? 0.2 : 0.8), r);
         bm.updateMatrix();
         bubbles!.setMatrixAt(i, bm.matrix);
       });
