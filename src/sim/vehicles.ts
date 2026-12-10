@@ -10,7 +10,7 @@ export const VEHICLES: Record<VehicleId, VehicleStats> = {
   hotrod: { name: 'Hot Rod', top: 40.5, accel: 15, turn: 1.75, weight: 1.15, drift: 0.9, grip: 1 }, // top speed, wide turns (v2.1: was last in 18-26 of 48 sim races)
   zip: { name: 'Zip', top: 35.75, accel: 24, turn: 2.5, weight: 0.65, drift: 1, grip: 1 },       // acceleration, gets knocked around
   hover: { name: 'Hover', top: 38, accel: 16.5, turn: 2.1, weight: 0.85, drift: 1.4, grip: 0.93 }, // long smooth drifts, floaty grip
-  brick: { name: 'Brick', top: 39, accel: 12, turn: 1.85, weight: 1.8, drift: 0.85, grip: 1.05 }, // shoves others, slow to get going
+  brick: { name: 'Brick', top: 39, accel: 12, turn: 1.95, weight: 1.8, drift: 0.85, grip: 1.05 }, // shoves others, slow to get going (v2.3: turn 1.85 -> 1.95, was last in 17 of 48 sim races)
   moto: { name: 'Moto', top: 35.75, accel: 17.5, turn: 2.9, weight: 0.6, drift: 1.05, grip: 0.98 }, // sharp handling, fragile
 };
 
