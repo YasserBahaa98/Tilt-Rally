@@ -1,0 +1,3 @@
+Reviewed-Content-Hash: src/sim/kart.ts 9898d7199356f05a84bc04d46260ade054eb040c
+Reviewed-Content-Hash: src/render/karts.ts b44fa92b4513a84bfe4390c5b380d1145deb7b7c
+Reviewed-Content-Hash: src/sim/vehicles.ts 7fad43c19ba68d09f8108181dc26b27ce8228863
