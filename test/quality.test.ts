@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Governor, STEPS } from '../src/render/quality.ts';
+import { Governor, STEPS, pixelRatio, PIXEL_BUDGET } from '../src/render/quality.ts';
 
 const feed = (g: Governor, ms: number, n: number) => { const steps: number[] = []; for (let i = 0; i < n; i++) { const s = g.frame(ms); if (s !== null) steps.push(s); } return steps; };
 
@@ -63,4 +63,14 @@ test('reset: a new race judges only its own frames', () => {
   g.reset();
   feed(g, 25, 70); // this countdown: slow
   assert.equal(g.settle(), 1);
+});
+
+test('quality: draws at the screen pixel density, up to 2x and the pixel budget, never under 1x', () => {
+  assert.equal(pixelRatio(1, 1920, 1080), 1); // a plain 1080p screen: as before
+  assert.equal(pixelRatio(1.25, 1536, 864), 1.25); // a laptop at 125%: its real 1080p, not upscaled
+  assert.equal(pixelRatio(3, 400, 300), 2); // capped at 2x
+  const r = pixelRatio(2, 1920, 1080); // a 4K screen at 200%: held to the budget
+  assert.ok(r > 1 && r < 2 && Math.abs(1920 * 1080 * r * r - PIXEL_BUDGET) < 1);
+  assert.equal(pixelRatio(1, 3840, 2160), 1); // a big 1x screen is never drawn under 1x
+  assert.equal(pixelRatio(0.8, 1920, 1080), 0.8); // zoomed out: never sharper than the screen
 });

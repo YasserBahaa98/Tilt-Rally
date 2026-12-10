@@ -79,6 +79,12 @@ const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, 
 const BRANCH_SHOULDER = 1.2; // a branch's drivable strip past its road edge
 const NARROW_SHOULDER = 1.5; // the shoulder left in a narrow stretch
 const LIFT_RUN = 6; // metres of road per metre a branch rises or falls (v2.3: a 6 m climb was a 20 m wall)
+/** A no-walls branch (a ledge) is only a drop where it stands this high: lower, it sits on the grass and its edge holds (owner, 2026-12-10). */
+export const LEDGE_MIN = 1.5;
+/** The ground under a ledge sits this far below it (never below the main road's ground). */
+export const LEDGE_DROP = 4;
+/** Height of the ground drawn under a ledge raised dy, over the main road's height there. */
+export const ledgeFloor = (dy: number) => Math.max(0, dy - LEDGE_DROP) - 0.5;
 
 const WINDOW = 40;
 
@@ -177,7 +183,7 @@ export function buildTrack(def: TrackDef): Track {
       // The mouth (until the divider starts): the branch funnels in from the main road's edge, so there's never a gap to fall in.
       const u = (((d % length) + length) % length - b.s0) / (b.s1 - b.s0);
       if (u < b.sep || u > 1 - b.sep) { if (b.def.offset > 0) lo = Math.min(lo, out[0].hi); else hi = Math.max(hi, out[0].lo); }
-      out.push({ route: bi + 1, lo, hi, centre: at.o, half: b.def.width / 2, dy: at.dy, drop: b.def.edge === 'drop', lava: !!b.def.lava });
+      out.push({ route: bi + 1, lo, hi, centre: at.o, half: b.def.width / 2, dy: at.dy, drop: b.def.edge === 'drop' && at.dy >= LEDGE_MIN, lava: !!b.def.lava });
     });
     return out;
   }

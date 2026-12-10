@@ -1,7 +1,7 @@
 // Arcade kart physics, one fixed tick at a time. No physics engine: the kart is a point that
 // follows the track surface, with tuned grip, drift and boost. Plain numbers only, so state can
 // be copied, compared and (later) sent over the network.
-import type { Track } from './track.ts';
+import { ledgeFloor, type Track } from './track.ts';
 import type { VehicleStats } from './vehicles.ts';
 
 /** trick: the phone flicked up. In the air it's a jump trick; on the ground the Race treats it as Item. */
@@ -283,6 +283,8 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       if (k.tricked) { k.tricked = false; k.trickLanded = true; chainBoost(k, TRICK_BOOST); }
     }
   }
+  // Off a ledge (or into a hole in one) onto the ground drawn under it: put back, before you sink into it.
+  if (overDrop && lane.drop && !lane.lava && k.y <= p.y + ledgeFloor(lane.dy)) return respawn(k, track, DROP_BACK);
   if (k.y < road - (overDrop ? 7 : 10)) {
     if (overDrop && lane.lava) return lavaRespawn(k, track);
     return respawn(k, track, overDrop ? DROP_BACK : 0);

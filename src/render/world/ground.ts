@@ -1,7 +1,7 @@
 // The ground: textured road, kerbs, a verge of sand or grass out past the walls, rolling terrain
 // (sand by the sea, grass and hills inland, sea bed under the water) and the animated sea.
 import * as THREE from 'three';
-import { branchMouth, type Track } from '../../sim/track.ts';
+import { branchMouth, LEDGE_DROP, LEDGE_MIN, type Track } from '../../sim/track.ts';
 import { LOOK, TOON, toon } from '../style.ts';
 import { TEX, kerbOf } from '../textures.ts';
 import type { GroundTheme } from './theme.ts';
@@ -199,6 +199,18 @@ export function kerbRuns(length: number, open: (s: number) => boolean): [number,
   }
 }
 
+/** The stretches of [from, to], sampled every metre, where ok(s) holds; runs of 2 m or less are dropped. */
+export function runsIn([from, to]: [number, number], ok: (s: number) => boolean): [number, number][] {
+  const runs: [number, number][] = [];
+  let a = -1;
+  for (let s = from; ; s = Math.min(to, s + 1)) {
+    const o = ok(s);
+    if (o && a < 0) a = s;
+    if ((!o || s >= to) && a >= 0) { const z = o ? s : s - 1; if (z - a > 2) runs.push([a, z]); a = -1; }
+    if (s >= to) return runs;
+  }
+}
+
 export function buildGround(track: Track, theme: GroundTheme, kerb: [string, string]): Ground {
   const seaX = theme.liquid ? theme.liquidX : -1e6;
   const group = new THREE.Group();
@@ -212,7 +224,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     if (b.lava) return;
     for (let s = b.from * track.length; s <= b.to * track.length; s += 2) {
       const p = track.at(s), at = track.branchAt(bi, s);
-      hugs.push({ x: p.x - p.tz * at.o, z: p.z + p.tx * at.o, y: p.y + (b.edge === 'drop' ? Math.max(0, at.dy - 4) : at.dy), pad: wall - (b.width / 2 + 1.2) - BRANCH_FLAT });
+      hugs.push({ x: p.x - p.tz * at.o, z: p.z + p.tx * at.o, y: p.y + (b.edge === 'drop' ? Math.max(0, at.dy - LEDGE_DROP) : at.dy), pad: wall - (b.width / 2 + 1.2) - BRANCH_FLAT });
     }
   });
 
@@ -307,7 +319,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   // Where a branch's road has spread out over this side's kerb line (in its mouth): no kerb, edge line or studs across it.
   const paved = (s: number, side: number) => branchMouth(track, s, side) && (track.def.branches ?? []).some((b, bi) => {
     const at = track.branchAt(bi, s);
-    return Math.sign(b.offset) === side && at.on && Math.abs(at.o) + b.width / 2 > hwAt(s) + 1.2;
+    return Math.sign(b.offset) === side && at.on && Math.abs(at.o) + b.width / 2 > hwAt(s) + 1.2 && Math.abs(at.o) - b.width / 2 < hwAt(s) + 1.2; // its road reaches the kerb line (not grass between)
   });
   // The main road's kerbs, broken there.
   for (const side of [-1, 1]) for (const run of kerbRuns(track.length, (s) => paved(s, side))) kerbs(0, hwAt, 0, run, [side]);
@@ -409,29 +421,33 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     // Its road, clipped to outside the main road's (at the mouth they share the main road's surface).
     const lo = (s: number) => (b.offset > 0 ? Math.max(o(s) - hb, hwAt(s)) : o(s) - hb), hi = (s: number) => (b.offset > 0 ? o(s) + hb : Math.min(o(s) + hb, -hwAt(s)));
     for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, { from: lo, to: (s) => Math.max(lo(s), hi(s)), dy0: dy, uvScale: 7, uMetres: true, range }), b.lava ? grating : icy ? iceRoad : asphalt));
-    if (b.edge !== 'drop') for (const side of [-1, 1]) {
-      // Each kerb only where it's out past the main road's (the inner one once the divider has started).
+    for (const side of [-1, 1]) {
+      // Each edge only where it's out past the main road's (the inner one once the divider has started).
       const out = (s: number) => {
         const w = track.wallAt(s), e = o(s) + side * hb;
         if (Math.sign(b.offset) !== side) return Math.sign(b.offset) * (o(s) - Math.sign(b.offset) * (hb + 1.2)) > w;
         return Math.abs(e) > hwAt(s) + 1.2;
       };
-      let a = -1, z = -1;
-      for (let s = s0; s <= s1; s += 1) if (out(s)) { if (a < 0) a = s; z = s; }
-      if (a >= 0 && z - a > 2) kerbs(o, hb, dy, [a, z], [side]);
-    }
-    else for (const side of [-1, 1]) {
-      const e = (s: number) => o(s) + side * hb, f = (s: number) => e(s) + side * 0.3;
+      const e = (s: number) => o(s) + side * hb, sh = (s: number) => e(s) + side * 1.2; // road edge; outer edge of its shoulder
       const down = (k: number) => (s: number) => dy(s) - k;
-      if (b.lava) for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: f, to: e, dy0: down(0.6), dy1: down(0), range } : { from: e, to: f, dy0: down(0), dy1: down(0.6), range }), toon({ color: 0xffc61a })));
-      else for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: (s) => e(s) - 2.5, to: e, dy0: down(9), dy1: down(0), range } : { from: e, to: (s) => e(s) + 2.5, dy0: down(0), dy1: down(9), range }), cliffMat));
+      const strip = (a: (s: number) => number, c: (s: number) => number, top: (s: number) => number, bot: (s: number) => number, ok: (s: number) => boolean, m: THREE.Material) => {
+        for (const p of pieces) for (const r of runsIn(p, ok)) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: c, to: a, dy0: bot, dy1: top, range: r } : { from: a, to: c, dy0: top, dy1: bot, range: r }), m));
+      };
+      if (b.edge !== 'drop') { for (const r of runsIn(range, out)) kerbs(o, hb, dy, r, [side]); continue; }
+      if (b.lava) { strip(e, (s) => e(s) + side * 0.3, down(0), down(0.6), () => true, toon({ color: 0xffc61a })); continue; }
+      // A rock ledge: kerbs where it is low on the grass and its edge holds (the sim's LEDGE_MIN), a rock shoulder where
+      // it is a drop, and a rock face under it wherever it stands up off the grass, out past the main road (no slivers at the mouth).
+      for (const p of pieces) for (const r of runsIn(p, (s) => out(s) && dy(s) < LEDGE_MIN)) kerbs(o, hb, dy, r, [side]);
+      strip(e, sh, down(0), down(0), (s) => out(s) && dy(s) >= LEDGE_MIN, cliffMat);
+      strip(sh, (s) => sh(s) + side * 2.5, down(0), down(9), (s) => out(s) && dy(s) > 0.3, cliffMat);
     }
     // Both lips of each hole in a rock ledge: a solid end of rock, so the break reads as a break (not a paper road and loose faces).
     if (b.edge === 'drop' && !b.lava) for (const g of b.gaps ?? []) for (const u of [g.from, g.to]) {
       const s = s0 + (s1 - s0) * u, p = track.at(s), at = track.branchAt(bi, s);
       const v = (l: number, h: number) => [p.x - p.tz * l, p.y + at.dy + h, p.z + p.tx * l];
       const cap = new THREE.BufferGeometry();
-      cap.setAttribute('position', new THREE.Float32BufferAttribute([...v(at.o - hb - 2.5, -9), ...v(at.o - hb, 0), ...v(at.o + hb, 0), ...v(at.o - hb - 2.5, -9), ...v(at.o + hb, 0), ...v(at.o + hb + 2.5, -9)], 3));
+      const w = hb + 1.2; // the shoulder too: the faces hang from its outer edge
+      cap.setAttribute('position', new THREE.Float32BufferAttribute([...v(at.o - w - 2.5, -9), ...v(at.o - w, 0), ...v(at.o + w, 0), ...v(at.o - w - 2.5, -9), ...v(at.o + w, 0), ...v(at.o + w + 2.5, -9)], 3));
       cap.computeVertexNormals();
       group.add(new THREE.Mesh(cap, capMat));
     }

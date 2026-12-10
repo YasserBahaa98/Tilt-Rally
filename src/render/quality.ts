@@ -14,6 +14,14 @@ export const STEPS: Step[] = [
   { quality: 'low', scale: 0.75, cut: 3 },
 ];
 
+/** Most device pixels a frame is drawn at (about 1.5x a 1080p screen). */
+export const PIXEL_BUDGET = 1920 * 1080 * 1.5;
+/** Device pixels per CSS pixel to draw at: the screen's own, so a high-DPI laptop or TV isn't upscaled and soft
+ *  (owner, 2026-12-10: "things look a bit fuzzy"), up to 2 and held to PIXEL_BUDGET; never sharper than the screen. */
+export function pixelRatio(dpr: number, w: number, h: number): number {
+  return Math.min(dpr, Math.max(1, Math.min(2, Math.sqrt(PIXEL_BUDGET / Math.max(1, w * h)))));
+}
+
 const SETTLE_MIN = 60; // frames needed to judge early
 const WINDOW = 180, SLOW = 1.08, SLOW_SHARE = 0.1, AVG = 1.11; // a frame is slow past 108% of the frame interval; average past 111%
 
