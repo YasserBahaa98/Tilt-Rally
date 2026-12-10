@@ -2,7 +2,7 @@
 // effects for this frame's race events. Only the events of ticks run this frame play, so a long
 // stall can't release a burst of queued sounds.
 import { driftTier } from '../sim/kart.ts';
-import { COUNTDOWN, type Race, type RaceEvent, type Racer } from '../sim/race.ts';
+import { COUNTDOWN, countDigit, type Race, type RaceEvent, type Racer } from '../sim/race.ts';
 import { VEHICLES } from '../sim/vehicles.ts';
 import type { AudioEngine } from './engine.ts';
 import { SFX, screechVoice, windVoice } from './sfx.ts';
@@ -15,11 +15,11 @@ export function tvSkips(e: RaceEvent, owns: (seat: number) => boolean): boolean 
   return PERSONAL.has(e.t) && 'seat' in e && owns(e.seat);
 }
 
-/** Holding Gas on the grid revs the engine to this share of top speed's sound. */
-const COUNTDOWN_REV = 0.6;
-/** The speed an engine sounds at: on the grid, a rev while Gas is held; after GO, the kart's own speed. */
+/** A full rev on the grid sounds like this share of top speed. */
+const COUNTDOWN_REV = 0.85;
+/** The speed an engine sounds at: on the grid, the rev meter (you hear it climb into the green); after GO, the kart's own speed. */
 export function engineSpeed(r: Racer, tick: number): number {
-  if (tick < COUNTDOWN) return r.gasFrom !== null ? VEHICLES[r.vehicle].top * COUNTDOWN_REV : 0;
+  if (tick < COUNTDOWN) return VEHICLES[r.vehicle].top * COUNTDOWN_REV * r.rev;
   return Math.abs(r.k.speed);
 }
 
@@ -44,7 +44,7 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
       const pan = (seat: number) => panFor(Math.max(0, seatIdx(seat)));
 
       // Countdown beeps on 3, 2, 1 (GO comes as an event).
-      const digit = race.tick < COUNTDOWN ? 3 - Math.floor((race.tick / COUNTDOWN) * 3) : 0;
+      const digit = countDigit(race.tick);
       if (digit !== lastDigit && digit > 0) SFX.countBeep(a); // a beep as each of 3, 2, 1 shows
       lastDigit = digit;
 

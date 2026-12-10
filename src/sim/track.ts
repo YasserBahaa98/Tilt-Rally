@@ -183,7 +183,10 @@ export function buildTrack(def: TrackDef): Track {
       // The mouth (until the divider starts): the branch funnels in from the main road's edge, so there's never a gap to fall in.
       const u = (((d % length) + length) % length - b.s0) / (b.s1 - b.s0);
       if (u < b.sep || u > 1 - b.sep) { if (b.def.offset > 0) lo = Math.min(lo, out[0].hi); else hi = Math.max(hi, out[0].lo); }
-      out.push({ route: bi + 1, lo, hi, centre: at.o, half: b.def.width / 2, dy: at.dy, drop: b.def.edge === 'drop' && at.dy >= LEDGE_MIN, lava: !!b.def.lava });
+      // On the way back down to the join its edges hold (v2.3, owner playtest 2026-12-10: cutting across to the main road
+      // dropped you onto the grass and sent you back). Up top it stays a drop.
+      const down = u > 0.5 && at.dy < (b.def.rise ?? 0) - 0.01;
+      out.push({ route: bi + 1, lo, hi, centre: at.o, half: b.def.width / 2, dy: at.dy, drop: b.def.edge === 'drop' && at.dy >= LEDGE_MIN && !down, lava: !!b.def.lava });
     });
     return out;
   }

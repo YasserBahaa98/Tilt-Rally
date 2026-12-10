@@ -29,3 +29,19 @@ test('letting go of Look back puts the camera straight back behind the kart (no 
   cam.update(k, k, false, 1 / 60);
   assert.ok(cam.camera.position.distanceTo(behind) < 0.3, `${cam.camera.position.distanceTo(behind).toFixed(2)} m off`);
 });
+
+test('v2.3: the whole kart stays in frame in every view shape, wide split-screen included', async () => {
+  const THREE = await import('three');
+  const t = circleTrack(), k = spawnKart(t, 10, 0);
+  for (const [w, h] of [[1920, 540], [1920, 1080], [960, 540], [640, 540]]) for (const p of [0, 1, 2]) for (const speed of [0, 30]) {
+    const cam = new ChaseCam();
+    cam.preset = (await import('../src/render/camera.ts')).CAM_PRESETS[p];
+    cam.setAspect(w / h); k.speed = speed;
+    for (let i = 0; i < 120; i++) cam.update(k, k, false, 1 / 60);
+    cam.camera.updateMatrixWorld();
+    for (const [dx, dy] of [[0, 0], [0, 1.8]]) { // the wheels on the road, the top of the helmet
+      const ndc = new THREE.Vector3(k.x, k.y + dy, k.z).project(cam.camera);
+      assert.ok(ndc.y > -0.92 && ndc.y < 0.92, `${w}x${h} preset ${p} speed ${speed}: y ${ndc.y.toFixed(2)} at +${dx},${dy}`);
+    }
+  }
+});
