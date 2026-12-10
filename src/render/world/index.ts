@@ -52,6 +52,8 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
       capsules.update(race, time);
       hazards.update(race, time);
     },
+    /** Before drawing a race view: fade hazards that stand between its camera and its kart. */
+    fadeHazards: hazards.fade,
     dispose() {
       scene.remove(root);
       disposeTree(root);
