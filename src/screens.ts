@@ -97,6 +97,8 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
           card.append(el('div', 'name', 'Scan to join'));
           // The first free card offers the laptop's keyboard and mouse as a player (P1 when no phone is here).
           if (i === l.seats.length && !l.seats.some((x) => x.slot === 101)) card.append(btn('button', 'small', 'or play with keyboard', 'joinkeys'));
+          // shortcut: testing tool (owner, 2026-12-11), remove before the final release: search 'addcpu' / 'dropcpu'.
+          if (i === l.seats.length) card.append(btn('button', 'small', '+ Add CPU player', 'addcpu'));
           return card;
         }
         const v = VEHICLES[s.vehicle];
@@ -109,7 +111,8 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
         name.append(btn('b', 'arrow', '◀', 'prev', { slot: s.slot }), el('span', '', v.name), btn('b', 'arrow', '▶', 'next', { slot: s.slot }));
         info.append(name,
           bar('Speed', statBars(v).speed), bar('Accel', statBars(v).accel), bar('Handling', statBars(v).handling), bar('Weight', statBars(v).weight),
-          !s.connected ? el('div', 'state chunky', 'reconnecting…')
+          s.slot >= 201 ? btn('button', 'small', '✕ Remove CPU', 'dropcpu', { slot: s.slot })
+          : !s.connected ? el('div', 'state chunky', 'reconnecting…')
             : s.ready ? btn('button', 'state ready chunky', 'READY!', 'unready', { slot: s.slot }) : btn('button', 'state chunky', 'Ready', 'ready', { slot: s.slot }),
           s.slot <= 6 && s.connected && !s.ready ? el('div', 'soundcheck', 'Ready rings your phone. No chime? Check the silent switch.') : '');
         const who = el('div', 'who chunky', seatName(s.slot));
