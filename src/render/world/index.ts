@@ -7,6 +7,7 @@ import { coastScenery } from '../../tracks/coast.ts';
 import { disposeTree } from '../dispose.ts';
 import { LOOK } from '../style.ts';
 import { buildCapsules } from './capsules.ts';
+import { buildGates } from './gates.ts';
 import { buildGround } from './ground.ts';
 import { buildHazards } from './hazards.ts';
 import { buildCityProps } from './props-city.ts';
@@ -38,6 +39,8 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
     : buildProps(track, ground, { ...coastScenery, seaX: theme.ground.liquidX }, quality);
   const capsules = buildCapsules(root);
   const hazards = buildHazards(track, root);
+  const gates = buildGates(track, root);
+  let last = -1;
   root.add(sky.group, ground.group, props.group);
   scene.add(root);
 
@@ -51,6 +54,8 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
       props.update(time);
       capsules.update(race, time);
       hazards.update(race, time);
+      gates.update(last < 0 ? 0 : Math.min(0.1, time - last));
+      last = time;
     },
     /** Before drawing a race view: fade hazards that stand between its camera and its kart. */
     fadeHazards: hazards.fade,
