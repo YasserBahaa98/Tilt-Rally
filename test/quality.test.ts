@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Governor, STEPS, pixelRatio, PIXEL_BUDGET } from '../src/render/quality.ts';
+import { Governor, STEPS, pixelRatio, PIXEL_BUDGET, renderScale } from '../src/render/quality.ts';
 
 const feed = (g: Governor, ms: number, n: number) => { const steps: number[] = []; for (let i = 0; i < n; i++) { const s = g.frame(ms); if (s !== null) steps.push(s); } return steps; };
 
@@ -73,4 +73,12 @@ test('quality: draws at the screen pixel density, up to 2x and the pixel budget,
   assert.ok(r > 1 && r < 2 && Math.abs(1920 * 1080 * r * r - PIXEL_BUDGET) < 1);
   assert.equal(pixelRatio(1, 3840, 2160), 1); // a big 1x screen is never drawn under 1x
   assert.equal(pixelRatio(0.8, 1920, 1080), 0.8); // zoomed out: never sharper than the screen
+});
+
+// Perf profile 2026-12-10: the density boost only where the machine can afford it (design/quick-specs/sharpness-at-high-only-2026-12-10.md).
+test('quality: the off-screen image takes the screen density at High only; Low and ?scale= draw at CSS pixels', () => {
+  assert.equal(renderScale(STEPS[0], 1.29, null), 1.29); // High: sharp on a high-DPI screen
+  for (const st of STEPS.slice(1)) assert.equal(renderScale(st, 1.29, null), st.scale); // Low: as v2.2
+  assert.equal(renderScale(STEPS[7], 1.29, 0.6), 0.6); // the dev override is a share of CSS pixels
+  for (const st of STEPS) assert.equal(renderScale(st, 1, null), st.scale); // a 1x screen: unchanged
 });

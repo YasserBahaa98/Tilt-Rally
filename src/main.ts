@@ -24,7 +24,7 @@ import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts, raceNumber } from './render/karts.ts';
 import { layout } from './render/layout.ts';
 import { Post, SAT, SAT_FINAL } from './render/post.ts';
-import { Governor, pixelRatio, STEPS, type Step } from './render/quality.ts';
+import { Governor, pixelRatio, renderScale, STEPS, type Step } from './render/quality.ts';
 import { Stage, displayKart, podiumBlocks, type DisplayKart } from './render/showroom.ts';
 import { speedAmount } from './render/speed.ts';
 import { LOOK } from './render/style.ts';
@@ -509,7 +509,7 @@ function frame(now: number) {
   const w = innerWidth, h = innerHeight, time = now / 1000;
   const pr = pixelRatio(devicePixelRatio, w, h);
   if (size !== `${w}x${h}x${pr}`) { renderer.setPixelRatio(pr); renderer.setSize(w, h); size = `${w}x${h}x${pr}`; }
-  post.setSize(w, h, (scaleParam ?? step.scale) * pr); // the render scale is a share of the screen's real pixels
+  post.setSize(w, h, renderScale(step, pr, scaleParam)); // sharper on a high-DPI screen at High only
   post.begin();
   renderer.info.reset();
   menuTilt(now);

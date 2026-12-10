@@ -22,6 +22,12 @@ export function pixelRatio(dpr: number, w: number, h: number): number {
   return Math.min(dpr, Math.max(1, Math.min(2, Math.sqrt(PIXEL_BUDGET / Math.max(1, w * h)))));
 }
 
+/** Off-screen image size as a share of CSS pixels: the screen's density (pr) at High only, so a stepped-down machine gets its
+ *  pixels back (perf profile 2026-12-10); a ?scale= override is a share of CSS pixels. */
+export function renderScale(step: Step, pr: number, override: number | null): number {
+  return override ?? (step.quality === 'high' ? step.scale * pr : step.scale);
+}
+
 const SETTLE_MIN = 60; // frames needed to judge early
 const WINDOW = 180, SLOW = 1.08, SLOW_SHARE = 0.1, AVG = 1.11; // a frame is slow past 108% of the frame interval; average past 111%
 
