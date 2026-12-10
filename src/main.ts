@@ -604,6 +604,7 @@ function frame(now: number) {
       if (now >= (holdUntil[i] ?? 0)) cams[i].update(k, at, inputs[i]?.back ?? false, dt);
       post.view(r.x, r.y, r.w, r.h);
       karts!.lod(cams[i].camera, i);
+      world.fadeHazards(cams[i].camera.position, at, i, dt);
       renderer.render(scene, cams[i].camera);
       const want = speedAmount(k.boost);
       speedFx[i] += (want - speedFx[i]) * (1 - Math.exp(-dt * 6));
