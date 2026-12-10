@@ -73,3 +73,9 @@ test('Drift toggles a seat\'s assist; it stays through a race and a rejoin', () 
   assert.equal(l.seats[0].assist, true);
   assert.equal(lobbyReduce(l, { t: 'assist', slot: 1 }).seats[0].assist, false);
 });
+
+test('drop takes a seat out for good (a CPU removed), unlike leave', () => {
+  const l = play({ t: 'join', slot: 1 }, { t: 'join', slot: 201 }, { t: 'ready', slot: 201 });
+  assert.deepEqual(lobbyReduce(l, { t: 'drop', slot: 201 }).seats.map((s) => s.slot), [1]);
+  assert.equal(lobbyReduce(l, { t: 'leave', slot: 201 }).seats.length, 2);
+});

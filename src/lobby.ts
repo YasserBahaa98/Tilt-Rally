@@ -11,6 +11,7 @@ export interface Lobby { seats: Seat[]; startAt: number | null } // startAt: per
 export type LobbyAction =
   | { t: 'join'; slot: number }
   | { t: 'leave'; slot: number }
+  | { t: 'drop'; slot: number } // gone for good (a CPU seat taken out): unlike leave, no seat is kept
   | { t: 'next' | 'prev' | 'ready' | 'unready' | 'assist'; slot: number } // ready: Gas (sets, never toggles); unready: Brake; assist: Drift (toggles)
   | { t: 'tick'; now: number };
 
@@ -28,6 +29,7 @@ export function lobbyReduce(l: Lobby, a: LobbyAction): Lobby {
     return { seats, startAt: null };
   }
   if (i < 0) return l;
+  if (a.t === 'drop') return { seats: l.seats.filter((_, k) => k !== i), startAt: null };
   const s = l.seats[i];
   let next: Seat;
   if (a.t === 'leave') next = { ...s, connected: false, ready: false };
