@@ -72,8 +72,8 @@ export const SPEED_UNDERSTEER = 0.62; // 0.58 in milestone 2: a touch harder (fe
 export const DRIFT_UNDERSTEER = 0.2; // a held drift keeps most of its bite at speed: the fastest line
 const DRIFT_ENTRY = 0.08; // how fast the back steps out (per tick): gentle, not a snap
 const DRIFT_EASE = 0.4; // seconds of drift charge for the drift's turn to come fully in
-const DRIFT_BASE = 0.45, DRIFT_RANGE = 0.5; // the drift's turn (share of full lock): out -0.05, level 0.45, in 0.95
-const DRIFT_SLIDE = 0.07; // how far the back slides out (share of speed)
+const DRIFT_BASE = 0.45, DRIFT_RANGE = 0.6; // the drift's turn (share of full lock): out -0.15, level 0.45, in 1.05
+const DRIFT_SLIDE = 0.07, DRIFT_SLIDE_STEER = 0.4; // how far the back slides out (share of speed, held level); steering in tucks it, out swings it wider
 const BOOST_PAD = 0.8; // seconds of boost from a pad
 const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
 const ICE_GRIP = 0.45;
@@ -207,7 +207,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       eff = steer + (k.driftDir * (DRIFT_BASE + DRIFT_RANGE * steer * k.driftDir) - steer) * ease;
       mult = 1 + (1.15 * v.drift - 1) * ease;
       under = SPEED_UNDERSTEER + (DRIFT_UNDERSTEER - SPEED_UNDERSTEER) * ease;
-      k.slip += (-k.driftDir * k.speed * DRIFT_SLIDE - k.slip) * DRIFT_ENTRY; // the back steps out
+      k.slip += (-k.driftDir * k.speed * DRIFT_SLIDE * (1 - DRIFT_SLIDE_STEER * steer * k.driftDir) - k.slip) * DRIFT_ENTRY; // the back steps out
     }
     // Less grip at speed: fast karts must lift or drift through tight corners.
     const grip = (zone === 'ice' ? ICE_GRIP : 1) * v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - under * Math.min(1, Math.abs(k.speed) / v.top));

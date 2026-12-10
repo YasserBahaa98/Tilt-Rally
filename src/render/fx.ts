@@ -114,7 +114,7 @@ interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: nu
 const MAX_PARTS = 900;
 // Signature looks (J8): tyre marks while drifting and a boost trail, both in the player's colour.
 const MARKS_PER_KART = 240, MARK_STEP = 0.8, MARK_WIDTH = 0.28, MARK_TINT = 0.35; // segments; m between them; m; share of road grey mixed in
-const EMP_RING = 0.45, EMP_RINGS = 4, EMP_COLOR = 0xc77dff; // seconds the blast ring takes to reach EMP_RADIUS; pool size
+const EMP_RING = 0.6, EMP_RINGS = 4, EMP_COLOR = 0xc77dff; // seconds the blast ring takes to reach EMP_RADIUS; pool size
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const ROAD_GREY = 0x2a2838, TRAIL_LIFE = 0.3, TRAIL_SIZE = 0.45; // v2.3: a thin streak, not a glow column filling the chase view
 
@@ -173,7 +173,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
   scene.add(marks);
 
   // EMP blast: a flat purple ring on the ground that grows from 1 m to EMP_RADIUS and fades. A small pool, reused (no per-use allocation).
-  const ringGeo = new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2);
+  const ringGeo = new THREE.RingGeometry(0.75, 1, 64).rotateX(-Math.PI / 2);
   const rings = Array.from({ length: EMP_RINGS }, () => {
     const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: EMP_COLOR, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     m.visible = false;
@@ -285,7 +285,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
         const f = g.age / EMP_RING;
         if (f >= 1) { g.m.visible = false; continue; }
         g.m.scale.setScalar(1 + (EMP_RADIUS - 1) * f);
-        (g.m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - f);
+        (g.m.material as THREE.MeshBasicMaterial).opacity = 1 - f * f; // stays bright, then fades
       }
       // A zap lands: a burst of stars (yellow for Power Surge, purple for EMP).
       for (const e of events) if (e.t === 'zap') {

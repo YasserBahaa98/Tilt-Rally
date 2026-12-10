@@ -1,5 +1,7 @@
-Reviewed-Content-Hash: src/render/fx.ts 9ad2c4468b3a3ca52c47037613f1129609a960d1
+Reviewed-Content-Hash: src/render/fx.ts 7db06891aa31e9d70368362b392578ca64834468
+Reviewed-Content-Hash: src/render/karts.ts 576d6d0c855d38ef4f3b7572b3c45e8bf5432c2e
 Reviewed-Content-Hash: src/sim/items.ts f5de9928e77f9efe40ddaad6186aa5b3267562c0
-Reviewed-Content-Hash: src/sim/kart.ts 448037596624575c8dc379b689a724131320a238
+Reviewed-Content-Hash: src/sim/kart.ts 964293ac02ef27ab1e35d1dfd5dec77a74f612ba
 Reviewed-Content-Hash: src/sim/race.ts 0cd37ca1ce25ef935fe3b3947e19771000f00c5b
-Reviewed-Content-Hash: test/emp-drift.test.ts 52c842c31a195b849012f35a59846ae0b7376ce7
+Reviewed-Content-Hash: test/emp-drift.test.ts fbb17269c662b94c722f9789ad1c48979568dd13
+Reviewed-Content-Hash: test/handling.test.ts ddd46cc8538366fe2c83f0957644e9a85d373af5
