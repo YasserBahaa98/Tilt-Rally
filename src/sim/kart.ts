@@ -226,7 +226,10 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   const p = track.project(k.x, k.z, k.i);
   const c = track.confine(p.s, p.lateral, k.route), lane = c.lane;
   const inGap = lane.route > 0 && track.branchGapAt(lane.route - 1, p.s); // over a hole in a branch road
-  const overDrop = (c.side !== 0 && lane.drop) || inGap; // off the side of a road with no walls, or into a hole: falling
+  // Gone off a ledge while it was a drop, and it comes down below LEDGE_MIN under you: still falling, not caught by its edge.
+  // (A kart held at an edge is never under its road, nor in the air a metre past it.)
+  const sunk = c.side !== 0 && lane.route > 0 && (k.y < p.y + lane.dy - 1 || (k.air && Math.abs(p.lateral - c.lateral) > 1));
+  const overDrop = (c.side !== 0 && (lane.drop || sunk)) || inGap; // off the side of a road with no walls, or into a hole: falling
   if (c.side !== 0 && !overDrop && Math.abs(p.lateral - c.lateral) > 5) return respawn(k, track);
   k.i = p.i; k.s = p.s; k.lateral = p.lateral; k.route = lane.route;
   k.walled = false;
@@ -284,7 +287,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     }
   }
   // Off a ledge (or into a hole in one) onto the ground drawn under it: put back, before you sink into it.
-  if (overDrop && lane.drop && !lane.lava && k.y <= p.y + ledgeFloor(lane.dy)) return respawn(k, track, DROP_BACK);
+  if (overDrop && (lane.drop || sunk) && !lane.lava && k.y <= p.y + ledgeFloor(lane.dy)) return respawn(k, track, DROP_BACK);
   if (k.y < road - (overDrop ? 7 : 10)) {
     if (overDrop && lane.lava) return lavaRespawn(k, track);
     return respawn(k, track, overDrop ? DROP_BACK : 0);

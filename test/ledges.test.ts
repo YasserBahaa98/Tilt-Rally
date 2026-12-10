@@ -63,3 +63,26 @@ test('ledges: on every course, a no-walls branch is only a drop where it stands 
     });
   }
 });
+
+test('ledges: off a high one where it comes down, you keep falling (never snapped back up onto it as it drops below LEDGE_MIN)', () => {
+  const t = buildTrack(COURSES.find((c) => c.id === 'coast')!.def!), b = t.def.branches![0]; // the Cliff path, where it was seen
+  let tried = 0;
+  for (let s = (b.from + b.to) / 2 * t.length; s < b.to * t.length; s += 2) {
+    const at = t.branchAt(0, s);
+    if (at.dy < 2 || at.dy > 4) continue;
+    tried++;
+    for (const turn of [0.9, 1.3]) for (const side of [-1, 1]) {
+      const k = spawnKart(t, s, at.o);
+      k.route = 1; k.y = t.at(s).y + at.dy; k.speed = 22; k.heading += side * turn;
+      let lat = k.lateral;
+      for (let i = 0; i < 90; i++) {
+        const s0 = k.s;
+        stepKart(k, { ...NEUTRAL, gas: true }, v, t);
+        if (k.s < s0 - 5) break; // put back
+        assert.ok(Math.abs(k.lateral - lat) < 1, `snapped ${(k.lateral - lat).toFixed(1)} m sideways at ${k.s.toFixed(0)} m (off at ${s} m)`);
+        lat = k.lateral;
+      }
+    }
+  }
+  assert.ok(tried > 0, 'found the stretch where it comes down');
+});
