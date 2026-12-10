@@ -240,6 +240,10 @@ const FORK_LEAD = 65;
 
 /** Prop chunk size (m): instanced scenery is split into squares this big, each culled per view on its own. */
 const CHUNK = 200;
+/** Rhythm gantries (backlog D3, courses F4): one light overhead frame every RHYTHM_GAP m along straight, single-lane road,
+ *  RHYTHM_CLEAR m clear of the line, forks, narrows, crossings, gaps and jumps. Straight: the road turns less than
+ *  RHYTHM_BEND rad over RHYTHM_LOOK m either side, and climbs less than RHYTHM_CLIMB m over 10 m. */
+const RHYTHM_GAP = 45, RHYTHM_CLEAR = 30, RHYTHM_BEND = 0.2, RHYTHM_LOOK = 20, RHYTHM_CLIMB = 1.2, RHYTHM_H = 7.5;
 
 export interface Scenery { lighthouse: [number, number]; pier: [number, number]; bars: number[]; kites: number[]; seaX: number }
 
@@ -368,10 +372,38 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     board.computeBoundingSphere();
     group.add(board);
   }
-  /** Start / finish arch over the line, with the TILT RALLY sign on both faces; also the fork gantries and corner chevrons. */
+  /** Where a rhythm gantry may stand: a straight, level, single-lane stretch away from every feature that needs the sky or the eye. */
+  function rhythmSpot(s: number): boolean {
+    if (s < RHYTHM_CLEAR || s > L - RHYTHM_CLEAR) return false;
+    const a = track.at(s - RHYTHM_LOOK), b = track.at(s + RHYTHM_LOOK);
+    if (Math.abs(Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz)) > RHYTHM_BEND) return false;
+    if (Math.abs(track.at(s + 5).y - track.at(s - 5).y) > RHYTHM_CLIMB) return false;
+    const near = (x: number) => Math.abs(((s - x + L * 1.5) % L) - L / 2) < RHYTHM_CLEAR;
+    for (let d = -RHYTHM_CLEAR; d <= RHYTHM_CLEAR; d += 5) if (track.lanes(((s + d) % L + L) % L).length > 1 || track.gapAt(s + d)) return false;
+    return !(track.def.branches ?? []).some((br) => near(br.from * L - FORK_LEAD) || near(br.from * L) || near(br.to * L))
+      && !(track.def.narrows ?? []).some((n) => near(n.from * L) || near(n.to * L))
+      && !(track.def.hazards ?? []).some((h) => near(h.at * L));
+  }
+  /** Rhythm gantries: two posts and a beam in the course's arch colours, instanced (posts, beams: two draws per chunk). */
+  function rhythm(c: ArchColors) {
+    const posts: THREE.Matrix4[] = [], beams: THREE.Matrix4[] = [];
+    let last = -Infinity;
+    for (let s = RHYTHM_CLEAR; s < L - RHYTHM_CLEAR; s += 5) {
+      if (s - last < RHYTHM_GAP || !rhythmSpot(s)) continue;
+      last = s;
+      const p = track.at(s), ry = Math.atan2(p.tx, p.tz), half = track.wallAt(s) + 1.6;
+      for (const side of [-1, 1]) posts.push(mat(p.x - p.tz * side * half, p.y, p.z + p.tx * side * half, ry, 1));
+      beams.push(mat(p.x, p.y + RHYTHM_H, p.z, ry, new THREE.Vector3(half * 2 + 1, 1, 1)));
+    }
+    if (!beams.length) return;
+    instanced(merge([paint(at(rbox(0.8, RHYTHM_H, 0.8, 0.3), 0, RHYTHM_H / 2, 0), c.pillar), paint(at(rbox(1.3, 0.6, 1.3, 0.2), 0, 0.3, 0), c.trim)]), TOON.solid, posts, undefined, 0.06);
+    instanced(paint(rbox(1, 0.9, 0.9, 0.2), c.beam), TOON.solid, beams, undefined, 0.06);
+  }
+  /** Start / finish arch over the line, with the TILT RALLY sign on both faces; also the fork gantries, corner chevrons and rhythm gantries. */
   function arch(c: ArchColors) {
     forkSigns(c);
     narrowSigns();
+    rhythm(c);
     const st = track.at(1.5), span = 2 * (wall + 1.6);
     const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
     outlineProp(a, 0.08);
