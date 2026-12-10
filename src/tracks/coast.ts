@@ -11,9 +11,9 @@ export const coast: TrackDef = {
   shoulder: 6,
   itemRows: [0.18, 0.52, 0.8],
   // The cliff path: up on the hillside above the beach road, no walls, a boost pad halfway. Fall off and you're back on the beach.
-  // v2.2: on the inside of the long left into the hairpin, unrailed, with a 7 m break in the ledge to carry speed over
-  // (the pad before it sees to that): saves ~0.7 s clean; a fall off the side or into the break costs ~3 s.
-  branches: [{ name: 'Cliff path', from: 0.2, to: 0.39, offset: -26, width: 6, rise: 6, ramp: 0.35, edge: 'drop', gaps: [{ from: 0.47, to: 0.501 }], zones: [{ kind: 'boost', from: 0.3, to: 0.34 }, { kind: 'boost', from: 0.62, to: 0.66 }] }],
+  // v2.2: on the inside of the long left into the hairpin, unrailed: saves ~0.7 s clean; a fall off the side costs ~3 s.
+  // v2.3: the 7 m break in the ledge is gone (playtest 2026-12-10): one unbroken path, like the Catwalk.
+  branches: [{ name: 'Cliff path', from: 0.2, to: 0.39, offset: -26, width: 6, rise: 6, ramp: 0.35, edge: 'drop', zones: [{ kind: 'boost', from: 0.3, to: 0.34 }, { kind: 'boost', from: 0.62, to: 0.66 }] }],
   narrows: [{ from: 0.37, to: 0.44, width: 9 }], // the hairpin: no room to straighten it, drift it
   hazards: [{ kind: 'jeep', at: 0.485, period: 9, len: 2.3, wid: 1.2 }], // a lifeguard jeep crossing to the beach
   props: [
