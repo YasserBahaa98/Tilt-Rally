@@ -3,7 +3,7 @@
 // (bottom right), minimap (bottom left), and in 1-2 player views a speedometer and standings strip.
 import { DRIFT_TIERS, driftTier } from '../sim/kart.ts';
 import type { ItemKind } from '../sim/items.ts';
-import { COUNTDOWN, INTRO, REV_GREEN, ROULETTE, countDigit, revGreen, type Race } from '../sim/race.ts';
+import { COUNTDOWN, REV_GREEN, REV_PERFECT, ROULETTE, countDigit, revGreen, revPerfect, type Race } from '../sim/race.ts';
 import type { Track } from '../sim/track.ts';
 import { VEHICLES } from '../sim/vehicles.ts';
 import { TIER_COLORS } from './fx.ts';
@@ -45,7 +45,7 @@ interface View {
   place: HTMLElement; ord: HTMLElement; dots: HTMLElement[]; speedFg: Element; speedNum: Element; strip: HTMLElement;
   drift: HTMLElement; center: HTMLElement; banner: HTMLElement; tag: HTMLElement; lost: HTMLElement;
   pips: HTMLElement[]; fills: HTMLElement[]; stamp: HTMLElement; warn: HTMLElement; flash: HTMLElement; glow: HTMLElement; delta: HTMLElement;
-  rev: HTMLElement; needle: HTMLElement;
+  speedo: HTMLElement;
   lastLap: number; bannerUntil: number; lastCount: string; finished: boolean;
   note: string; noteUntil: number;
   queue: { text: string; color: string }[]; stampUntil: number; lastTier: number; lastPlace: number; deltaAt: number;
@@ -73,22 +73,20 @@ export function mountHud(root: HTMLElement, track: Track) {
     const alt = map.routes ? `<path d="${map.routes}" class="edge"/><path d="${map.routes}" class="road alt"/>` : '';
     mm.innerHTML = `<svg viewBox="0 0 100 100">${alt}<path d="${map.d}" class="edge"/><path d="${map.d}" class="road"/></svg>${Array.from({ length: n }, () => '<i><b></b></i>').join('')}`;
     const speedo = el('speedo', r);
-    speedo.innerHTML = '<svg viewBox="0 0 100 60"><path d="M10 55 A40 40 0 0 1 90 55" class="bg" pathLength="100"/><path d="M10 55 A40 40 0 0 1 90 55" class="fg" pathLength="100"/></svg><b class="chunky"></b>';
+    // Before GO it is the rev gauge: the green band and its bright sweet spot on an outer ring, the fill is the engine's rev.
+    const band = (cls: string, [a, b]: readonly [number, number]) => `<path d="M3 55 A47 47 0 0 1 97 55" class="band ${cls}" pathLength="100" stroke-dasharray="${(b - a) * 100} 100" stroke-dashoffset="${-a * 100}"/>`;
+    speedo.innerHTML = `<i class="hint">Rev with <em>GAS</em>, land in the <em class="g">GREEN</em> at GO</i><svg viewBox="0 0 100 60">${band('g', REV_GREEN)}${band('p', REV_PERFECT)}<path d="M10 55 A40 40 0 0 1 90 55" class="bg" pathLength="100"/><path d="M10 55 A40 40 0 0 1 90 55" class="fg" pathLength="100"/></svg><b class="chunky"></b>`;
     const strip = el('standings', r);
     const drift = el('drift', r), center = el('center chunky', r), banner = el('banner chunky', r), tag = el('tag', r), lost = el('lost chunky', r);
     // Drift meter: three pips that fill (transform only, no layout) and pop as each tier is reached.
     drift.innerHTML = [1, 2, 3].map((n) => `<i style="--t:#${TIER_COLORS[n].toString(16).padStart(6, '0')}"><b></b></i>`).join('');
     const glow = el('glow', r), stamp = el('stamp chunky', r), warn = el('warn', r), flash = el('flash', r), delta = el('delta chunky', place);
     warn.innerHTML = `<span>${ITEM_ICON.drone}</span>▲`;
-    // The start: a rev meter (needle, and the green band that earns a boost at GO) with how to use it, for new players.
-    const rev = el('rev', r), [lo, hi] = REV_GREEN.map((x) => x * 100);
-    rev.innerHTML = `<div class="dial" style="background:linear-gradient(90deg,#2c2a40 0 ${lo}%,#7dff8a ${lo}% ${hi}%,#ff4d3d ${hi}% 100%)"><b></b></div>`
-      + '<p class="ok">PERFECT START READY!</p><p class="over">TOO HIGH! Ease off GAS</p><p class="how">Tap <em>GAS</em> to rev up. Keep the needle in the <em class="g">GREEN</em> when it says GO for a boost!</p>';
     return (views[i] = {
       root: r, item, icon, uses, who, lap, timer, place, ord, dots: Array.from(mm.querySelectorAll('i')),
       speedFg: speedo.querySelector('.fg')!, speedNum: speedo.querySelector('b')!, strip, drift, center, banner, tag, lost,
       pips: Array.from(drift.querySelectorAll('i')), fills: Array.from(drift.querySelectorAll('b')), stamp, warn, flash, glow, delta,
-      rev, needle: rev.querySelector('b')!,
+      speedo,
       lastLap: -1, bannerUntil: 0, lastCount: '', finished: false, note: '', noteUntil: 0,
       queue: [], stampUntil: 0, lastTier: 0, lastPlace: 0, deltaAt: -1e9,
     });
@@ -162,11 +160,19 @@ export function mountHud(root: HTMLElement, track: Track) {
           put(dot, '--c', status[j]?.color ?? '#fff');
         });
 
-        // Speedometer and standings: 1-2 player views only.
-        if (big) {
+        // Before GO the speedometer is the rev gauge, in every view; after it, the speedometer (1-2 player views only).
+        const revving = t < COUNTDOWN;
+        const state = racer.rev > REV_GREEN[1] ? 'over' : revPerfect(racer.rev) ? 'perfect' : revGreen(racer.rev) ? 'green' : '';
+        put(v.speedo, 'class', revving ? `speedo revving ${state}` : 'speedo');
+        if (revving) {
+          put(v.speedFg, '@stroke-dasharray', `${(racer.rev * 100).toFixed(1)} 100`);
+          put(v.speedNum, 'text', ({ over: 'TOO HIGH', perfect: 'PERFECT!', green: 'GOOD', '': 'REV' } as const)[state]);
+        } else if (big) {
           const top = VEHICLES[racer.vehicle].top * 1.35;
           put(v.speedFg, '@stroke-dasharray', `${Math.round(Math.min(1, Math.max(0, k.speed) / top) * 100)} 100`);
           put(v.speedNum, 'text', String(Math.round(Math.max(0, k.speed) * 3.6)));
+        }
+        if (big) {
           put(v.strip, 'display', standings.length > 1 ? '' : 'none'); // alone: your name is already on the plate
           put(v.strip, 'html', standings.map((o) => {
             const j = race.racers.indexOf(o);
@@ -188,9 +194,6 @@ export function mountHud(root: HTMLElement, track: Track) {
         put(v.warn, 'class', race.shots.some((s) => s.kind === 'drone' && s.target === i) ? 'warn on' : 'warn');
 
         // Countdown 3-2-1-GO!, then banners for the final lap and the finish.
-        // The rev meter shows from the end of the intro swoop to GO, and lights up while the needle is in the green.
-        put(v.rev, 'class', t >= INTRO && t < COUNTDOWN ? (revGreen(racer.rev) ? 'rev on green' : racer.rev > REV_GREEN[1] ? 'rev on over' : 'rev on') : 'rev');
-        put(v.needle, 'left', `${(racer.rev * 100).toFixed(1)}%`);
         const digit = countDigit(t), count = digit > 0 ? String(digit) : t >= COUNTDOWN && t < COUNTDOWN + 60 ? 'GO!' : '';
         if (count !== v.lastCount) {
           v.lastCount = count;

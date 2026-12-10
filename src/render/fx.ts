@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { DRAFT_ON, DT, driftTier, type KartState } from '../sim/kart.ts';
 import { EMP_RADIUS } from '../sim/items.ts';
 import type { Race, RaceEvent } from '../sim/race.ts';
-import { exhaustsFor } from './models/kart.ts';
+import { exhaustsFor, kartOffset } from './models/kart.ts';
 import { LOOK, TOON } from './style.ts';
 import { merge, paint } from './geo.ts';
 import { shared } from './dispose.ts';
@@ -256,7 +256,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
     if (k.boost > 0 && race.tick % 2 === 0) emit(k.x - fx * 1.4, k.y + 0.45, k.z - fz * 1.4, -fx * 1.5, 0.2, -fz * 1.5, { color: colors[i] ?? FLAME, life: TRAIL_LIFE, size: TRAIL_SIZE, grow: -0.8, shape: SHAPE.soft, glow: true, grav: 0 });
     if (k.boost > 0)
       for (const e of exhaustsFor(r.vehicle)) {
-        const ex = k.x + fx * e.z + rx * e.x, ez = k.z + fz * e.z + rz * e.x;
+        const [ox, oz] = kartOffset(e, k.heading), ex = k.x + ox, ez = k.z + oz;
         emit(ex - fx * 0.6, k.y + e.y, ez - fz * 0.6, -fx * 6 + (Math.random() - 0.5), 0.5, -fz * 6 + (Math.random() - 0.5), { color: flameColor[i], life: 0.18, size: 0.9, grow: -2, shape: SHAPE.soft, glow: true, grav: 0 });
       }
   }
@@ -347,7 +347,8 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
         // A one-pipe bike: hide its spare slot (left at identity, it parked a lit flame at the world origin, on the road).
         for (let n = pipes.length; n < 2; n++) { flames.setMatrixAt(i * 2 + n, HIDDEN); cores.setMatrixAt(i * 2 + n, HIDDEN); }
         pipes.forEach((e, n) => {
-          tmp.position.set(x + fx * e.z + rx * e.x, y + e.y, z + fz * e.z + rz * e.x);
+          const [ox, oz] = kartOffset(e, k.heading);
+          tmp.position.set(x + ox, y + e.y, z + oz);
           tmp.rotation.set(0, k.heading, 0);
           if (k.boost <= 0) flameColor[i] = FLAME; // the next boost may come from a pad
           const s = k.boost > 0 ? 0.9 + Math.random() * 0.5 : 0, len = 0.7 + 0.5 * Math.min(1, k.boost / 2); // longer with more boost left
