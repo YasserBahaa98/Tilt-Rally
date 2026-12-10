@@ -18,7 +18,9 @@ export const battery: TrackDef = {
   ],
   // The back alley: narrow, walled in, with a row of item cubes and a pad at the exit. Or stay on the boulevard.
   // v2.2: through the block on the inside of the big left, narrow and walled: saves ~0.8 s clean, a bad entry scrapes.
-  branches: [{ name: 'Service alley', from: 0.4, to: 0.62, offset: -21, width: 5.5, ramp: 0.45, items: [0.5], zones: [{ kind: 'boost', from: 0.38, to: 0.42 }, { kind: 'boost', from: 0.62, to: 0.66 }] }],
+  branches: [{ name: 'Service alley', from: 0.4, to: 0.62, offset: -21, width: 5.5, ramp: 0.45, items: [0.5], zones: [{ kind: 'boost', from: 0.34, to: 0.44 }, { kind: 'boost', from: 0.6, to: 0.7 }],
+    // v2.3: a shutter at the mouth opens only for a boosting kart (a drift boost carried in, or a Nitro) and stays open 2.5 s for whoever is right behind.
+    gate: { open: 2.5 } }],
   narrows: [{ from: 0.915, to: 0.975, width: 10 }], // the last corner onto the boulevard
   hazards: [{ kind: 'tram', at: 0.37, period: 10, len: 6, wid: 1.4 }], // a tram crossing the boulevard
   zones: [
