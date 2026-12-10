@@ -67,7 +67,7 @@ ${theme.liquid === 'sea' ? `
   return m;
 }
 
-/** Lava: bright molten cells under a darker crust, slowly churning; bright enough to bloom. */
+/** Lava (cartoon): saturated molten orange with yellow flow streaks, and crisp dark crust plates with glowing rims drifting on it. */
 export function lavaMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     fog: true,
@@ -86,13 +86,34 @@ export function lavaMaterial(): THREE.ShaderMaterial {
       #include <common>
       #include <fog_pars_fragment>
       uniform float time; varying vec3 vW;
+      vec2 h2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+      // Nearest drifting cell point: (distance to it, its random id).
+      vec2 cell(vec2 x) {
+        vec2 n = floor(x), f = fract(x); float d = 8.0, id = 0.0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 g = vec2(float(i), float(j)), h = h2(n + g);
+          vec2 r = g + 0.5 + 0.35 * sin(time * 0.3 + 6.2831 * h) - f;
+          float e = dot(r, r);
+          if (e < d) { d = e; id = h.x; }
+        }
+        return vec2(sqrt(d), id);
+      }
       void main() {
-        vec2 p = vW.xz * 0.12 + vec2(time * 0.05, time * 0.03);
-        float n = sin(p.x * 3.1 + sin(p.y * 2.3 + time * 0.4)) * sin(p.y * 2.7 + sin(p.x * 1.9 - time * 0.3));
-        float crust = smoothstep(0.1, 0.5, n);
-        vec3 hot = vec3(1.0, 0.55, 0.12), core = vec3(1.0, 0.9, 0.45), dark = vec3(0.32, 0.08, 0.05);
-        vec3 col = mix(mix(hot, core, smoothstep(-0.6, -0.95, n)), dark, crust);
-        gl_FragColor = vec4(col, 1.0);
+        vec2 q = vW.xz * 0.28;
+        q += 0.3 * vec2(sin(q.y * 1.7 + time * 0.35), sin(q.x * 1.3 - time * 0.3)); // slow churn
+        vec2 c = cell(q);
+        float r = 0.16 + 0.12 * c.y; // each plate its own size: about a quarter of the surface is crust
+        float plate = 1.0 - smoothstep(r - 0.015, r + 0.015, c.x);
+        float rim = smoothstep(r - 0.1, r - 0.02, c.x) * plate;
+        float flow = sin(q.x * 5.0 + q.y * 3.5 - time * 1.4 + sin(q.y * 2.0) * 1.5);
+        float streak = smoothstep(0.72, 0.8, flow); // toon-hard yellow streaks
+        float pulse = 0.85 + 0.15 * sin(time * 2.2 + c.y * 6.2831);
+        // Authored in display (sRGB) colour, converted to linear for the renderer.
+        vec3 molten = mix(vec3(0.97, 0.33, 0.04), vec3(1.0, 0.8, 0.25), streak) * pulse;
+        vec3 crust = mix(vec3(0.32, 0.11, 0.07), vec3(0.42, 0.15, 0.08), c.y);
+        vec3 col = mix(molten, crust, plate);
+        col = mix(col, vec3(1.0, 0.42, 0.06), rim * 0.85);
+        gl_FragColor = vec4(pow(col, vec3(2.2)), 1.0);
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
@@ -165,6 +186,18 @@ function ribbon(track: Track, st: Strip, extra?: (x: number, z: number) => numbe
 
 /** The terrain grid is drawn as TILES x TILES tiles, each culled per view on its own. */
 const TILES = 4;
+
+/** The stretches of a lap (length m, rarely a whole number) where open(s) is false, sampled every metre; runs of 1 m or less are dropped. */
+export function kerbRuns(length: number, open: (s: number) => boolean): [number, number][] {
+  const runs: [number, number][] = [];
+  let a = -1;
+  for (let s = 0; ; s += 1) {
+    const end = s >= length, o = !end && open(s);
+    if (!o && !end && a < 0) a = s;
+    if ((o || end) && a >= 0) { if (Math.min(s, length) - a > 1) runs.push([a, Math.min(s, length)]); a = -1; }
+    if (end) return runs;
+  }
+}
 
 export function buildGround(track: Track, theme: GroundTheme, kerb: [string, string]): Ground {
   const seaX = theme.liquid ? theme.liquidX : -1e6;
@@ -277,14 +310,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     return Math.sign(b.offset) === side && at.on && Math.abs(at.o) + b.width / 2 > hwAt(s) + 1.2;
   });
   // The main road's kerbs, broken there.
-  for (const side of [-1, 1]) {
-    let a = -1;
-    for (let s = 0; s <= track.length; s += 1) {
-      const open = s < track.length && paved(s, side);
-      if (!open && a < 0) a = s;
-      if ((open || s === track.length) && a >= 0) { if (s - a > 1) kerbs(0, hwAt, 0, [a, Math.min(s, track.length)], [side]); a = -1; }
-    }
-  }
+  for (const side of [-1, 1]) for (const run of kerbRuns(track.length, (s) => paved(s, side))) kerbs(0, hwAt, 0, run, [side]);
 
   // Road paint: dashed centre line and a checkered start line (vertex colours, one mesh).
   const paintPos: number[] = [], paintCol: number[] = [], c = new THREE.Color();
@@ -342,9 +368,9 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const beltTex = TEX.belt().clone();
   beltTex.userData = {};
   const zoneMats = {
-    boost: new THREE.MeshBasicMaterial({ map: TEX.chevron(), color: 0xffffff }),
+    boost: new THREE.MeshBasicMaterial({ map: TEX.chevron(), color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), // drawn over the road at any distance
     ice: new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.6, depthWrite: false }),
-    belt: new THREE.MeshBasicMaterial({ map: beltTex }),
+    belt: new THREE.MeshBasicMaterial({ map: beltTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     lava,
   };
   for (const z of track.def.zones ?? []) {
