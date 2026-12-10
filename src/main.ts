@@ -25,7 +25,7 @@ import { buildKarts, raceNumber } from './render/karts.ts';
 import { layout } from './render/layout.ts';
 import { Post, SAT, SAT_FINAL } from './render/post.ts';
 import { Governor, pixelRatio, renderScale, STEPS, type Step } from './render/quality.ts';
-import { Stage, displayKart, podiumBlocks, type DisplayKart } from './render/showroom.ts';
+import { Stage, displayKart, podiumBlocks, turntable, type DisplayKart } from './render/showroom.ts';
 import { speedAmount } from './render/speed.ts';
 import { LOOK } from './render/style.ts';
 import { buildWorld } from './render/world/index.ts';
@@ -155,7 +155,7 @@ let tracksView: ReturnType<typeof mountTracks> | null = null;
 let resultsView: ReturnType<typeof mountResults> | null = null;
 let enteredAt = 0;
 const stage = new Stage();
-const showKarts = new Map<number, { vehicle: string; dk: DisplayKart }>(); // garage turntables, by seat
+const showKarts = new Map<number, { vehicle: string; dk: DisplayKart; table: THREE.Mesh; at: number }>(); // garage turntables, by seat; at: when this vehicle came up
 let podium: { blocks: THREE.Mesh; karts: DisplayKart[] } | null = null;
 let diorama: DisplayKart[] = [];
 
@@ -165,7 +165,7 @@ function go(next: Screen) {
   titleView = garageView = tracksView = resultsView = null;
   for (const d of diorama) d.dispose();
   diorama = [];
-  for (const s of showKarts.values()) s.dk.dispose();
+  for (const s of showKarts.values()) { s.dk.dispose(); s.table.removeFromParent(); disposeTree(s.table); }
   showKarts.clear();
   if (podium) { for (const k of podium.karts) k.dispose(); podium.blocks.removeFromParent(); disposeTree(podium.blocks); podium = null; }
   mode = next;
@@ -688,6 +688,9 @@ function drawInto(box: HTMLElement, backdrop?: THREE.ColorRepresentation) {
 }
 
 const backdrop = new THREE.Color(), INK_COLOR = new THREE.Color(0x1d1b2e);
+const TABLE_POP = 0.35; // s: a new pick's drop onto the turntable
+const TABLE_FIT_W = 2.2, TABLE_FIT_H = 1.25; // m either side of the aim that must stay in frame (disc radius 2)
+const TABLE_AIM = new THREE.Vector3(0, 0.5, 0), TABLE_VIEW = new THREE.Vector3(0, 0.3, 1).normalize();
 /** Garage: each seat's kart and driver on a turntable, in its card. */
 function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
   for (const s of lobby.seats) {
@@ -695,17 +698,25 @@ function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
     if (!have || have.vehicle !== s.vehicle) {
       have?.dk.dispose();
       const dk = displayKart(s.vehicle, seatColor(s.slot, SLOT_COLORS), raceNumber(s.slot));
-      stage.scene.add(dk.root);
-      showKarts.set(s.slot, { vehicle: s.vehicle, dk });
+      const table = have?.table ?? turntable(seatColor(s.slot, SLOT_COLORS));
+      stage.scene.add(dk.root, table);
+      showKarts.set(s.slot, { vehicle: s.vehicle, dk, table, at: time });
     }
   }
-  stage.camera.position.set(0, 1.5, 4.3);
-  stage.camera.lookAt(0, 0.85, 0);
-  for (const [slot, { dk }] of showKarts) {
+  for (const [slot, { dk, table, at }] of showKarts) {
     const box = boxes.get(slot), seat = lobby.seats.find((x) => x.slot === slot);
     if (!box || !seat) continue;
-    for (const o of showKarts.values()) o.dk.root.visible = o.dk === dk;
-    dk.root.rotation.y = time * 0.7 + slot;
+    // Framed a little from above, as close as the card allows: the whole disc fits its width, the kart its height.
+    const r = box.getBoundingClientRect(), t = Math.tan(THREE.MathUtils.degToRad(stage.camera.fov / 2));
+    const dist = Math.max(TABLE_FIT_W / (t * (r.width / Math.max(1, r.height))), TABLE_FIT_H / t);
+    stage.camera.position.copy(TABLE_VIEW).multiplyScalar(dist).add(TABLE_AIM);
+    stage.camera.lookAt(TABLE_AIM);
+    for (const o of showKarts.values()) { o.dk.root.visible = o.dk === dk; o.table.visible = o.table === table; }
+    const spin = time * 0.7 + slot;
+    // A new pick drops onto the disc: a quick overshoot from 70% size.
+    const f = Math.min(1, (time - at) / TABLE_POP), pop = 1 - 0.3 * Math.cos(f * Math.PI * 1.5) * (1 - f);
+    dk.root.scale.setScalar(pop);
+    dk.root.rotation.y = table.rotation.y = spin;
     dk.animate(time + slot, seat.ready ? 'cheer' : 'happy');
     drawInto(box, backdrop.set(seatColor(slot, SLOT_COLORS)).lerp(INK_COLOR, 0.55));
   }
