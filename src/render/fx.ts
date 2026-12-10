@@ -172,13 +172,13 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
   for (let n = 0; n < marks.instanceMatrix.count; n++) marks.setColorAt(n, new THREE.Color(0xffffff)); // the colour buffer from the start (no new shader mid-race)
   scene.add(marks);
 
-  // EMP blast: a flat purple ring on the ground that grows from 1 m to EMP_RADIUS and fades. A small pool, reused (no per-use allocation).
+  // EMP blast: a flat purple ring on the ground that grows from 1 m to EMP_RADIUS and fades, centred on the user's kart all the way (v2.3). A small pool, reused (no per-use allocation).
   const ringGeo = new THREE.RingGeometry(0.75, 1, 64).rotateX(-Math.PI / 2);
   const rings = Array.from({ length: EMP_RINGS }, () => {
     const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: EMP_COLOR, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     m.visible = false;
     scene.add(m);
-    return { m, age: EMP_RING };
+    return { m, age: EMP_RING, i: 0 }; // i: the racer it follows
   });
   let nextRing = 0;
   const markColor = Array.from({ length: kartCount }, (_, i) => new THREE.Color(colors[i] ?? 0xffffff).lerp(new THREE.Color(ROAD_GREY), MARK_TINT));
@@ -273,17 +273,19 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
       const ticks = Math.min(5, race.tick - lastTick);
       lastTick = race.tick;
       if (race.phase !== 'done') for (let t = 0; t < ticks; t++) for (let i = 0; i < race.racers.length; i++) emitKart(race, i);
-      // An EMP fired (hit or not): the ring starts at the user's kart.
+      // An EMP fired (hit or not): the ring starts at the user's kart and follows it.
       for (const e of events) if (e.t === 'emp') {
-        const k = race.racers.find((r) => r.seat === e.seat)?.k, g = rings[nextRing];
-        if (!k) continue;
+        const i = race.racers.findIndex((r) => r.seat === e.seat), g = rings[nextRing];
+        if (i < 0) continue;
         nextRing = (nextRing + 1) % EMP_RINGS;
-        g.age = 0; g.m.position.set(k.x, k.y + 0.15, k.z); g.m.visible = true;
+        g.age = 0; g.i = i; g.m.visible = true;
       }
       for (const g of rings) if (g.m.visible) {
         g.age += dt;
         const f = g.age / EMP_RING;
         if (f >= 1) { g.m.visible = false; continue; }
+        const k = race.racers[g.i].k, p = prev[g.i] ?? k; // the kart as drawn this frame (same blend as the flames)
+        g.m.position.set(p.x + (k.x - p.x) * alpha, p.y + (k.y - p.y) * alpha + 0.15, p.z + (k.z - p.z) * alpha);
         g.m.scale.setScalar(1 + (EMP_RADIUS - 1) * f);
         (g.m.material as THREE.MeshBasicMaterial).opacity = 1 - f * f; // stays bright, then fades
       }

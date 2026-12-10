@@ -4,6 +4,8 @@
 **System**: Items (EMP) and Kart handling (drift)
 **GDD Reference**: no GDD at `workflow: minimal`. The design record is `design/game-brief.md`: Features (the 8 items, drift tiers) and Handling ("a little" harder than M1; pins DRIFT_EASE 0.4, SPEED_UNDERSTEER 0.62).
 **Date**: 2026-12-09
+**Status**: Complete
+**Last Updated**: 2026-12-10
 
 ## Change Summary
 
@@ -145,3 +147,31 @@ Unchanged: DRIFT_BASE 0.45, DRIFT_SLIDE 0.07, DRIFT_EASE, SPEED_UNDERSTEER, COUN
 - [ ] The drawn drift angle rises steadily from full out to full in (screenshot not required; unit test).
 - [ ] The ring band is visibly thick at race speed (screenshot).
 - [ ] No regression: every course's drift corner, the autopilot laps and the EMP rules all still hold.
+
+## Revision 2: owner call at /story-done, 2026-12-10
+
+The owner kept the drift and ring-thickness work ("Yes, passes") and changed one call the spec was silent on:
+
+> "the ring should follow the kart"
+
+| Parameter | Rev 1 | Rev 2 | Where |
+|---|---|---|---|
+| Ring position | fixed on the ground where the EMP was fired | follows the user's kart for the whole `EMP_RING` (0.6 s), staying centred on it, flat on the ground | `src/render/fx.ts` |
+
+Rev 2 acceptance criterion:
+
+- [ ] While the ring grows, its centre stays on the user's kart (unit test on the ring's position over time if it can be tested without WebGL, else a screenshot with the kart moving at speed).
+
+Kept as built: the ring's light-purple colour, the pool of 4, and the 1 - f² fade.
+
+## Completion Notes
+**Completed**: 2026-12-10
+**Criteria**: 8/8 passing (Rev 0 reach, event and no-regression criteria; Rev 1 drift, slide, drawn-angle and ring-thickness criteria; Rev 2 ring-follows-kart). Drift and ring feel: owner said "Yes — passes" at /story-done.
+**Deviations**: None
+**Test Evidence**: waived at qa.level minimal; tests exist anyway: `test/emp-drift.test.ts`, `test/handling.test.ts` (driftYaw), `test/marks.test.ts` (ring follows the kart; fails on the old code). 250 of 250 pass, typecheck clean. Screenshots: `production/qa/evidence/emp-and-drift-control-tweak-2026-12-09/emp-ring-rev1.png` and `emp-ring-rev2-follows-kart.jpg`.
+**Reviewed by**: self, no independent review (solo mode)
+
+## Calls beyond the design
+- The EMP ring follows the kart's drawn (interpolated) position, the same blend the boost flames use (`src/render/fx.ts`) · kept 2026-12-10
+- The ring stays 0.15 m above the kart's height, as before (`src/render/fx.ts`) · kept 2026-12-10
+- Ring placement follows the kart, not the fire point: the owner's own call at /story-done (Revision 2) · kept 2026-12-10
