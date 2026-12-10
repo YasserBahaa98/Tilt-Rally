@@ -19,7 +19,7 @@ const NITRO = 1.2; // seconds of boost
 const ORB_SPEED = 30, ORB_LIFE = 360, ORB_GRACE = 20, ORB_RADIUS = 1.6;
 const MINE_ARM = 30, MINE_RADIUS = 1.8;
 const DRONE_SPEED = 64, DRONE_LIFE = 480, DRONE_RADIUS = 1.8;
-export const SHIELD = 5, EMP_RADIUS = 12, EMP_SLOW = 1.5, MAGNET = 120, SURGE = 4; // seconds, metres, seconds, ticks, seconds
+export const SHIELD = 5, EMP_RADIUS = 30, EMP_SLOW = 2.5, MAGNET = 120, SURGE = 4; // seconds, metres, seconds, ticks, seconds
 
 /** Place 1 = front; the last third (rounded up) = back; a solo racer is mid. */
 export function bucket(place: number, count: number): Bucket {

@@ -1,0 +1,5 @@
+Reviewed-Content-Hash: src/render/fx.ts 9ad2c4468b3a3ca52c47037613f1129609a960d1
+Reviewed-Content-Hash: src/sim/items.ts f5de9928e77f9efe40ddaad6186aa5b3267562c0
+Reviewed-Content-Hash: src/sim/kart.ts 448037596624575c8dc379b689a724131320a238
+Reviewed-Content-Hash: src/sim/race.ts 0cd37ca1ce25ef935fe3b3947e19771000f00c5b
+Reviewed-Content-Hash: test/emp-drift.test.ts 52c842c31a195b849012f35a59846ae0b7376ce7
