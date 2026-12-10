@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { autopilot } from '../src/sim/input.ts';
 import { fire, placeBoxes, stepShots } from '../src/sim/items.ts';
-import { DT, NEUTRAL, spawnKart, stepKart, type KartState } from '../src/sim/kart.ts';
-import { Race, updateGates } from '../src/sim/race.ts';
+import { NEUTRAL, spawnKart, stepKart, type KartState } from '../src/sim/kart.ts';
+import { Race } from '../src/sim/race.ts';
 import { buildTrack, hazardAt, type Track, type TrackDef } from '../src/sim/track.ts';
 import { COURSES } from '../src/tracks/index.ts';
 import { VEHICLES } from '../src/sim/vehicles.ts';
@@ -37,13 +37,8 @@ test('every branch: its centre line projects back onto the main road at the same
 function lapTime(t: Track, pick: number) {
   const k = spawnKart(t, 0, 0);
   let ticks = 0, laps = 0, prev = 0, on = 0, back = 0, start = 0;
-  t.gates.fill(0);
-  // A gated branch (v2.3) is timed with a boost carried into its mouth; the main-road lap gets the same boost at the same place.
-  const boostAt = (t.def.branches ?? []).flatMap((b, bi) => (b.gate ? [t.mouth(bi)[0] - 25] : []));
   for (; ticks < 60 * 200 && laps < 3; ticks++) {
-    updateGates(t, [k], DT);
     stepKart(k, autopilot(k, t, v, pick), v, t);
-    for (const s of boostAt) if (prev < s && k.s >= s) k.boost = 1;
     if (k.route > 0) on++;
     if (k.s - prev < -t.length / 2) { laps++; if (laps === 1) { start = ticks; on = 0; } } else if (k.s - prev < -5 && laps > 0) back++;
     prev = k.s;

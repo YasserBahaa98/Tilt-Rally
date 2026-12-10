@@ -63,18 +63,6 @@ export const REV_UP = 0.8, REV_DOWN = 0.9, REV_GREEN: readonly [number, number] 
 export const revStep = (rev: number, gas: boolean) => Math.min(1, Math.max(0, rev + (gas ? REV_UP : -REV_DOWN) / 60));
 /** The big number on screen: 3, 2, 1 over the last three seconds before GO, else 0. */
 export const countDigit = (tick: number) => (tick < COUNTDOWN && tick >= COUNTDOWN - 180 ? 3 - Math.floor((tick - (COUNTDOWN - 180)) / 60) : 0);
-/** v2.3 boost gates: each open one counts down; any boosting kart in a gated branch's mouth opens it. */
-export function updateGates(track: Track, karts: readonly KartState[], dt: number): void {
-  track.def.branches?.forEach((b, bi) => {
-    if (!b.gate) return;
-    track.gates[bi] = Math.max(0, track.gates[bi] - dt);
-    const [m0, m1] = track.mouth(bi), L = track.length;
-    for (const k of karts) {
-      const s = ((k.s % L) + L) % L;
-      if (k.boost > 0 && s >= m0 && s <= m1) track.gates[bi] = b.gate.open;
-    }
-  });
-}
 /** Whether a rev at GO earns the start boost. */
 export const revGreen = (rev: number) => rev >= REV_GREEN[0] && rev <= REV_GREEN[1];
 export const START_BOOST = 1.2; // seconds
@@ -102,7 +90,6 @@ export class Race {
 
   constructor(track: Track, entries: Entry[], seed: number, laps = track.def.laps) {
     this.track = track;
-    track.gates.fill(0); // every shutter starts the race shut
     this.laps = laps;
     this.rng = makeRng(seed);
     this.boxes = placeBoxes(track);
@@ -129,7 +116,6 @@ export class Race {
       return;
     }
     const L = this.track.length;
-    updateGates(this.track, this.racers.map((r) => r.k), DT);
 
     this.racers.forEach((r, n) => {
       const k = r.k;

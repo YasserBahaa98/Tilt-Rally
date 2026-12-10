@@ -33,8 +33,6 @@ export interface BranchDef {
   zones?: { kind: ZoneKind; from: number; to: number }[];
   items?: number[];
   gaps?: { from: number; to: number }[];
-  /** v2.3: a shutter at the mouth, opened for `open` seconds by a kart boosting into it (see Track.gates). */
-  gate?: { open: number };
 }
 /** len: half its length across the road (the way it moves), wid: half its width along the road. */
 export interface HazardDef { kind: 'jeep' | 'tram' | 'groomer' | 'gear'; at: number; period: number; len: number; wid: number }
@@ -70,10 +68,6 @@ export interface Track {
   confine(s: number, lateral: number, route?: number): { lane: Lane; lateral: number; side: -1 | 0 | 1 };
   /** Branch centre offset and rise at s (0, 0 outside it). */
   branchAt(b: number, s: number): { o: number; dy: number; on: boolean };
-  /** v2.3: seconds each gated branch's shutter stays open (set by race.ts updateGates). A shut one can't be entered from the main road. */
-  gates: number[];
-  /** The span [s0, s1] of branch b's mouth, where the two roads are still joined (in lap distance). */
-  mouth(b: number): [number, number];
   /** Over a hole in branch b's road at s? */
   branchGapAt(b: number, s: number): boolean;
 
@@ -196,10 +190,6 @@ export function buildTrack(def: TrackDef): Track {
     });
     return out;
   }
-  const gates = branches.map(() => 0);
-  /** A gated branch whose shutter is down: no way in from the main road. */
-  const shut = (bi: number) => bi >= 0 && !!branches[bi].def.gate && gates[bi] <= 0;
-  const mouth = (bi: number): [number, number] => { const b = branches[bi]; return [b.s0, b.s0 + b.sep * (b.s1 - b.s0)]; };
   const overlap = (a: Lane, b: Lane) => a.lo <= b.hi && b.lo <= a.hi;
   function laneAt(d: number, lateral: number, route = 0): Lane | null {
     const ls = lanes(d), own = ls.find((l) => l.route === route) ?? ls[0];
@@ -207,7 +197,7 @@ export function buildTrack(def: TrackDef): Track {
     if (own.route > 0 && lateral >= ls[0].lo && lateral <= ls[0].hi) return ls[0];
     if (lateral >= own.lo && lateral <= own.hi) return own;
     let best: Lane | null = null;
-    for (const l of ls) if (l !== own && !(own.route === 0 && shut(l.route - 1)) && lateral >= l.lo && lateral <= l.hi && overlap(l, own) && (!best || Math.abs(lateral - l.centre) < Math.abs(lateral - best.centre))) best = l;
+    for (const l of ls) if (l !== own && lateral >= l.lo && lateral <= l.hi && overlap(l, own) && (!best || Math.abs(lateral - l.centre) < Math.abs(lateral - best.centre))) best = l;
     return best;
   }
   function confine(d: number, lateral: number, route = 0): { lane: Lane; lateral: number; side: -1 | 0 | 1 } {
@@ -249,7 +239,7 @@ export function buildTrack(def: TrackDef): Track {
     return (b.def.gaps ?? []).some((g) => u >= g.from && u <= g.to);
   }
 
-  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt, routes: branches.length + 1, halfWidthAt, wallAt, lanes, laneAt, confine, branchAt, branchGapAt, clear, gates, mouth };
+  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt, routes: branches.length + 1, halfWidthAt, wallAt, lanes, laneAt, confine, branchAt, branchGapAt, clear };
 }
 
 /** At s, does a branch open off the main road on this side (-1 left, +1 right)? True across its mouth and exit,
