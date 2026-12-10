@@ -57,10 +57,7 @@ function aimLateral(k: KartState, track: Track, s: number, pick: number): number
     if (!at.on) continue;
     // Only while we can still get in: the branch hasn't split from our road yet where we are.
     const here = track.lanes(k.s).find((l) => l.route === b + 1);
-    // A gated one (v2.3): only with a boost on to open it, or while it's open.
-    const gated = !!track.def.branches?.[b]?.gate;
-    if (gated && k.boost <= 0 && track.gates[b] <= 0) continue;
-    if (!here || track.laneAt(k.s, here.centre, 0) || gated) return at.o;
+    if (!here || track.laneAt(k.s, here.centre, 0)) return at.o;
   }
   return 0;
 }
