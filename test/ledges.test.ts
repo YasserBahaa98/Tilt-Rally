@@ -51,14 +51,15 @@ test('ledges: off a high one you fall onto the ground drawn under it and are put
   assert.ok(r.under < 0.15, `sank ${r.under.toFixed(2)} m into the ground`);
 });
 
-test('ledges: on every course, a no-walls branch is only a drop where it stands at least LEDGE_MIN up', () => {
+test('ledges: on every course, a no-walls branch is only a drop where it stands at least LEDGE_MIN up, and never on its way back down', () => {
   for (const c of COURSES) {
     const t = buildTrack(c.def!);
     (c.def!.branches ?? []).forEach((b, bi) => {
       if (b.edge !== 'drop') return;
       for (let s = b.from * t.length + 0.5; s < b.to * t.length; s += 1) {
         const lane = t.lanes(s).find((l) => l.route === bi + 1);
-        if (lane) assert.equal(lane.drop, t.branchAt(bi, s).dy >= LEDGE_MIN, `${c.id} ${b.name} at ${s.toFixed(0)} m`);
+        const dy = t.branchAt(bi, s).dy, down = s > (b.from + b.to) / 2 * t.length && dy < (b.rise ?? 0) - 0.01;
+        if (lane) assert.equal(lane.drop, dy >= LEDGE_MIN && !down, `${c.id} ${b.name} at ${s.toFixed(0)} m`);
       }
     });
   }
@@ -85,4 +86,19 @@ test('ledges: off a high one where it comes down, you keep falling (never snappe
     }
   }
   assert.ok(tried > 0, 'found the stretch where it comes down');
+});
+
+test('ledges (v2.3): cutting across from the top of the Coast cliff path\'s descent to the main road never drops you on the grass', () => {
+  const c = COURSES.find((x) => x.id === 'coast')!, t = buildTrack(c.def!), L = t.length, b = c.def!.branches![0];
+  const s = b.from * L + 0.6 * (b.to - b.from) * L; // the top of the way back down
+  for (const speed of [20, 35]) for (const turn of [0.15, 0.3, 0.5]) {
+    const at = t.branchAt(0, s), k = spawnKart(t, s, at.o);
+    k.route = 1; k.y = t.at(s).y + at.dy; k.speed = speed; k.heading -= turn; // toward the main road
+    for (let i = 0; i < 400; i++) {
+      const s0 = k.s;
+      stepKart(k, { ...NEUTRAL, gas: true }, v, t);
+      assert.ok(k.s >= s0 - 5, `sent back at ${s0.toFixed(0)} m (speed ${speed}, turn ${turn})`);
+    }
+    assert.equal(k.route, 0, 'carried on along the main road');
+  }
 });

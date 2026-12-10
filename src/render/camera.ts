@@ -3,7 +3,7 @@
 // Each player picks a placement with the Camera button (kept between races).
 import * as THREE from 'three';
 import type { KartState } from '../sim/kart.ts';
-import { COUNTDOWN } from '../sim/race.ts';
+import { INTRO } from '../sim/race.ts';
 import { speedAmount } from './speed.ts';
 
 /** back: metres behind the kart (negative = in front, on the bumper); up: height; ahead: look-at point. */
@@ -14,13 +14,15 @@ export const CAM_PRESETS: readonly CamPreset[] = [
   { name: 'Close', back: 4.8, up: 2, ahead: 4, lookUp: 1, fov: 66 },
   { name: 'Bumper', back: -1.5, up: 1.15, ahead: 14, lookUp: 0.9, fov: 74 },
 ];
+/** Share of the half-height of the view the kart's wheels may sit below its centre. */
+const KART_IN_FRAME = 0.8;
 const BOOST_FOV = 12, SPEED_FOV = 10, WIDE_HFOV = 76;
 const REF_TOP = 37; // m/s: the speed-FOV and rumble scale (about every kart's top speed)
 // The camera reacts (B6): leans into a drift, rises a little with air time, dips on landing (m, rad).
 const DRIFT_LEAN = 0.03, AIR_LIFT = 1.1, LAND_DIP = 0.35;
 
 // The start swoop (C5): from out in front and above, round to behind the kart, home by 70% of the countdown.
-const SWOOP_TURN = 2.8, SWOOP_DIST = 8, SWOOP_RISE = 6, SWOOP_END = 0.7;
+const SWOOP_TURN = 2.8, SWOOP_DIST = 8, SWOOP_RISE = 6; // the intro swoop lasts INTRO ticks
 // The finish swing: after the line the camera comes round to face the kart over about two seconds.
 const FINISH_TURN = Math.PI, FINISH_RATE = 1.4, FINISH_DIST = 2, FINISH_RISE = 0.8;
 const smooth = (u: number) => u * u * (3 - 2 * u);
@@ -31,7 +33,7 @@ export function swingPose(tick: number, finishSecs: number): { turn: number; dis
     const e = 1 - Math.exp(-finishSecs * FINISH_RATE);
     return { turn: FINISH_TURN * e, dist: FINISH_DIST * e, rise: FINISH_RISE * e };
   }
-  const u = Math.max(0, 1 - tick / (COUNTDOWN * SWOOP_END));
+  const u = Math.max(0, 1 - tick / INTRO);
   if (u === 0) return { turn: 0, dist: 0, rise: 0 };
   const e = smooth(u);
   return { turn: SWOOP_TURN * e, dist: SWOOP_DIST * e, rise: SWOOP_RISE * e };
@@ -85,7 +87,15 @@ export class ChaseCam {
     else this.camera.position.lerp(target, 1 - Math.exp(-dt * 12));
     // Swung round, it looks at the kart rather than down the road ahead of it.
     const k2 = swung ? Math.min(1, Math.abs(sw.turn) / 1.2 + sw.dist / 4) : 0, ah = c.ahead * (1 - k2);
-    this.camera.lookAt(this.look.set(at.x + fx * ah, at.y + c.lookUp, at.z + fz * ah));
+    this.look.set(at.x + fx * ah, at.y + c.lookUp, at.z + fz * ah);
+    // Short views (2 players stacked, ~3.6:1) have little vertical FOV: tilt down until the kart's wheels are in frame (v2.3).
+    if (!bumper) {
+      const p = this.camera.position, half = (this.camera.fov * Math.PI) / 360 * KART_IN_FRAME;
+      const dl = Math.hypot(this.look.x - p.x, this.look.z - p.z), dk = Math.max(0.5, Math.hypot(at.x - p.x, at.z - p.z));
+      const wheels = Math.atan2(p.y - at.y, dk), pitch = Math.atan2(p.y - this.look.y, dl);
+      if (wheels - pitch > half) this.look.y = p.y - dl * Math.tan(wheels - half);
+    }
+    this.camera.lookAt(this.look);
     if (!back) this.camera.rotation.z += this.lean;
     // A light rumble near top speed (and more on boost): the road is fast, not smooth.
     const fast = Math.max(0, Math.min(1.4, k.speed / REF_TOP) - 0.8) * (k.air ? 0 : 1) * (k.boost > 0 ? 1.6 : 1);

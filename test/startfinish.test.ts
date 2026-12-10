@@ -22,12 +22,14 @@ test('finish swing: the camera comes round to the front of the kart after crossi
   assert.ok(swingPose(COUNTDOWN + 600, 1).turn < later.turn, 'swings, not cuts');
 });
 
-test('countdown rev: holding Gas revs the engine, letting go idles it, racing follows speed', () => {
+test('countdown rev: the engine sound follows the rev meter, racing follows speed', () => {
   const race = new Race(circleTrack(), [{ seat: 1, vehicle: 'buggy' }], 1, 1);
   const r = race.racers[0];
   assert.equal(engineSpeed(r, 10), 0);
-  r.gasFrom = 5;
+  r.rev = 0.7;
   assert.ok(engineSpeed(r, 10) > VEHICLES.buggy.top * 0.4, 'revs');
+  r.rev = 1;
+  assert.ok(engineSpeed(r, 10) > VEHICLES.buggy.top * 0.8, 'louder flat out');
   r.k.speed = 20;
   assert.equal(engineSpeed(r, COUNTDOWN + 1), 20);
 });

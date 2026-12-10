@@ -155,7 +155,7 @@ let tracksView: ReturnType<typeof mountTracks> | null = null;
 let resultsView: ReturnType<typeof mountResults> | null = null;
 let enteredAt = 0;
 const stage = new Stage();
-const showKarts = new Map<number, { vehicle: string; dk: DisplayKart; table: THREE.Mesh; at: number }>(); // garage turntables, by seat; at: when this vehicle came up
+const showKarts = new Map<number, { vehicle: string; dk: DisplayKart; table: THREE.Mesh; at: number; fit: { w: number; h: number; aim: THREE.Vector3 } }>(); // garage turntables, by seat; at: when this vehicle came up; fit: what must stay in frame
 let podium: { blocks: THREE.Mesh; karts: DisplayKart[] } | null = null;
 let diorama: DisplayKart[] = [];
 
@@ -690,8 +690,20 @@ function drawInto(box: HTMLElement, backdrop?: THREE.ColorRepresentation) {
 
 const backdrop = new THREE.Color(), INK_COLOR = new THREE.Color(0x1d1b2e);
 const TABLE_POP = 0.35; // s: a new pick's drop onto the turntable
-const TABLE_FIT_W = 2.2, TABLE_FIT_H = 1.25; // m either side of the aim that must stay in frame (disc radius 2)
-const TABLE_AIM = new THREE.Vector3(0, 0.5, 0), TABLE_VIEW = new THREE.Vector3(0, 0.3, 1).normalize();
+const TABLE_MARGIN = 1.1, TABLE_DISC = 2; // framing room; the disc's outer radius (m)
+const TABLE_VIEW = new THREE.Vector3(0, 0.3, 1).normalize();
+const fitBox = new THREE.Box3();
+/** What must stay in frame as the kart spins: the half-width (the disc, or the kart's widest turn if wider), the half-height
+ *  as seen from the camera's slight downward angle (helmet to disc rim), and the point to aim at. */
+function turntableFit(dk: DisplayKart): { w: number; h: number; aim: THREE.Vector3 } {
+  dk.root.scale.setScalar(1); dk.root.rotation.set(0, 0, 0);
+  fitBox.setFromObject(dk.root);
+  const w = Math.max(TABLE_DISC, Math.hypot(Math.max(-fitBox.min.x, fitBox.max.x), Math.max(-fitBox.min.z, fitBox.max.z)));
+  const top = fitBox.max.y, tilt = Math.asin(TABLE_VIEW.y);
+  // From above, the disc's near and far rims show above and below its centre by w·sin(tilt).
+  const hi = top * Math.cos(tilt), lo = -w * Math.sin(tilt);
+  return { w, h: (hi - lo) / 2 + w * Math.sin(tilt) * 0.5, aim: new THREE.Vector3(0, (top + 0) / 2, 0) };
+}
 /** Garage: each seat's kart and driver on a turntable, in its card. */
 function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
   for (const s of lobby.seats) {
@@ -701,17 +713,17 @@ function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
       const dk = displayKart(s.vehicle, seatColor(s.slot, SLOT_COLORS), raceNumber(s.slot));
       const table = have?.table ?? turntable(seatColor(s.slot, SLOT_COLORS));
       stage.scene.add(dk.root, table);
-      showKarts.set(s.slot, { vehicle: s.vehicle, dk, table, at: time });
+      showKarts.set(s.slot, { vehicle: s.vehicle, dk, table, at: time, fit: turntableFit(dk) });
     }
   }
-  for (const [slot, { dk, table, at }] of showKarts) {
+  for (const [slot, { dk, table, at, fit }] of showKarts) {
     const box = boxes.get(slot), seat = lobby.seats.find((x) => x.slot === slot);
     if (!box || !seat) continue;
-    // Framed a little from above, as close as the card allows: the whole disc fits its width, the kart its height.
-    const r = box.getBoundingClientRect(), t = Math.tan(THREE.MathUtils.degToRad(stage.camera.fov / 2));
-    const dist = Math.max(TABLE_FIT_W / (t * (r.width / Math.max(1, r.height))), TABLE_FIT_H / t);
-    stage.camera.position.copy(TABLE_VIEW).multiplyScalar(dist).add(TABLE_AIM);
-    stage.camera.lookAt(TABLE_AIM);
+    // Framed a little from above, as close as the card allows with all of the kart, driver and disc in view, helmet included.
+    const r = box.getBoundingClientRect(), tv = Math.tan(THREE.MathUtils.degToRad(stage.camera.fov / 2)), th = tv * (r.width / Math.max(1, r.height));
+    const dist = TABLE_MARGIN * Math.max(fit.w / th, fit.h / tv) + fit.w * 0.5; // + the near rim's half-width: it sits closer than the aim
+    stage.camera.position.copy(TABLE_VIEW).multiplyScalar(dist).add(fit.aim);
+    stage.camera.lookAt(fit.aim);
     for (const o of showKarts.values()) { o.dk.root.visible = o.dk === dk; o.table.visible = o.table === table; }
     const spin = time * 0.7 + slot;
     // A new pick drops onto the disc: a quick overshoot from 70% size.

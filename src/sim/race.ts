@@ -22,7 +22,7 @@ export interface Racer {
   magnet: number; // ticks of magnet pull left
   wallAt: number; // tick of the last wall event (they're spaced out, not one per tick of grinding)
   hazardAt: number; // tick of the last knock from a moving hazard
-  gasFrom: number | null; // countdown: the tick Gas went down (for the start boost)
+  rev: number; // countdown: the engine's rev, 0-1 (Gas raises it, letting go lets it fall); in REV_GREEN at GO = a start boost
   nearAt: number; // tick of the last near-miss bonus
   trickHeld: boolean; // the trick input last tick (a trick needs a fresh press)
   draftAt: number; // tick of the last slipstream callout
@@ -46,14 +46,25 @@ export type RaceEvent =
   | { t: 'trick'; seat: number } // landed a jump trick
   | { t: 'near'; seat: number }; // a near miss (a shot or a hazard, just missed)
 
-export const COUNTDOWN = 180; // ticks
+/** The start (v2.3, owner playtest 2026-12-10): the camera's intro swoop, then START_COUNT ticks to react before GO. */
+export const INTRO = 120; // ticks: the swoop in behind the kart
+export const START_COUNT = 360; // ticks: six seconds after the intro
+export const COUNTDOWN = INTRO + START_COUNT; // ticks, GO at the end
 /** Ticks the race runs on after the last kart crosses the line, before the results. */
 export const FINISH_HOLD = 120;
 export const FINISH_GRACE = 30 * 60; // ticks after the first finisher
 export const ROULETTE = 60; // ticks a fresh item spins before it can be used
 const KART_GAP = 1.8;
 const BUMP_CLOSE = 3, BUMP_LOSS = 0.08, BUMP_MAX = 0.15; // m/s closing speed for a knock; speed lost per unit of weight ratio over 1; cap
-export const START_WINDOW = 20; // ticks before GO: press Gas in here (and hold it) for a start boost
+/** Start boost: rev the engine into the green and hold it there at GO. Held flat out it climbs past the green (too much);
+ *  so feather Gas. REV_UP/REV_DOWN: share of the dial per second. */
+export const REV_UP = 0.8, REV_DOWN = 0.9, REV_GREEN: readonly [number, number] = [0.6, 0.8];
+/** The rev after one countdown tick with Gas held or not. */
+export const revStep = (rev: number, gas: boolean) => Math.min(1, Math.max(0, rev + (gas ? REV_UP : -REV_DOWN) / 60));
+/** The big number on screen: 3, 2, 1 over the last three seconds before GO, else 0. */
+export const countDigit = (tick: number) => (tick < COUNTDOWN && tick >= COUNTDOWN - 180 ? 3 - Math.floor((tick - (COUNTDOWN - 180)) / 60) : 0);
+/** Whether a rev at GO earns the start boost. */
+export const revGreen = (rev: number) => rev >= REV_GREEN[0] && rev <= REV_GREEN[1];
 export const START_BOOST = 1.2; // seconds
 export const NEAR_BOOST = 0.4, NEAR_MISS = 3.5; // seconds of boost; metres
 export const PHOTO_TICKS = 45; // first two over the line within this: a photo finish (replayed)
@@ -86,7 +97,7 @@ export class Race {
     this.racers = entries.map((e, n) => {
       const s = track.length - 4 - Math.floor(n / 2) * 6;
       const k = spawnKart(track, s, n % 2 ? 1.5 : -1.5);
-      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100, gasFrom: null, nearAt: -100, trickHeld: false, draftAt: -1000, slingAt: -1000, tow: -1 };
+      return { seat: e.seat, vehicle: e.vehicle, k, lap: -1, place: n + 1, finish: null, item: null, itemHeld: false, itemIn: 0, magnet: 0, wallAt: -100, hazardAt: -100, rev: 0, nearAt: -100, trickHeld: false, draftAt: -1000, slingAt: -1000, tow: -1 };
     });
   }
 
@@ -95,12 +106,12 @@ export class Race {
     this.tick++;
     if (this.phase === 'done') return;
     if (this.phase === 'countdown') {
-      // Start boost: Gas pressed in the last moment before GO and still held at GO. Held from earlier: nothing.
-      this.racers.forEach((r, n) => { if (inputs[n]?.gas) r.gasFrom ??= this.tick; else r.gasFrom = null; });
+      // Start boost: the rev meter (see REV_GREEN).
+      this.racers.forEach((r, n) => { r.rev = revStep(r.rev, !!inputs[n]?.gas); });
       if (this.tick >= COUNTDOWN) {
         this.phase = 'racing';
         this.events.push({ t: 'go' });
-        for (const r of this.racers) if (r.gasFrom !== null && r.gasFrom >= COUNTDOWN - START_WINDOW) { r.k.boost = START_BOOST; this.events.push({ t: 'start', seat: r.seat }); }
+        for (const r of this.racers) if (revGreen(r.rev)) { r.k.boost = START_BOOST; this.events.push({ t: 'start', seat: r.seat }); }
       }
       return;
     }

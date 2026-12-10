@@ -1,16 +1,14 @@
 // Per-view race HUD, DOM over the canvas, sized from each view's height so it reads from a sofa:
-// item slot with roulette (top left), lap and timer (top right), place badge with the driver's portrait
+// item slot with roulette (top left), lap and timer (top right), place badge
 // (bottom right), minimap (bottom left), and in 1-2 player views a speedometer and standings strip.
 import { DRIFT_TIERS, driftTier } from '../sim/kart.ts';
 import type { ItemKind } from '../sim/items.ts';
-import { COUNTDOWN, ROULETTE, type Race } from '../sim/race.ts';
+import { COUNTDOWN, INTRO, REV_GREEN, ROULETTE, countDigit, revGreen, type Race } from '../sim/race.ts';
 import type { Track } from '../sim/track.ts';
 import { VEHICLES } from '../sim/vehicles.ts';
-import { FACE_CELL, faceFor } from './face.ts';
 import { TIER_COLORS } from './fx.ts';
 import type { Rect } from './layout.ts';
 import { minimapPath } from './minimap.ts';
-import { TEX } from './textures.ts';
 
 const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 const PLACE_COLORS = ['#ffd84d', '#e6ecf5', '#ff9f5a', '#ffffff', '#ffffff', '#ffffff'];
@@ -34,9 +32,6 @@ export const fmtTime = (ticks: number) => {
   return `${Math.floor(cs / 6000)}:${String(Math.floor(cs / 100) % 60).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
 };
 
-let facesUrl = '';
-/** The portrait sheet as an image URL, for CSS sprites of the drivers. */
-export const faceUrl = () => (facesUrl ||= (TEX.faces().image as HTMLCanvasElement).toDataURL());
 
 /** Whether a #rrggbb colour is pale enough to want dark text on it. */
 const light = (hex: string) => { const n = parseInt(hex.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 180; };
@@ -47,9 +42,10 @@ function bump(e: Element) { e.classList.remove('bump'); void (e as HTMLElement).
 
 interface View {
   root: HTMLElement; item: HTMLElement; icon: HTMLElement; uses: HTMLElement; who: HTMLElement; lap: HTMLElement; timer: HTMLElement;
-  place: HTMLElement; face: HTMLElement; ord: HTMLElement; dots: HTMLElement[]; speedFg: Element; speedNum: Element; strip: HTMLElement;
+  place: HTMLElement; ord: HTMLElement; dots: HTMLElement[]; speedFg: Element; speedNum: Element; strip: HTMLElement;
   drift: HTMLElement; center: HTMLElement; banner: HTMLElement; tag: HTMLElement; lost: HTMLElement;
   pips: HTMLElement[]; fills: HTMLElement[]; stamp: HTMLElement; warn: HTMLElement; flash: HTMLElement; glow: HTMLElement; delta: HTMLElement;
+  rev: HTMLElement; needle: HTMLElement;
   lastLap: number; bannerUntil: number; lastCount: string; finished: boolean;
   note: string; noteUntil: number;
   queue: { text: string; color: string }[]; stampUntil: number; lastTier: number; lastPlace: number; deltaAt: number;
@@ -71,7 +67,7 @@ export function mountHud(root: HTMLElement, track: Track) {
     const item = el('item', r), icon = el('icon', item), uses = el('uses chunky', item);
     const who = el('who chunky', r);
     const lapBox = el('lapbox', r), lap = el('lap chunky', lapBox), timer = el('timer chunky', lapBox);
-    const place = el('place', r), face = el('face', place), ord = el('ord chunky', place);
+    const place = el('place', r), ord = el('ord chunky', place);
     const mm = el('minimap', r);
     // The outline is drawn once; the dots are separate layers moved with transforms (no repaint).
     const alt = map.routes ? `<path d="${map.routes}" class="edge"/><path d="${map.routes}" class="road alt"/>` : '';
@@ -84,10 +80,15 @@ export function mountHud(root: HTMLElement, track: Track) {
     drift.innerHTML = [1, 2, 3].map((n) => `<i style="--t:#${TIER_COLORS[n].toString(16).padStart(6, '0')}"><b></b></i>`).join('');
     const glow = el('glow', r), stamp = el('stamp chunky', r), warn = el('warn', r), flash = el('flash', r), delta = el('delta chunky', place);
     warn.innerHTML = `<span>${ITEM_ICON.drone}</span>▲`;
+    // The start: a rev meter (needle, and the green band that earns a boost at GO) with how to use it, for new players.
+    const rev = el('rev', r), [lo, hi] = REV_GREEN.map((x) => x * 100);
+    rev.innerHTML = `<div class="dial" style="background:linear-gradient(90deg,#2c2a40 0 ${lo}%,#7dff8a ${lo}% ${hi}%,#ff4d3d ${hi}% 100%)"><b></b></div>`
+      + '<p class="ok">PERFECT START READY!</p><p class="over">TOO HIGH! Ease off GAS</p><p class="how">Tap <em>GAS</em> to rev up. Keep the needle in the <em class="g">GREEN</em> when it says GO for a boost!</p>';
     return (views[i] = {
-      root: r, item, icon, uses, who, lap, timer, place, face, ord, dots: Array.from(mm.querySelectorAll('i')),
+      root: r, item, icon, uses, who, lap, timer, place, ord, dots: Array.from(mm.querySelectorAll('i')),
       speedFg: speedo.querySelector('.fg')!, speedNum: speedo.querySelector('b')!, strip, drift, center, banner, tag, lost,
       pips: Array.from(drift.querySelectorAll('i')), fills: Array.from(drift.querySelectorAll('b')), stamp, warn, flash, glow, delta,
+      rev, needle: rev.querySelector('b')!,
       lastLap: -1, bannerUntil: 0, lastCount: '', finished: false, note: '', noteUntil: 0,
       queue: [], stampUntil: 0, lastTier: 0, lastPlace: 0, deltaAt: -1e9,
     });
@@ -140,7 +141,7 @@ export function mountHud(root: HTMLElement, track: Track) {
         const shown = racer.finish !== null ? racer.finish - COUNTDOWN : Math.max(0, t - COUNTDOWN) - (Math.max(0, t - COUNTDOWN) % 6);
         put(v.timer, 'text', big || racer.finish !== null ? fmtTime(shown) : ''); // 3-6 views: no running clock (less clutter, less repainting)
 
-        // Place badge, with the driver's portrait; bounces when the place changes.
+        // Place badge; bounces when the place changes.
         const done = racer.finish !== null;
         if (put(v.ord, 'text', ORD[racer.place - 1]) && t > COUNTDOWN) bump(v.place);
         // Overtakes: a green up arrow by the badge, a red down one when passed (at most one a second).
@@ -152,9 +153,6 @@ export function mountHud(root: HTMLElement, track: Track) {
         if (now - v.deltaAt > 900) put(v.delta, 'text', '');
         v.lastPlace = racer.place;
         put(v.ord, 'color', PLACE_COLORS[racer.place - 1]);
-        const [fc, fr] = FACE_CELL[faceFor(k, done, racer.place)];
-        put(v.face, 'background-image', `url(${faceUrl()})`);
-        put(v.face, 'background-position', `${(fc / 3) * 100}% ${fr * 100}%`);
 
         // Minimap dots: everyone in their colour, you bigger and on top. 20 times a second is plenty.
         if (t % 3 === 0) race.racers.forEach((o, j) => {
@@ -190,7 +188,10 @@ export function mountHud(root: HTMLElement, track: Track) {
         put(v.warn, 'class', race.shots.some((s) => s.kind === 'drone' && s.target === i) ? 'warn on' : 'warn');
 
         // Countdown 3-2-1-GO!, then banners for the final lap and the finish.
-        const count = t < COUNTDOWN ? String(3 - Math.floor((t / COUNTDOWN) * 3)) : t < COUNTDOWN + 60 ? 'GO!' : '';
+        // The rev meter shows from the end of the intro swoop to GO, and lights up while the needle is in the green.
+        put(v.rev, 'class', t >= INTRO && t < COUNTDOWN ? (revGreen(racer.rev) ? 'rev on green' : racer.rev > REV_GREEN[1] ? 'rev on over' : 'rev on') : 'rev');
+        put(v.needle, 'left', `${(racer.rev * 100).toFixed(1)}%`);
+        const digit = countDigit(t), count = digit > 0 ? String(digit) : t >= COUNTDOWN && t < COUNTDOWN + 60 ? 'GO!' : '';
         if (count !== v.lastCount) {
           v.lastCount = count;
           put(v.center, 'text', count);
