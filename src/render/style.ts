@@ -53,8 +53,8 @@ export function outlineProp<T extends THREE.Mesh | THREE.InstancedMesh>(target: 
 }
 const hulls = new Map<string, THREE.MeshBasicMaterial>();
 
-function hullMaterial(thickness: number, color: number): THREE.MeshBasicMaterial {
-  const key = `${thickness}:${color}`;
+function hullMaterial(thickness: number, color: number, instanced: boolean): THREE.MeshBasicMaterial {
+  const key = `${thickness}:${color}${instanced ? ':i' : ''}`;
   let m = hulls.get(key);
   if (m) return m;
   m = shared(new THREE.MeshBasicMaterial({ color, side: THREE.BackSide }));
@@ -66,12 +66,28 @@ function hullMaterial(thickness: number, color: number): THREE.MeshBasicMaterial
   return m;
 }
 
+const instancedCopies = [new WeakMap<THREE.Material, THREE.Material>(), new WeakMap<THREE.Material, THREE.Material>()];
+/** The copy of a material that instanced meshes use. three.js keeps one shader per material and rebuilds its parameters
+ *  every time a material switches between instanced and plain meshes (or instances with and without their own colours):
+ *  a stream of garbage, then a long GC pause mid-race. colored: the meshes set per-instance colours. */
+export function instancedMaterial<M extends THREE.Material>(m: M, colored = false): M {
+  const copies = instancedCopies[colored ? 1 : 0];
+  let c = copies.get(m) as M | undefined;
+  if (!c) {
+    c = m.clone() as M; // userData (the shared flag) comes along; the shader hooks don't, so copy them
+    c.onBeforeCompile = m.onBeforeCompile;
+    c.customProgramCacheKey = m.customProgramCacheKey;
+    copies.set(m, c);
+  }
+  return c;
+}
+
 /**
  * Give a mesh a dark outline: a child hull sharing its geometry (and instance matrices), pushed
  * out by `thickness` metres in object space and drawn back faces only. Returns the hull.
  */
 export function outline<T extends THREE.Mesh | THREE.InstancedMesh>(target: T, thickness = 0.04, color = INK): T {
-  const mat = hullMaterial(thickness, color);
+  const mat = hullMaterial(thickness, color, !!(target as THREE.InstancedMesh).isInstancedMesh);
   let hull: THREE.Mesh | THREE.InstancedMesh;
   if ((target as THREE.InstancedMesh).isInstancedMesh) {
     const src = target as THREE.InstancedMesh;

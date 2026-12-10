@@ -28,6 +28,9 @@ export function renderScale(step: Step, pr: number, override: number | null): nu
   return override ?? (step.quality === 'high' ? step.scale * pr : step.scale);
 }
 
+/** Sharpen strength for a render scale (share of CSS pixels): 0.3 at full size or more, up to 0.6 when drawn at 0.75 and stretched. */
+export const sharpness = (scale: number) => Math.min(0.6, Math.max(0.3, 0.3 + 1.2 * (1 - scale)));
+
 const SETTLE_MIN = 60; // frames needed to judge early
 const WINDOW = 180, SLOW = 1.08, SLOW_SHARE = 0.1, AVG = 1.11; // a frame is slow past 108% of the frame interval; average past 111%
 

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
 import { branchMouth, type Sample, type Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox, shade } from '../geo.ts';
-import { TOON, outlineProp, toon } from '../style.ts';
+import { TOON, outlineProp, toon, instancedMaterial } from '../style.ts';
 import { SEA_Y, type Ground } from './ground.ts';
 
 type Q = 'low' | 'high';
@@ -270,7 +270,7 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     if (cells.size === 0) cells.set('', []);
     let first: THREE.InstancedMesh | null = null;
     for (const ids of cells.values()) {
-      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, ids.length));
+      const m = new THREE.InstancedMesh(geo, instancedMaterial(mat, !!colors), Math.max(1, ids.length));
       m.count = ids.length;
       ids.forEach((id, n) => { m.setMatrixAt(n, mats[id]); if (colors) m.setColorAt(n, colors[id]); });
       m.computeBoundingSphere();
