@@ -268,3 +268,8 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
 
 /** Exhaust pipe ends in kart space (forward +z), for boost flames. */
 export const exhaustsFor = (vehicle: VehicleId) => SPECS[vehicle].exhausts;
+/** A kart-space point's world offset [dx, dz] at this heading (the model turns by rotation.y = heading, so kart +x is the kart's left). */
+export const kartOffset = (e: { x: number; z: number }, heading: number): [number, number] => {
+  const s = Math.sin(heading), c = Math.cos(heading);
+  return [s * e.z + c * e.x, c * e.z - s * e.x];
+};

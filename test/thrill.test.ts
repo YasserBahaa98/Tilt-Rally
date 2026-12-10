@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DRAFT_ON, DRAFT_TOP, DT, NEUTRAL, TIER_BOOST, TRICK_BOOST, spawnKart, stepKart, type Input } from '../src/sim/kart.ts';
-import { COUNTDOWN, INTRO, NEAR_BOOST, PHOTO_TICKS, Race, REV_GREEN, START_BOOST, START_COUNT, countDigit, revGreen, revStep } from '../src/sim/race.ts';
+import { COUNTDOWN, INTRO, NEAR_BOOST, PERFECT_BOOST, PHOTO_TICKS, Race, REV_GREEN, REV_PERFECT, START_BOOST, START_COUNT, countDigit, revGreen, revPerfect, revStep } from '../src/sim/race.ts';
 import { VEHICLES } from '../src/sim/vehicles.ts';
 import { hazardAt } from '../src/sim/track.ts';
 import { straightTrack } from './helpers.ts';
@@ -15,21 +15,28 @@ function countdown(from: number | null) {
   return race;
 }
 
-test('start (v2.3): six seconds to react after the intro swoop; 3, 2, 1 over the last three', () => {
+test('start: six seconds from the moment the race loads, the intro swoop inside them; 3, 2, 1 over the last three', () => {
   assert.equal(START_COUNT, 6 * 60);
-  assert.equal(COUNTDOWN, INTRO + START_COUNT);
+  assert.equal(COUNTDOWN, START_COUNT, 'the timer does not wait for the swoop');
+  assert.ok(INTRO < COUNTDOWN - 180, 'the swoop is over before the 3');
   assert.equal(countDigit(INTRO), 0, 'no number yet: the rev meter and its hint');
   assert.equal(countDigit(COUNTDOWN - 180), 3);
   assert.equal(countDigit(COUNTDOWN - 1), 1);
   assert.equal(countDigit(COUNTDOWN), 0);
 });
 
-test('start boost (v2.3 rev meter): rev into the green and be there at GO; flat out from early (too high), or never, gives nothing', () => {
-  const ticksToGreen = Math.ceil(((REV_GREEN[0] + REV_GREEN[1]) / 2) * 60 / 0.8); // Gas held from rest to the middle of the green
-  const good = countdown(COUNTDOWN - ticksToGreen + 1);
-  assert.ok(revGreen(good.racers[0].rev), `rev ${good.racers[0].rev.toFixed(2)}`);
+test('start boost: the sweet spot at GO is a perfect start (2 s), the rest of the green 1.2 s; flat out from early (too high), or never, gives nothing', () => {
+  assert.ok(REV_PERFECT[0] > REV_GREEN[0] && REV_PERFECT[1] < REV_GREEN[1], 'the sweet spot is inside the green');
+  const ticksTo = (rev: number) => Math.ceil(rev * 60 / 0.8); // Gas held from rest
+  const perfect = countdown(COUNTDOWN - ticksTo(0.7) + 1);
+  assert.ok(revPerfect(perfect.racers[0].rev), `rev ${perfect.racers[0].rev.toFixed(2)}`);
+  assert.equal(perfect.racers[0].k.boost, PERFECT_BOOST);
+  assert.ok(PERFECT_BOOST > START_BOOST);
+  assert.ok(perfect.events.some((e) => e.t === 'start' && e.seat === 1 && e.perfect));
+  const good = countdown(COUNTDOWN - ticksTo(0.62) + 1);
+  assert.ok(revGreen(good.racers[0].rev) && !revPerfect(good.racers[0].rev), `rev ${good.racers[0].rev.toFixed(2)}`);
   assert.equal(good.racers[0].k.boost, START_BOOST);
-  assert.ok(good.events.some((e) => e.t === 'start' && e.seat === 1));
+  assert.ok(good.events.some((e) => e.t === 'start' && e.seat === 1 && !e.perfect));
   assert.equal(countdown(COUNTDOWN - 300).racers[0].k.boost, 0, 'held flat out: past the green');
   assert.equal(countdown(null).racers[0].k.boost, 0);
 });

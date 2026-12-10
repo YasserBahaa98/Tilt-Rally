@@ -41,15 +41,15 @@ export type RaceEvent =
   | { t: 'emp'; seat: number } // an EMP was fired (hit or not): the blast ring
   | { t: 'boost'; seat: number; tier: number }
   | { t: 'wall'; seat: number }
-  | { t: 'start'; seat: number } // a perfect start
+  | { t: 'start'; seat: number; perfect?: boolean } // a start boost (perfect: in the sweet spot)
   | { t: 'draft'; seat: number } // caught a slipstream
   | { t: 'trick'; seat: number } // landed a jump trick
   | { t: 'near'; seat: number }; // a near miss (a shot or a hazard, just missed)
 
-/** The start (v2.3, owner playtest 2026-12-10): the camera's intro swoop, then START_COUNT ticks to react before GO. */
+/** The start (owner, 2026-12-11): six seconds from the moment the race loads, the camera's intro swoop running inside them. */
 export const INTRO = 120; // ticks: the swoop in behind the kart
-export const START_COUNT = 360; // ticks: six seconds after the intro
-export const COUNTDOWN = INTRO + START_COUNT; // ticks, GO at the end
+export const START_COUNT = 360; // ticks: six seconds from load to GO
+export const COUNTDOWN = START_COUNT; // ticks, GO at the end
 /** Ticks the race runs on after the last kart crosses the line, before the results. */
 export const FINISH_HOLD = 120;
 export const FINISH_GRACE = 30 * 60; // ticks after the first finisher
@@ -65,7 +65,10 @@ export const revStep = (rev: number, gas: boolean) => Math.min(1, Math.max(0, re
 export const countDigit = (tick: number) => (tick < COUNTDOWN && tick >= COUNTDOWN - 180 ? 3 - Math.floor((tick - (COUNTDOWN - 180)) / 60) : 0);
 /** Whether a rev at GO earns the start boost. */
 export const revGreen = (rev: number) => rev >= REV_GREEN[0] && rev <= REV_GREEN[1];
-export const START_BOOST = 1.2; // seconds
+/** The sweet spot in the middle of the green: a perfect start, a longer boost (owner, 2026-12-11). */
+export const REV_PERFECT: readonly [number, number] = [0.66, 0.74];
+export const revPerfect = (rev: number) => rev >= REV_PERFECT[0] && rev <= REV_PERFECT[1];
+export const START_BOOST = 1.2, PERFECT_BOOST = 2.0; // seconds: the green, the sweet spot
 export const NEAR_BOOST = 0.4, NEAR_MISS = 3.5; // seconds of boost; metres
 export const PHOTO_TICKS = 45; // first two over the line within this: a photo finish (replayed)
 const DRAFT_MIN = 3, DRAFT_MAX = 16, DRAFT_SIDE = 1.6, DRAFT_SPEED = 15; // metres behind, metres across, m/s
@@ -111,7 +114,11 @@ export class Race {
       if (this.tick >= COUNTDOWN) {
         this.phase = 'racing';
         this.events.push({ t: 'go' });
-        for (const r of this.racers) if (revGreen(r.rev)) { r.k.boost = START_BOOST; this.events.push({ t: 'start', seat: r.seat }); }
+        for (const r of this.racers) if (revGreen(r.rev)) {
+          const perfect = revPerfect(r.rev);
+          r.k.boost = perfect ? PERFECT_BOOST : START_BOOST;
+          this.events.push({ t: 'start', seat: r.seat, perfect });
+        }
       }
       return;
     }
