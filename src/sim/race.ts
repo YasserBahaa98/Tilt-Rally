@@ -38,6 +38,7 @@ export type RaceEvent =
   | { t: 'hit'; seat: number; by: number }
   | { t: 'block'; seat: number; by: number } // a shield soaked a hit (by -1: a hazard)
   | { t: 'zap'; seat: number; by: number; kind: 'emp' | 'surge' } // EMP slowdown or Power Surge shrink (a shield soaks it: a block event)
+  | { t: 'emp'; seat: number } // an EMP was fired (hit or not): the blast ring
   | { t: 'boost'; seat: number; tier: number }
   | { t: 'wall'; seat: number }
   | { t: 'start'; seat: number } // a perfect start
@@ -233,12 +234,13 @@ export class Race {
   private use(n: number, kind: ItemKind, back: boolean) {
     const me = this.racers[n], k = me.k;
     if (kind === 'emp' || kind === 'surge') {
+      if (kind === 'emp') this.events.push({ t: 'emp', seat: me.seat });
       this.racers.forEach((o, j) => {
         if (j === n || o.finish !== null) return;
         if (kind === 'emp' && (o.k.x - k.x) ** 2 + (o.k.z - k.z) ** 2 > EMP_RADIUS ** 2) return;
         if (o.k.guard > 0 || o.k.spin > 0 || o.k.immune > 0) return; // just back from the lava, or spinning out: untouchable
         if (o.k.shield > 0) { o.k.shield = 0; this.events.push({ t: 'block', seat: o.seat, by: me.seat }); return; }
-        if (kind === 'emp') o.k.slow = EMP_SLOW; else o.k.shrink = SURGE; // set, not add: no stacking
+        if (kind === 'emp') { o.k.slow = EMP_SLOW; o.k.boost = 0; } else o.k.shrink = SURGE; // set, not add: no stacking
         this.events.push({ t: 'zap', seat: o.seat, by: me.seat, kind });
       });
       return;

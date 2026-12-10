@@ -1,7 +1,7 @@
 // Arcade kart physics, one fixed tick at a time. No physics engine: the kart is a point that
 // follows the track surface, with tuned grip, drift and boost. Plain numbers only, so state can
 // be copied, compared and (later) sent over the network.
-import type { Track } from './track.ts';
+import { ledgeFloor, type Track } from './track.ts';
 import type { VehicleStats } from './vehicles.ts';
 
 /** trick: the phone flicked up. In the air it's a jump trick; on the ground the Race treats it as Item. */
@@ -72,6 +72,8 @@ export const SPEED_UNDERSTEER = 0.62; // 0.58 in milestone 2: a touch harder (fe
 export const DRIFT_UNDERSTEER = 0.2; // a held drift keeps most of its bite at speed: the fastest line
 const DRIFT_ENTRY = 0.08; // how fast the back steps out (per tick): gentle, not a snap
 const DRIFT_EASE = 0.4; // seconds of drift charge for the drift's turn to come fully in
+const DRIFT_BASE = 0.45, DRIFT_RANGE = 0.6; // the drift's turn (share of full lock): out -0.15, level 0.45, in 1.05
+const DRIFT_SLIDE = 0.07, DRIFT_SLIDE_STEER = 0.4; // how far the back slides out (share of speed, held level); steering in tucks it, out swings it wider
 const BOOST_PAD = 0.8; // seconds of boost from a pad
 const BELT = 11; // m/s² push along a conveyor belt (beats coasting drag)
 const ICE_GRIP = 0.45;
@@ -202,10 +204,10 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       // Steer out of the drift and it opens to straight; steer into it and it tightens. The drift's own turn
       // eases in over DRIFT_EASE s, so pressing Drift doesn't snap the nose into the inside wall.
       const ease = Math.min(1, k.driftCharge / DRIFT_EASE);
-      eff = steer + (k.driftDir * (0.3 + 0.45 * steer * k.driftDir) - steer) * ease;
+      eff = steer + (k.driftDir * (DRIFT_BASE + DRIFT_RANGE * steer * k.driftDir) - steer) * ease;
       mult = 1 + (1.15 * v.drift - 1) * ease;
       under = SPEED_UNDERSTEER + (DRIFT_UNDERSTEER - SPEED_UNDERSTEER) * ease;
-      k.slip += (-k.driftDir * k.speed * 0.12 - k.slip) * DRIFT_ENTRY; // the back steps out
+      k.slip += (-k.driftDir * k.speed * DRIFT_SLIDE * (1 - DRIFT_SLIDE_STEER * steer * k.driftDir) - k.slip) * DRIFT_ENTRY; // the back steps out
     }
     // Less grip at speed: fast karts must lift or drift through tight corners.
     const grip = (zone === 'ice' ? ICE_GRIP : 1) * v.grip * Math.min(1, Math.abs(k.speed) / 8) * (1 - under * Math.min(1, Math.abs(k.speed) / v.top));
@@ -224,7 +226,10 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   const p = track.project(k.x, k.z, k.i);
   const c = track.confine(p.s, p.lateral, k.route), lane = c.lane;
   const inGap = lane.route > 0 && track.branchGapAt(lane.route - 1, p.s); // over a hole in a branch road
-  const overDrop = (c.side !== 0 && lane.drop) || inGap; // off the side of a road with no walls, or into a hole: falling
+  // Gone off a ledge while it was a drop, and it comes down below LEDGE_MIN under you: still falling, not caught by its edge.
+  // (A kart held at an edge is never under its road, nor in the air a metre past it.)
+  const sunk = c.side !== 0 && lane.route > 0 && (k.y < p.y + lane.dy - 1 || (k.air && Math.abs(p.lateral - c.lateral) > 1));
+  const overDrop = (c.side !== 0 && (lane.drop || sunk)) || inGap; // off the side of a road with no walls, or into a hole: falling
   if (c.side !== 0 && !overDrop && Math.abs(p.lateral - c.lateral) > 5) return respawn(k, track);
   k.i = p.i; k.s = p.s; k.lateral = p.lateral; k.route = lane.route;
   k.walled = false;
@@ -281,6 +286,8 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
       if (k.tricked) { k.tricked = false; k.trickLanded = true; chainBoost(k, TRICK_BOOST); }
     }
   }
+  // Off a ledge (or into a hole in one) onto the ground drawn under it: put back, before you sink into it.
+  if (overDrop && (lane.drop || sunk) && !lane.lava && k.y <= p.y + ledgeFloor(lane.dy)) return respawn(k, track, DROP_BACK);
   if (k.y < road - (overDrop ? 7 : 10)) {
     if (overDrop && lane.lava) return lavaRespawn(k, track);
     return respawn(k, track, overDrop ? DROP_BACK : 0);

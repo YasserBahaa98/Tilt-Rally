@@ -27,8 +27,8 @@ interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE
  *  easing in over the drift's first 0.4 s like the drift's own turn. Visual only: the sim's heading is the path. */
 export function driftYaw(driftDir: number, driftCharge: number, steer: number): number {
   if (driftDir === 0) return 0;
-  const into = clamp(steer * driftDir, 0, 1);
-  return -driftDir * (0.3 + 0.15 * into) * Math.min(1, driftCharge / 0.4);
+  const s = clamp(steer * driftDir, -1, 1); // +1 into the drift, -1 out: the angle follows the steer both ways
+  return -driftDir * (0.3 + 0.2 * s) * Math.min(1, driftCharge / 0.4);
 }
 
 /** The race number on a seat's kart: phones 1-6, keyboards K1/K2, dummies 7 and up. */

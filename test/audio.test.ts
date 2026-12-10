@@ -28,3 +28,12 @@ test('before the first click there is no audio context and race audio is a silen
   assert.doesNotThrow(() => ra.update(race, [{ t: 'go' }, { t: 'pickup', seat: 1 }], 1 / 60));
   assert.doesNotThrow(() => ra.stop());
 });
+
+test('wind: a soft low rush, not a sandy hiss, and shared out across karts like the engines', async () => {
+  const { windParams } = await import('../src/audio/sfx.ts');
+  assert.equal(windParams(0.3, 1).gain, 0, 'silent at low speed');
+  const one = windParams(1, 1), six = windParams(1, 6);
+  assert.ok(one.freq <= 900, `low-passed under 900 Hz at top speed, got ${one.freq}`);
+  assert.ok(windParams(1.3, 1).freq <= 900, 'still low on a boost');
+  assert.ok(Math.abs(six.gain - one.gain / Math.sqrt(6)) < 1e-9, 'six karts together are no louder than the engines allow');
+});

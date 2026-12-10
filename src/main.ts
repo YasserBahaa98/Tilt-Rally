@@ -24,7 +24,7 @@ import { mountHud, type SeatStatus } from './render/hud.ts';
 import { buildKarts, raceNumber } from './render/karts.ts';
 import { layout } from './render/layout.ts';
 import { Post, SAT, SAT_FINAL } from './render/post.ts';
-import { Governor, STEPS, type Step } from './render/quality.ts';
+import { Governor, pixelRatio, renderScale, STEPS, type Step } from './render/quality.ts';
 import { Stage, displayKart, podiumBlocks, type DisplayKart } from './render/showroom.ts';
 import { speedAmount } from './render/speed.ts';
 import { LOOK } from './render/style.ts';
@@ -49,7 +49,6 @@ const remote = new ThreeRemote({
 const phoneSound: boolean[] = (() => { try { const v = JSON.parse(localStorage.getItem('tilt.phoneSound') ?? '[]'); return Array.from({ length: 6 }, (_, i) => v[i] !== false); } catch { return Array(6).fill(true); } })();
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
 renderer.setScissorTest(true);
 renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
@@ -508,8 +507,9 @@ function frame(now: number) {
   const dt = Math.max(0, Math.min(now - last, 250)) / 1000;
   last = now;
   const w = innerWidth, h = innerHeight, time = now / 1000;
-  if (size !== `${w}x${h}`) { renderer.setSize(w, h); size = `${w}x${h}`; }
-  post.setSize(w, h, scaleParam ?? step.scale);
+  const pr = pixelRatio(devicePixelRatio, w, h);
+  if (size !== `${w}x${h}x${pr}`) { renderer.setPixelRatio(pr); renderer.setSize(w, h); size = `${w}x${h}x${pr}`; }
+  post.setSize(w, h, renderScale(step, pr, scaleParam)); // sharper on a high-DPI screen at High only
   post.begin();
   renderer.info.reset();
   menuTilt(now);

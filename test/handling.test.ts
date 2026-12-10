@@ -154,7 +154,8 @@ test('a drifting kart swings tail-out: none at the press, 17° neutral and 26° 
   assert.equal(Math.abs(driftYaw(1, 0, 0)), 0);
   assert.equal(driftYaw(0, 2, 1), 0);
   assert.ok(Math.abs(deg(driftYaw(1, 0.4, 0)) - 17.2) < 0.5);
-  assert.ok(Math.abs(deg(driftYaw(-1, 1, -1)) - 25.8) < 0.5);
+  assert.ok(Math.abs(deg(driftYaw(-1, 1, -1)) - 28.6) < 0.5);
+  assert.ok(Math.abs(deg(driftYaw(1, 1, -1)) - 5.7) < 0.5, 'steering out of the drift straightens the kart');
   assert.ok(driftYaw(1, 1, 0) < 0 && driftYaw(-1, 1, 0) > 0, 'a right drift turns the nose right (heading down)');
 });
 

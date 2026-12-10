@@ -16,7 +16,7 @@ function drifting() {
   const scene = new THREE.Group(), fx = buildFx(scene, 1, [RED]);
   const k = race.racers[0].k;
   const step = (n: number) => { for (let t = 0; t < n; t++) { race.tick++; k.x += 0.3; fx.update(race, [{ ...k }], 1, 1 / 60, race.tick / 60, []); } };
-  return { race, scene, k, step };
+  return { race, scene, k, step, fx };
 }
 
 test('drift marks: drifting lays tyre marks on the road, tinted with the player colour', () => {
@@ -65,4 +65,26 @@ test('boost flames: a one-pipe vehicle leaves no lit flame parked at the world o
   assert.equal(s.length(), 0, 'the spare slot is hidden');
   flames.getMatrixAt(0, m); s.setFromMatrixScale(m);
   assert.ok(s.length() > 0, 'the real pipe still flames');
+});
+
+test('EMP ring (v2.3 rev 2): its centre follows the user\'s kart for the whole blast, flat on the ground', () => {
+  const { race, scene, k, fx } = drifting();
+  const ringOf = () => scene.children.find((c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.RingGeometry && c.visible) as THREE.Mesh | undefined;
+  assert.equal(ringOf(), undefined, 'no ring before an EMP');
+  fx.update(race, [{ ...k }], 1, 1 / 60, 0, [{ t: 'emp', seat: 1 } as never]);
+  const ring = ringOf();
+  assert.ok(ring, 'a ring appears when an EMP is fired');
+  const x0 = k.x;
+  let worst = 0;
+  for (let n = 0; n < 30; n++) { // 0.5 s at 60 m/s, the kart drawn between its last two ticks
+    race.tick++;
+    const prev = { ...k }; k.x += 1;
+    fx.update(race, [prev], 0.5, 1 / 60, 0, []);
+    worst = Math.max(worst, Math.hypot(ring.position.x - (prev.x + 0.5), ring.position.z - k.z));
+  }
+  assert.ok(worst < 1e-6, `the centre stays on the kart, off by ${worst} m`);
+  assert.ok(ring.position.x - x0 > 25, 'and the kart really did move');
+  assert.ok(Math.abs(ring.position.y - (k.y + 0.15)) < 1e-6, 'flat on the ground at the kart');
+  for (let n = 0; n < 10; n++) fx.update(race, [{ ...k }], 1, 1 / 60, 0, []);
+  assert.equal(ringOf(), undefined, 'gone after EMP_RING (0.6 s)');
 });

@@ -111,21 +111,30 @@ export function screechVoice(a: AudioEngine, pan: number): { set(on: boolean, ti
   };
 }
 
-/** Wind past the karts: low-passed noise whose level and brightness follow speed (0..1.3 of top). One per kart, panned. */
-export function windVoice(a: AudioEngine, pan: number): { set(speed01: number): void; stop(): void } | null {
+/**
+ * Wind past a kart from its speed (share of top, up to 1.3 on a boost): a soft low rush. Low-passed under 900 Hz:
+ * a mid-band hiss (it was 350-1450 Hz) sounded like tyres on sand. Shared out across karts like the engines.
+ */
+export function windParams(speed01: number, karts: number): { gain: number; freq: number } {
+  const x = Math.min(1.3, Math.max(0, speed01 - 0.35) / 0.65); // silent at low speed, rising past a third of top
+  return { gain: Math.min(0.06, 0.045 * x * x) / Math.sqrt(Math.max(1, karts)), freq: Math.min(900, 250 + 500 * x) };
+}
+
+/** Wind past the karts: low-passed noise (windParams). One per kart, panned. */
+export function windVoice(a: AudioEngine, pan: number): { set(speed01: number, karts: number): void; stop(): void } | null {
   const ctx = a.ctx, dest = out(a, pan, a.beds), buf = a.noise();
   if (!ctx || !dest || !buf) return null;
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   src.buffer = buf; src.loop = true;
-  f.type = 'bandpass'; f.Q.value = 0.6; f.frequency.value = 400;
+  f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = 250;
   g.gain.value = 0;
   src.connect(f); f.connect(g); g.connect(dest);
   src.start();
   return {
-    set(v) {
-      const t = ctx.currentTime, x = Math.max(0, v - 0.35) / 0.65; // silent at low speed, rising past a third of top
-      g.gain.setTargetAtTime(Math.min(0.09, 0.07 * x * x), t, 0.15);
-      f.frequency.setTargetAtTime(350 + 1100 * Math.min(1.3, x), t, 0.15);
+    set(v, karts) {
+      const t = ctx.currentTime, p = windParams(v, karts);
+      g.gain.setTargetAtTime(p.gain, t, 0.15);
+      f.frequency.setTargetAtTime(p.freq, t, 0.15);
     },
     stop() { g.gain.setTargetAtTime(0, ctx.currentTime, 0.05); src.stop(ctx.currentTime + 0.3); },
   };

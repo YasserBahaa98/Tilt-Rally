@@ -52,7 +52,7 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
         const k = r.k;
         engines[i]?.set(engineParams(engineSpeed(r, race.tick), VEHICLES[r.vehicle].top, k.boost > 0, kartCount));
         screeches[i]?.set(k.driftDir !== 0 && !k.air, driftTier(k.driftCharge));
-        winds[i]?.set(Math.abs(k.speed) / VEHICLES[r.vehicle].top);
+        winds[i]?.set(Math.abs(k.speed) / VEHICLES[r.vehicle].top, kartCount);
         // Through a row of item capsules at speed: they flash past.
         const s0 = lastS[i] ?? k.s;
         if (k.speed > 25 && k.s > s0 && k.s - s0 < 10) for (const f of race.track.def.itemRows) { const rs = f * race.track.length; if (s0 < rs && k.s >= rs) SFX.whoosh(a, panFor(i)); }
