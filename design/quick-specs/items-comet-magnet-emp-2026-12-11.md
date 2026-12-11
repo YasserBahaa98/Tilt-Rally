@@ -64,3 +64,41 @@ Shields now block hits and Power Surge. Odds: middle Nitro 3->4, Orb 3->4; last 
 ## GDD Update Required?
 
 Yes: `design/game-brief.md` Features line "8 position-weighted items" lists the names; swap EMP for Comet Ride.
+
+## Revision 1 (owner playtest, 2026-12-11, same day)
+
+Owner: the Magnet does nothing in last place with nobody near; the Comet Ride is too rare, and a lap down it
+left them still a lap down. Replaces sections 1 (ride length, odds) and 2 above:
+
+- **Magnet removed** (item, odds, pull, effects, sound, icon). Item set: Nitro, Bounce Orb, Sticky Mine,
+  Homing Drone, Shield, Power Surge, Comet Ride.
+- **Comet Ride goes to a place, not for a time.** Target place = max(2, ceil(players / 2)): 6 -> 3rd,
+  5 -> 3rd, 4 -> 2nd, 3 -> 2nd, 2 -> 2nd (closes to the leader). The ride ends once the rider is in the target
+  place or better and `COMET_PAST` (8) m ahead of the kart that held it, or `COMET_CAP` m behind the leader,
+  whichever comes first (never past the leader); never over a pit or lava. Safety: `COMET_MAX` (8) s.
+- **Speed**: each tick, `max(COMET_SPEED x top, metres to the goal / seconds left)`, seconds left counted from
+  `COMET_MAX`, so a kart a lap down still gets there in time.
+- **Odds**: last place or about to be lapped: `COMET_BASE` (3) + 1 per `COMET_WEIGHT_SECS` (8) s behind, up to
+  `COMET_WEIGHT_MAX` (6). About 21% close behind, 34% far behind in the last third.
+
+Acceptance: 6 players, rider last and a lap down: the ride ends with the rider 3rd (4 players: 2nd), in
+under 8 s, never falling, never passing the leader.
+
+## Revision 2 (owner, 2026-12-11, same day)
+
+Owner: not always 2nd; leave the player challenging again, the place depending on the gaps. Replaces the place rule
+in revision 1: the ride ends `COMET_CONTEND` (2.5) s of the rider's top speed behind the leader, or `COMET_PAST` m past
+the kart in place max(2, ceil(2/3 x players)) (6 -> 4th, 4 -> 3rd, 3 -> 2nd) if that is further on; never closer than
+`COMET_CAP` m to the leader; at most `COMET_MAX` s. A spread field leaves you 2nd, a bunched one 3rd or 4th but right
+on the leaders. Speed and odds as revision 1.
+
+## Revision 3 (owner, 2026-12-11, same day)
+
+- **Boosts drive you on without Gas**: any boost (Nitro, pads, drift sparks, start, tricks, slingshot) accelerates the
+  kart as if Gas were held, unless braking (or the phone is lost). Before, a boost with Gas let go did nothing while
+  its flames still showed.
+- **Fewer triple Nitros**: last third Nitro 5 -> 4 (with the Magnet gone it had become 43% of last-third rolls; now
+  24-30% beside the Comet Ride).
+- **Comet Ride fixes** (found in a 4-player screenshot): it leaves the kart at its normal top speed (it had kept the
+  ride's speed and driven past the leader), and it can only be rolled when more than `COMET_CONTEND` s behind the
+  leader (closer, it has nowhere to take you).

@@ -22,7 +22,6 @@ export const ITEM_ICON: Record<ItemKind, string> = {
   drone: '<svg viewBox="0 0 64 64"><g stroke="#1d1b2e" stroke-width="4" stroke-linecap="round"><path d="M10 16h18M36 16h18M19 16v10M45 16v10"/><rect x="14" y="24" width="36" height="24" rx="12" fill="#ff9f1c"/></g><rect x="22" y="30" width="20" height="10" rx="5" fill="#12202f"/><circle cx="28" cy="35" r="2.5" fill="#5ff2ff"/><circle cx="36" cy="35" r="2.5" fill="#5ff2ff"/></svg>',
   shield: '<svg viewBox="0 0 64 64"><path d="M32 6l22 8v16c0 14-10 24-22 28C20 54 10 44 10 30V14z" fill="#4cc9f0" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/><path d="M32 14l14 5v11c0 9-6 16-14 19z" fill="#c8f7ff"/></svg>',
   comet: '<svg viewBox="0 0 64 64"><path d="M6 50L30 22l12 12z" fill="#ff7a1a" opacity="0.8"/><path d="M14 56L34 30l6 6z" fill="#ffd24d" opacity="0.9"/><circle cx="42" cy="22" r="14" fill="#ffd24d" stroke="#1d1b2e" stroke-width="4"/><circle cx="46" cy="18" r="5" fill="#fff6d6"/></svg>',
-  magnet: '<svg viewBox="0 0 64 64"><path d="M14 10h12v24a6 6 0 0 0 12 0V10h12v24a18 18 0 0 1-36 0z" fill="#e53b2c" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/><path d="M14 10h12v8H14zM38 10h12v8H38z" fill="#e6ecf5" stroke="#1d1b2e" stroke-width="4"/></svg>',
   surge: '<svg viewBox="0 0 64 64"><path d="M38 4L14 36h14l-4 24 26-34H36z" fill="#ffe14d" stroke="#1d1b2e" stroke-width="4" stroke-linejoin="round"/></svg>',
 };
 const KINDS = Object.keys(ITEM_ICON) as ItemKind[];
