@@ -3,6 +3,7 @@
 import { autopilot, branchPick } from './input.ts';
 import { BOX_RESPAWN, COMET_CAP, COMET_CONTEND, COMET_FASTEST, COMET_GUARD, COMET_MAX, COMET_PAST, COMET_SPEED, SURGE, bucket, cometPlace, cometWeight, fire, hitKart, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
 import { DRAFT_ON, DT, LOST, NEUTRAL, chainBoost, driftTier, rideComet, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
+import { DROP_EVERY, DROP_FLY, DROP_KEEP, DROP_STAGGER, dropSpot, underDrop, type Drop } from './drops.ts';
 import { makeRng } from './rng.ts';
 import { hazardAt, type Track } from './track.ts';
 import { VEHICLES, type VehicleId } from './vehicles.ts';
@@ -42,7 +43,8 @@ export type RaceEvent =
   | { t: 'start'; seat: number; perfect?: boolean } // a start boost (perfect: in the sweet spot)
   | { t: 'draft'; seat: number } // caught a slipstream
   | { t: 'trick'; seat: number } // landed a jump trick
-  | { t: 'near'; seat: number }; // a near miss (a shot or a hazard, just missed)
+  | { t: 'near'; seat: number } // a near miss (a shot or a hazard, just missed)
+  | { t: 'drop'; x: number; y: number; z: number }; // a sky drop landed here (final lap)
 
 /** The start (owner, 2026-12-11): six seconds from the moment the race loads, the camera's intro swoop running inside them. */
 export const INTRO = 120; // ticks: the swoop in behind the kart
@@ -83,6 +85,10 @@ export class Race {
   boxes: Box[];
   events: RaceEvent[] = [];
   private rng: () => number;
+  /** Sky drops on the final lap (see drops.ts): falling, and landed ones kept a moment for their splash. */
+  drops: Drop[] = [];
+  private dropRng: () => number;
+  private dropId = 0;
   private firstFinish: number | null = null;
   /** The first two finishers crossed within PHOTO_TICKS: their seats and finish ticks. */
   photo: { seats: [number, number]; ticks: [number, number] } | null = null;
@@ -93,6 +99,7 @@ export class Race {
     this.track = track;
     this.laps = laps;
     this.rng = makeRng(seed);
+    this.dropRng = makeRng((seed ^ 0x5eed) >>> 0); // its own stream: item rolls stay as they were
     this.boxes = placeBoxes(track);
     // Grid: two columns 3 m apart, rows 6 m apart, behind the line.
     this.racers = entries.map((e, n) => {
@@ -215,9 +222,37 @@ export class Race {
       }
     }
 
+    this.skyDrops();
+
     // Everyone in: run on a moment (karts on autopilot) so the last over the line sees their place.
     const allIn = this.racers.every((r) => r.finish !== null && this.tick - r.finish >= FINISH_HOLD);
     if (allIn || (this.firstFinish !== null && this.tick - this.firstFinish >= FINISH_GRACE)) this.phase = 'done';
+  }
+
+  /** The final lap is on once the leader starts it (never in a one-lap race). */
+  get finalLap(): boolean { return this.laps > 1 && this.phase === 'racing' && this.racers.some((r) => r.lap >= this.laps - 1); }
+
+  /** Final lap: drop things onto the road ahead of each kart still racing; a kart on the mark when one lands spins out. */
+  private skyDrops() {
+    const t = this.tick;
+    for (const d of this.drops) {
+      if (d.land !== t) continue;
+      this.events.push({ t: 'drop', x: d.x, y: d.y, z: d.z });
+      for (const r of this.racers) {
+        const k = r.k;
+        if (r.finish !== null || k.comet > 0 || !underDrop(d, k)) continue;
+        const shielded = k.shield > 0;
+        if (hitKart(k)) this.events.push({ t: 'hit', seat: r.seat, by: -1 });
+        else if (shielded && k.shield === 0) this.events.push({ t: 'block', seat: r.seat, by: -1 }); // a shield took it
+      }
+    }
+    this.drops = this.drops.filter((d) => t - d.land < DROP_KEEP);
+    if (!this.finalLap) return;
+    this.racers.forEach((r, i) => {
+      if (r.finish !== null || r.k.comet > 0 || (t + i * DROP_STAGGER) % DROP_EVERY !== 0) return;
+      const u = this.dropRng(), v = this.dropRng(), spot = dropSpot(this.track, r.k, u, v);
+      if (spot) this.drops.push({ id: this.dropId++, ...spot, spawn: t, land: t + DROP_FLY });
+    });
   }
 
   private near(r: Racer) {
