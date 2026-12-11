@@ -6,6 +6,10 @@ import { knob } from './knobs.ts';
 
 let ramp: THREE.DataTexture | null = null;
 
+/** The one time uniform every moving world detail reads (palms, sea, lava, terrain foam, snow, city windows):
+ *  set once a frame by World.update. */
+export const WORLD_TIME = { value: 0 };
+
 /** A soft 4-band light ramp for MeshToonMaterial (shadow, mid, lit, highlight). */
 export function toonRamp(): THREE.DataTexture {
   if (ramp) return ramp;

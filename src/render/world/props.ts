@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
 import { branchMouth, type Sample, type Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox, shade } from '../geo.ts';
-import { TOON, outlineProp, toon, instancedMaterial } from '../style.ts';
+import { TOON, WORLD_TIME, outlineProp, toon, instancedMaterial } from '../style.ts';
 import { SEA_Y, type Ground } from './ground.ts';
 
 type Q = 'low' | 'high';
@@ -444,7 +444,7 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
 export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q) {
   const group = new THREE.Group();
   const { rnd, L, wall, spot, clear, dense, instanced, mat, fences, arch, blocks } = propKit(track, ground, quality, group);
-  const time = { value: 0 };
+  const time = WORLD_TIME;
 
   // Palms and bushes, dense by the road, thinning out with distance.
   const palms: THREE.Matrix4[] = [], bushes: THREE.Matrix4[] = [], bushCol: THREE.Color[] = [], rocks: THREE.Matrix4[] = [];
@@ -521,7 +521,6 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   return {
     group,
     update(t: number) {
-      time.value = t;
       boat.position.y = boatAt.y + Math.sin(t * 1.3) * 0.25;
       boat.rotation.set(Math.sin(t * 1.1) * 0.06, pier.rotation.y + 0.4, Math.sin(t * 0.9) * 0.08);
       for (const b of boats) {

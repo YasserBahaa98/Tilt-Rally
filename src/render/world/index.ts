@@ -6,7 +6,7 @@ import type { Track } from '../../sim/track.ts';
 import { coastScenery } from '../../tracks/coast.ts';
 import { disposeTree } from '../dispose.ts';
 import { knob } from '../knobs.ts';
-import { LOOK, paintSky } from '../style.ts';
+import { LOOK, WORLD_TIME, paintSky } from '../style.ts';
 import { AO, bakeWorld } from './ao.ts';
 import { buildCapsules } from './capsules.ts';
 import { buildGround } from './ground.ts';
@@ -63,6 +63,7 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
     /** The course's colour grade, for the post pass. */
     grade: theme.grade,
     update(race: Race | null, time: number) {
+      WORLD_TIME.value = time;
       sky.update(time);
       ground.update(time);
       props.update(time);

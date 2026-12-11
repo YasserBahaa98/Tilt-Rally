@@ -2,7 +2,7 @@
 // (sand by the sea, grass and hills inland, sea bed under the water) and the animated sea.
 import * as THREE from 'three';
 import { branchMouth, LEDGE_DROP, LEDGE_MIN, type Track } from '../../sim/track.ts';
-import { LOOK, TOON, toon } from '../style.ts';
+import { LOOK, TOON, WORLD_TIME, toon } from '../style.ts';
 import { TEX, kerbOf } from '../textures.ts';
 import type { GroundTheme } from './theme.ts';
 
@@ -36,7 +36,7 @@ function nearest(track: Track, x: number, z: number, hugs: Hug[] = []): { d: num
 /** Terrain material: toon shading, sand and grass mixed by a per-vertex weight, world-space tiling, wet sand and foam at the waterline. */
 function terrainMaterial(theme: GroundTheme): THREE.MeshToonMaterial & { userData: { time: { value: number } } } {
   const m = toon({ color: 0xffffff }) as THREE.MeshToonMaterial & { userData: { time: { value: number } } };
-  const time = { value: 0 };
+  const time = WORLD_TIME;
   m.userData.time = time;
   m.onBeforeCompile = (s) => {
     s.uniforms.sandMap = { value: theme.a() };
@@ -365,6 +365,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
 
   // The liquid: a big plane to the horizon on its side (sea, or a lava lake).
   const sea = seaMaterial(), lava = lavaMaterial();
+  sea.uniforms.time = lava.uniforms.time = WORLD_TIME;
   if (theme.liquid) {
     const liquid = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), theme.liquid === 'sea' ? sea : lava);
     liquid.position.set(seaX + 20 - 3000, SEA_Y, (box.min.z + box.max.z) / 2);
@@ -598,7 +599,6 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
         bubbles!.setMatrixAt(i, bm.matrix);
       });
       if (bubbles) bubbles.instanceMatrix.needsUpdate = true;
-      terrainMat.userData.time.value = time; sea.uniforms.time.value = time; lava.uniforms.time.value = time;
       sea.uniforms.flatSea.value = LOOK.flatSea ? 1 : 0;
       beltTex.offset.y = -time * 1.6; // belts run along the track
     },
