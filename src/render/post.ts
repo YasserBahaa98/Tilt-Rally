@@ -11,9 +11,9 @@ const MAX_VIEWS = 6;
 export const SAT = 1, SAT_FINAL = 1.18; // multiplies the course's own saturation: normal, and on the final lap (stronger colours)
 const quadVert = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
-// SMAA costs ~3 ms a frame on the UHD 770 whatever the view count; past SMAA_VIEWS views the scene work leaves no room, so
-// High falls back to the composite's cheaper FXAA there (visual-quality plan step 3, cost limit < 1 ms at 6 players).
-const SMAA_THRESHOLD = 0.05, SMAA_SEARCH = 4, SMAA_VIEWS = 1;
+// SMAA on High at every view count: owner, 2026-12-12, "blurry" with more players next to solo (the FXAA fallback).
+// It costs ~3 ms a frame on the UHD 770 (6 players 21.5 -> 24.5 ms). The FXAA path stays for SMAA_VIEWS below MAX_VIEWS.
+const SMAA_THRESHOLD = 0.05, SMAA_SEARCH = 4, SMAA_VIEWS = MAX_VIEWS;
 
 // Bloom knee: with the float scene buffer only what is brighter than white glows (lamps, neon, lava, flames),
 // not lit snow or white paint. The 8-bit fallback clips at 1, so its knee sits just under white.
