@@ -18,6 +18,9 @@ const SCRAPE_SPEED = 10, SCRAPE_SPARKS = 2, PICKUP_POP = 0x5ff2ff;
 const SPARKS = [1, 1, 2, 3], SPARK_SIZE = [0.35, 0.5, 0.65, 0.8];
 const FLAME = 0xffb347, ORB = 0xff3db8, ORB_GLOW = 0xff5fd0; // flames from starts, tricks, pads and Nitro; a Bounce Orb is hostile pink, unlike the cyan capsules
 const SHAPE = { soft: 0, star: 1, square: 2 } as const;
+const SMOKE = 0x8a8796, DUST = 0xdedbe6, SAND = 0xe8cf98, HOT = 0xfff3c4, EMBER = 0xff7a1a;
+/** Lava embers: chance per kart per tick to try a spot 4-34 m ahead, kept if that spot is lava. */
+const EMBER_TRY = 0.5;
 type Shape = (typeof SHAPE)[keyof typeof SHAPE];
 
 /** Sprite atlas: soft blob, five-point star, square (for confetti), 64 px each. */
@@ -234,6 +237,10 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
         for (let n = 0; n < SPARKS[tier]; n++)
           emit(wx, k.y + 0.15, wz, rx * out * 3 + (Math.random() - 0.5) * 2 - fx * 3, 2 + Math.random() * 2.5, rz * out * 3 + (Math.random() - 0.5) * 2 - fz * 3,
             { color: TIER_COLORS[tier], life: 0.25 + Math.random() * 0.2, size: SPARK_SIZE[tier], shape: SHAPE.star, glow: true, grav: 12 });
+        if (tier > 0) // a white-hot core flicking out fast, and (tier 2+) a tiny ember that drops and bounces off
+          emit(wx, k.y + 0.12, wz, rx * out * 5 - fx * 5 + (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, rz * out * 5 - fz * 5 + (Math.random() - 0.5) * 2, { color: 0xffffff, life: 0.14, size: 0.3, shape: SHAPE.star, glow: true, grav: 10 });
+        if (tier > 1 && Math.random() < 0.5)
+          emit(wx, k.y + 0.2, wz, rx * out * 2 + (Math.random() - 0.5) * 3, 3 + Math.random() * 2, rz * out * 2 + (Math.random() - 0.5) * 3, { color: TIER_COLORS[tier], life: 0.6, size: 0.14, shape: SHAPE.square, glow: true, grav: 16, drag: 0.5 });
         if (tier > 0 && Math.random() < 0.35) // tyre smoke once the drift is charging
           emit(wx, k.y + 0.3, wz, -fx * 2 + (Math.random() - 0.5), 0.6, -fz * 2 + (Math.random() - 0.5), { color: 0xdedbe6, life: 0.5, size: 0.6, grow: 1.5, shape: SHAPE.soft, glow: false, drag: 3, grav: -0.5 });
       }
@@ -246,18 +253,33 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
     if (k.offroad && !k.air && Math.abs(k.speed) > 6 && Math.random() < 0.3)
       emit(k.x - fx * 1.1 + (Math.random() - 0.5), k.y + 0.3, k.z - fz * 1.1 + (Math.random() - 0.5), (Math.random() - 0.5) * 2 - fx * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2 - fz * 2,
         { color: 0xe8cf98, life: 0.6, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 2, grav: -0.5 });
-    if (wasAir[i] && !k.air)
-      for (let n = 0; n < 6; n++) {
-        const a = (n / 6) * Math.PI * 2;
-        emit(k.x + Math.cos(a) * 0.8, k.y + 0.2, k.z + Math.sin(a) * 0.8, Math.cos(a) * 4, 0.6, Math.sin(a) * 4, { color: 0xdedbe6, life: 0.45, size: 0.7, grow: 1.2, shape: SHAPE.soft, glow: false, drag: 4, grav: 0 });
+    if (wasAir[i] && !k.air) {
+      const dust = k.offroad ? SAND : DUST;
+      for (let n = 0; n < 10; n++) {
+        const a = (n / 10) * Math.PI * 2 + Math.random() * 0.3, v = 3.5 + Math.random() * 1.5;
+        emit(k.x + Math.cos(a) * 0.8, k.y + 0.2, k.z + Math.sin(a) * 0.8, Math.cos(a) * v, 0.5 + Math.random() * 0.6, Math.sin(a) * v, { color: dust, life: 0.5 + Math.random() * 0.2, size: 0.75, grow: 1.4, shape: SHAPE.soft, glow: false, drag: 4, grav: 0 });
       }
+      for (let n = 0; n < 4; n++)
+        emit(k.x, k.y + 0.2, k.z, (Math.random() - 0.5) * 5, 3 + Math.random() * 2, (Math.random() - 0.5) * 5, { color: dust, life: 0.5, size: 0.16, shape: SHAPE.square, glow: false, grav: 18 });
+    }
     wasAir[i] = k.air;
+    if (Math.random() < EMBER_TRY) {
+      const s = k.s + 4 + Math.random() * 30, l = (Math.random() - 0.5) * 2 * (race.track.wall + 4);
+      if (race.track.zoneAt(s, l) === 'lava') {
+        const p = race.track.at(s);
+        emit(p.x - p.tz * l, p.y + 0.2, p.z + p.tx * l, (Math.random() - 0.5) * 0.8, 1.2 + Math.random() * 1.5, (Math.random() - 0.5) * 0.8, { color: Math.random() < 0.6 ? EMBER : 0xffd23f, life: 1.2 + Math.random() * 0.8, size: 0.22, grow: -0.1, shape: SHAPE.soft, glow: true, grav: -0.6, drag: 0.4 });
+      }
+    }
     // The boost trail: soft glows in the player's colour, left hanging behind the kart.
     if (k.boost > 0 && race.tick % 2 === 0) emit(k.x - fx * 1.4, k.y + 0.45, k.z - fz * 1.4, -fx * 1.5, 0.2, -fz * 1.5, { color: colors[i] ?? FLAME, life: TRAIL_LIFE, size: TRAIL_SIZE, grow: -0.8, shape: SHAPE.soft, glow: true, grav: 0 });
     if (k.boost > 0)
       for (const e of exhaustsFor(r.vehicle)) {
         const [ox, oz] = kartOffset(e, k.heading), ex = k.x + ox, ez = k.z + oz;
         emit(ex - fx * 0.6, k.y + e.y, ez - fz * 0.6, -fx * 6 + (Math.random() - 0.5), 0.5, -fz * 6 + (Math.random() - 0.5), { color: flameColor[i], life: 0.18, size: 0.9, grow: -2, shape: SHAPE.soft, glow: true, grav: 0 });
+        if (race.tick % 3 === 0)
+          emit(ex - fx * 1.4, k.y + e.y + 0.1, ez - fz * 1.4, -fx * 2 + (Math.random() - 0.5), 1, -fz * 2 + (Math.random() - 0.5), { color: SMOKE, life: 0.55, size: 0.45, grow: 2, shape: SHAPE.soft, glow: false, drag: 2, grav: -1 });
+        if (Math.random() < 0.25)
+          emit(ex - fx * 0.8, k.y + e.y, ez - fz * 0.8, -fx * 8 + (Math.random() - 0.5) * 3, 1 + Math.random() * 2, -fz * 8 + (Math.random() - 0.5) * 3, { color: flameColor[i], life: 0.3, size: 0.18, shape: SHAPE.star, glow: true, grav: 6 });
       }
   }
 
@@ -307,7 +329,12 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
       for (const e of events) if (e.t === 'hit' || e.t === 'block') {
         const k = race.racers.find((r) => r.seat === e.seat)?.k;
         if (!k) continue;
-        if (e.t === 'hit') burst(k.x, k.y + 1, k.z, 12, 0xfff3c4, 7);
+        if (e.t === 'hit') {
+          burst(k.x, k.y + 1, k.z, 12, HOT, 7);
+          emit(k.x, k.y + 1, k.z, 0, 0.5, 0, { color: HOT, life: 0.2, size: 2.4, grow: 5, shape: SHAPE.soft, glow: true, grav: 0 });
+          for (let n = 0; n < 8; n++) { const a = (n / 8) * Math.PI * 2; emit(k.x, k.y + 0.8, k.z, Math.cos(a) * 3, 1 + Math.random(), Math.sin(a) * 3, { color: SMOKE, life: 0.7, size: 0.8, grow: 1.5, shape: SHAPE.soft, glow: false, drag: 3, grav: -0.8 }); }
+          for (let n = 0; n < 6; n++) emit(k.x, k.y + 1, k.z, (Math.random() - 0.5) * 8, 3 + Math.random() * 3, (Math.random() - 0.5) * 8, { color: EMBER, life: 0.6, size: 0.2, shape: SHAPE.square, glow: true, grav: 14 });
+        }
         else for (let n = 0; n < 16; n++) emit(k.x, k.y + 1, k.z, (Math.random() - 0.5) * 9, 2 + Math.random() * 4, (Math.random() - 0.5) * 9, { color: 0xbff4ff, life: 0.6, size: 0.3, shape: SHAPE.square, glow: true, grav: 9, drag: 1 });
       }
       // Grabbing an item: a quick pop of stars where you are.
