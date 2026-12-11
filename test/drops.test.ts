@@ -62,3 +62,13 @@ test('drops leave the item rolls alone: same seed, same boxes and items with or 
   assert.ok(b.drops.length > 0);
   assert.deepEqual(a.racers.map((x) => x.item), b.racers.map((x) => x.item));
 });
+
+test('drops land around where the kart will be at landing, so one held straight can be hit (owner, 2026-12-12)', () => {
+  const t = buildTrack(gearworks), speed = 30;
+  for (const s0 of [50, 300, 700]) {
+    const k = { s: s0, speed, lateral: 1, route: 0 } as any;
+    const mid = dropSpot(t, k, 0.5, 0.5)!, near = dropSpot(t, k, 0, 0)!, far = dropSpot(t, k, 1, 1)!;
+    assert.ok(Math.abs(mid.s - (s0 + speed * DROP_FLY / 60)) < 1e-6 && Math.abs(mid.lateral - 1) < 1e-9);
+    assert.ok(far.s - near.s <= 16 + 1e-6 && near.s > s0, `spread ${near.s}-${far.s}`);
+  }
+});

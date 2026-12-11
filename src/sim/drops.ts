@@ -11,8 +11,9 @@ export const DROP_FLY = 84;
 export const DROP_EVERY = 150, DROP_STAGGER = 25;
 /** Landing: karts within DROP_R m (across the ground) and 3 m up or down are hit. */
 export const DROP_R = 3;
-/** It lands 15-35 m past where the kart would be by then at its speed, near its line (±2 m). */
-export const DROP_AHEAD = 15, DROP_SPREAD = 20, DROP_SIDE = 2;
+/** It lands somewhere around where the kart will be by then at its speed: up to DROP_SPREAD m before or past that
+ *  spot and up to DROP_SIDE m either side of its line, so some hit and some miss (owner, 2026-12-12). */
+export const DROP_SPREAD = 8, DROP_SIDE = 4;
 /** Ticks a landed drop is kept (for its splash on screen). */
 export const DROP_KEEP = 54;
 
@@ -21,7 +22,7 @@ export interface Drop { id: number; x: number; y: number; z: number; s: number; 
 /** Where a drop aimed at kart k lands (u, v in 0-1), or null over a pit. Always on the main road, inside its edges. */
 export function dropSpot(track: Track, k: KartState, u: number, v: number): { x: number; y: number; z: number; s: number; lateral: number } | null {
   const L = track.length;
-  const s = (((k.s + Math.max(0, k.speed) * DROP_FLY / 60 + DROP_AHEAD + u * DROP_SPREAD) % L) + L) % L;
+  const s = (((k.s + Math.max(0, k.speed) * DROP_FLY / 60 + (u * 2 - 1) * DROP_SPREAD) % L) + L) % L;
   if (track.gapAt(s)) return null;
   const p = track.at(s), half = track.halfWidthAt(s) - 1;
   const lateral = Math.max(-half, Math.min(half, (k.route === 0 ? k.lateral : 0) + (v * 2 - 1) * DROP_SIDE));
