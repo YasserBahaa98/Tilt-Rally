@@ -15,6 +15,7 @@ import { buildGearProps } from './props-gear.ts';
 import { buildSnowProps } from './props-snow.ts';
 import { buildProps } from './props.ts';
 import { SUN_DIR, buildSky } from './sky.ts';
+import { castsShadow, sunShadows } from './shadows.ts';
 import { THEMES } from './theme.ts';
 
 export type World = ReturnType<typeof buildWorld>;
@@ -42,6 +43,12 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
   const hazards = buildHazards(track, root);
   root.add(sky.group, ground.group, props.group);
   scene.add(root);
+  // High: the sun casts hard toon shadows from props and hazards (karts are set in main) onto the ground. Low: none.
+  const shadows = quality === 'high' ? sunShadows(sun, root, theme.shadow) : null;
+  if (shadows) {
+    ground.group.traverse((o) => { o.receiveShadow = true; });
+    for (const g of root.children) if (g !== sky.group && g !== ground.group) g.traverse((o) => { if (castsShadow(o)) o.castShadow = true; });
+  }
 
   return {
     quality,
@@ -54,6 +61,8 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
       capsules.update(race, time);
       hazards.update(race, time);
     },
+    /** Once per frame, before the views: redraw sun shadows where these cameras look (High). */
+    shadowFrame(cameras: THREE.Camera[]) { shadows?.frame(cameras); },
     /** Before drawing a race view: fade hazards that stand between its camera and its kart. */
     fadeHazards: hazards.fade,
     dispose() {
