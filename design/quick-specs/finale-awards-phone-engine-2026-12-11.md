@@ -52,3 +52,12 @@ every course.
   Drops use their own random stream, so item rolls are unchanged. A thud plays on the TV when one lands.
 - **Per course:** Gearworks lava bombs, Coast cannonballs fired from a cartoon ship offshore, Snowglobe giant
   snowballs, Battery power sparks.
+
+## Revision 2 (owner playtest, 2026-12-12)
+
+**Tweak.** The drops never hit anyone: each landed 15-35 m past where its kart would be, so a kart at a steady speed was
+always short of the ring when it landed. Now each lands in a random spot around where the kart will be when it lands:
+up to 8 m before or past that spot (DROP_SPREAD) and up to 4 m either side of its line (DROP_SIDE), still on the road
+and never over a pit. Not aimed straight at the kart, so a player does not have to dodge every one: a kart that holds
+its line is hit by some and missed by others (CPU karts, which never dodge, are hit by about 15-40% of drops). Unit
+test: test/drops.test.ts.
