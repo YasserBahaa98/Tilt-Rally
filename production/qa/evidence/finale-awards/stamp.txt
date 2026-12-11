@@ -1,0 +1,7 @@
+Reviewed-Content-Hash: src/render/world/finale.ts dc3c608cf21586b390252d661f50850cf5597cfd
+Reviewed-Content-Hash: src/render/world/index.ts c84a07b7c3e06b1392196e1d267d7cb95eeb0f70
+Reviewed-Content-Hash: src/awards.ts f180834a391749ef2cce5c4a590809542bc768c0
+Reviewed-Content-Hash: src/screens.ts 6c62ec42c77f4745ebc671ad24a3eaa63ebfa991
+Reviewed-Content-Hash: src/main.ts 44cdc1223fb63a99a5668fe9fe370f5d5735104d
+Reviewed-Content-Hash: src/phone.ts 6a6154ff294999ac0ef6ff85c281ca9a7a605124
+Reviewed-Content-Hash: index.html 7d59bb3633d39a765804acf99cf84e51ceb527c0

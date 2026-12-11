@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLayout } from 'remote-core';
-import { LAYOUT, cueFor, makePhoneAudio } from '../src/phone.ts';
+import { HUM, LAYOUT, cueFor, makePhoneAudio, phoneHum } from '../src/phone.ts';
 
 test('the Tilt Rally layout passes the phone-side checks unchanged', () => {
   assert.deepEqual(parseLayout(LAYOUT), LAYOUT);
@@ -70,14 +70,28 @@ test('every phone sound fits a phone speaker: 300 Hz-5 kHz, never louder than 0.
   }
 });
 
-test('phones play no engine drone: a race sends no hum, and stop() silences every phone', () => {
-  const hums: [number, number][] = [];
-  const pa = makePhoneAudio({ sfx: () => {}, hum: (_s, f, g) => hums.push([f, g]) }, () => true);
-  const race = { laps: 3, shots: [], racers: [{ seat: 1, vehicle: 'buggy', place: 1, item: null, itemIn: 0, k: { driftDir: 0, driftCharge: 0, speed: 30, boost: 1, air: false, draft: 0 }, finish: null }] } as any;
-  for (let t = 0; t < 2000; t += 100) pa.update(race, [], t);
-  assert.equal(hums.length, 0);
+// Owner, 2026-12-11: a little of the car engine on the phones (spec finale-awards-phone-engine-2026-12-11.md).
+test('each phone hums its own engine, quietly, at most 5 times a second, and goes silent when that player finishes', () => {
+  const hums: [number, number, number][] = [];
+  const pa = makePhoneAudio({ sfx: () => {}, hum: (s, f, g) => hums.push([s, f, g]) }, () => true);
+  const k = { driftDir: 0, driftCharge: 0, speed: 5, boost: 0, air: false, draft: 0 };
+  const r = { seat: 1, vehicle: 'buggy', place: 1, item: null, itemIn: 0, k, finish: null as number | null };
+  const race = { laps: 3, tick: 9999, phase: 'racing', shots: [], racers: [r] } as any;
+  for (let t = 0; t < 1000; t += 16) { k.speed += 0.5; pa.update(race, [], t); }
+  assert.ok(hums.length >= 4 && hums.length <= 5, `sent ${hums.length} in 1 s`);
+  assert.ok(hums.every(([s, , g]) => s === 1 && g > 0 && g <= HUM.boostGain));
+  assert.ok(hums.at(-1)![1] > hums[0][1], 'pitch rises with speed');
+  r.finish = 100; pa.update(race, [], 1001);
+  assert.deepEqual(hums.at(-1), [1, 0, 0]);
+  const n = hums.length; pa.update(race, [], 1500); assert.equal(hums.length, n, 'stays silent');
   pa.stop();
-  assert.ok(hums.length > 0 && hums.every(([, g]) => g === 0));
+  assert.ok(hums.slice(n).every(([, , g]) => g === 0));
+});
+
+test('phone hum: louder and higher with speed, a lift when boosting, inside the package limits', () => {
+  const idle = phoneHum(0, false), top = phoneHum(1, false), boost = phoneHum(1, true);
+  assert.ok(idle.g < top.g && top.g < boost.g && boost.g <= 0.5);
+  assert.ok(idle.f < top.f && top.f < boost.f && boost.f <= 2000);
 });
 
 test('the attacker hears a hit land (or a shield take it); a Surge zap, shield breaks and slipstreams have their own sounds', () => {

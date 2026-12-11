@@ -6,6 +6,7 @@ import { COUNTDOWN, type Racer } from './sim/race.ts';
 import { VEHICLES, statBars } from './sim/vehicles.ts';
 import { COURSES } from './tracks/index.ts';
 import { fmtTime } from './render/hud.ts';
+import type { Award } from './awards.ts';
 import { CUP_POINTS, type Totals } from './cup.ts';
 import { buildTrack, type TrackDef } from './sim/track.ts';
 import { courseSvg } from './render/minimap.ts';
@@ -179,7 +180,7 @@ function lengthOf(points: [number, number, number][]): number {
 }
 
 /** cup: during a cup, the race number, running totals and overall order (the final shows the cup podium). */
-export function mountResults(root: HTMLElement, colors: string[], cup?: { race: number; of: number; totals: Totals; order: number[]; final: boolean }) {
+export function mountResults(root: HTMLElement, colors: string[], cup?: { race: number; of: number; totals: Totals; order: number[]; final: boolean; awards?: Map<number, Award> }) {
   const box = el('div', 'screen results');
   const stage = el('div', 'stage podium');
   const list = el('div', 'standings');
@@ -210,6 +211,9 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
           row.style.setProperty('--c', seatColor(seat, colors));
           row.style.setProperty('--i', String(cup.order.length - 1 - i));
           row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(seat)), el('span', 'veh', `+${earned.get(seat) ?? 0}`), el('span', 'time chunky', `${cup.totals[seat] ?? 0} pts`));
+          // The final: everyone's award card (spec finale-awards-phone-engine-2026-12-11.md).
+          const a = cup.awards?.get(seat);
+          if (a) { const card = el('span', 'award'); card.append(el('b', 'chunky', a.title), el('span', '', a.line)); row.append(card); }
           return row;
         }));
         hint.textContent = !canLeave ? '' : cup.final ? 'Press Gas or click to go back to the garage' : 'Press Gas or click for the next course';
