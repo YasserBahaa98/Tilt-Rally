@@ -7,6 +7,7 @@ import { coastScenery } from '../../tracks/coast.ts';
 import { disposeTree } from '../dispose.ts';
 import { knob } from '../knobs.ts';
 import { LOOK } from '../style.ts';
+import { AO, bakeWorld } from './ao.ts';
 import { buildCapsules } from './capsules.ts';
 import { buildGround } from './ground.ts';
 import { buildHazards } from './hazards.ts';
@@ -39,6 +40,10 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
     : theme.id === 'snowglobe' ? buildSnowProps(track, ground, quality)
     : theme.id === 'gearworks' ? buildGearProps(track, ground, quality)
     : buildProps(track, ground, { ...coastScenery, seaX: theme.ground.liquidX }, quality);
+  // Corner darkening, worked out once now (both qualities: nothing runs per frame).
+  const t0 = performance.now();
+  bakeWorld(props.group, ground.surface, (x, z, r) => ground.shadeUnder(x, z, r, AO.patch));
+  const aoMs = performance.now() - t0;
   const capsules = buildCapsules(root);
   const hazards = buildHazards(track, root);
   root.add(sky.group, ground.group, props.group);
@@ -52,6 +57,8 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
 
   return {
     quality,
+    /** How long the corner-darkening bake took (ms), for the load-time check. */
+    aoMs,
     /** The course's colour grade, for the post pass. */
     grade: theme.grade,
     update(race: Race | null, time: number) {

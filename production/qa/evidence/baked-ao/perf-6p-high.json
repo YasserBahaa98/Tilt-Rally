@@ -1,0 +1,67 @@
+{
+  "setup": "as sun-shadows: UHD 770, uncapped, 1080p dpr 1, 6 autopilot karts, High; base = v2 after step 1, run alternately",
+  "bakeMs": {
+    "coast": 15.4,
+    "gearworks": 17.2,
+    "snowglobe": 10,
+    "battery": 5.1
+  },
+  "results": {
+    "coast": {
+      "base": {
+        "avg": 22.97,
+        "p99": 36,
+        "max": 47.1
+      },
+      "ao": {
+        "avg": 23.47,
+        "p99": 35.9,
+        "max": 47.5,
+        "over80": 0
+      },
+      "change": "2.2%"
+    },
+    "gearworks": {
+      "base": {
+        "avg": 21.98,
+        "p99": 36.2,
+        "max": 41.6
+      },
+      "ao": {
+        "avg": 22.13,
+        "p99": 35.2,
+        "max": 46.1,
+        "over80": 0
+      },
+      "change": "0.7%"
+    },
+    "snowglobe": {
+      "base": {
+        "avg": 23.16,
+        "p99": 35.4,
+        "max": 49.2
+      },
+      "ao": {
+        "avg": 23.09,
+        "p99": 35.8,
+        "max": 43.2,
+        "over80": 0
+      },
+      "change": "-0.3%"
+    },
+    "battery": {
+      "base": {
+        "avg": 22.96,
+        "p99": 34.3,
+        "max": 45.7
+      },
+      "ao": {
+        "avg": 22.77,
+        "p99": 35.7,
+        "max": 49.5,
+        "over80": 0
+      },
+      "change": "-0.8%"
+    }
+  }
+}

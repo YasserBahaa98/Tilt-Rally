@@ -753,5 +753,5 @@ if (params.has('tune')) void import('./dev/tune.ts').then((m) => m.mountTune(ren
 // Dev hooks (dev server, or ?dev / ?stats for measuring a build): drive frames from scripts.
 if (import.meta.env.DEV || params.has('dev') || params.has('stats')) {
   Object.assign(window, { remote, frame, keys, renderer, scene, audio, music, act });
-  Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams }, qualityStep: { get: () => governor.step } });
+  Object.defineProperties(window, { race: { get: () => race }, lobby: { get: () => lobby }, mode: { get: () => mode }, cams: { get: () => cams }, world: { get: () => world }, qualityStep: { get: () => governor.step } });
 }
