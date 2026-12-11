@@ -37,9 +37,9 @@ const SHINE = `
     vec3 R = (vec4(reflect(-V, normal), 0.0) * viewMatrix).xyz; // view to world (rotation only)
     vec3 sky = R.y > 0.0 ? mix(skyHorizon, skyTop, sqrt(R.y)) : mix(skyHorizon, skyGround, min(1.0, sqrt(-R.y) * 2.0));
     float k = vGloss * glossK;
-    outgoingLight += sky * (0.05 + 0.3 * pow(1.0 - max(dot(normal, V), 0.0), 3.0)) * k;
+    outgoingLight += sky * (0.08 + 0.45 * pow(1.0 - max(dot(normal, V), 0.0), 3.0)) * k;
     #if NUM_DIR_LIGHTS > 0
-      outgoingLight += vec3(0.5) * smoothstep(0.955, 0.962, dot(normal, normalize(directionalLights[0].direction + V))) * k;
+      outgoingLight += vec3(0.6) * smoothstep(0.93, 0.94, dot(normal, normalize(directionalLights[0].direction + V))) * k;
     #endif
   }
 `;
