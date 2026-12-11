@@ -59,14 +59,13 @@ let menu: Menu = { track: 0, laps: 3 };
 let course = COURSES[0];
 let track: Track = buildTrack(course.def!);
 
-// Quality: Auto starts on High and steps down by itself if race frames run slow; High and Low hold.
-// The choice is kept in Settings (?quality=low|high overrides it for this visit).
+// Quality: set in Settings and held, never changed by itself (owner, 2026-12-11). High unless Low was picked
+// (an old saved Auto reads as High). ?quality=low|high overrides it for this visit.
 const forced = params.get('quality');
 const saved = (() => { try { return localStorage.getItem('tilt.quality'); } catch { return null; } })();
-let qualityPref: QualityPref = forced === 'low' || forced === 'high' ? forced : saved === 'low' || saved === 'high' ? saved : 'auto';
-const makeGovernor = (p: QualityPref) => new Governor(p === 'low' ? 1 : 0, p !== 'auto');
+let qualityPref: QualityPref = forced === 'low' || forced === 'high' ? forced : saved === 'low' ? 'low' : 'high';
+const makeGovernor = (p: QualityPref) => new Governor(p === 'low' ? 1 : 0, true);
 let governor = makeGovernor(qualityPref);
-let crowdDrop = false; // Auto dropped to Low only because 5-6 players are racing
 let step = STEPS[governor.step];
 let world = buildWorld(track, scene, step.quality);
 const post = new Post(renderer, step.quality);
@@ -230,7 +229,6 @@ function setQuality(p: QualityPref) {
   qualityPref = p;
   try { localStorage.setItem('tilt.quality', p); } catch { /* private mode: just for this visit */ }
   governor = makeGovernor(p);
-  crowdDrop = false;
   applyStep(STEPS[governor.step]);
   settingsView?.render(p, phoneSound);
 }
@@ -250,7 +248,9 @@ function click(what: string, d: DOMStringMap) {
   else if (what === 'start') press(0, 'gas');
   else if (what === 'joinkeys' && !lobby.seats.some((s) => s.slot === 101)) { SFX.confirm(audio); act({ t: 'join', slot: 101 }); }
   else if (mode === 'garage' && what === 'addcpu' && lobby.seats.length < 6) {
-    const free = [201, 202, 203, 204, 205, 206].find((n) => !lobby.seats.some((s) => s.slot === n));
+    const taken = new Set(lobby.seats.map((s) => seatColor(s.slot, SLOT_COLORS)));
+    const open = [201, 202, 203, 204, 205, 206].filter((n) => !lobby.seats.some((s) => s.slot === n));
+    const free = open.find((n) => !taken.has(seatColor(n, SLOT_COLORS))) ?? open[0]; // a colour no one has yet
     if (free) { SFX.confirm(audio); act({ t: 'join', slot: free }); act({ t: 'ready', slot: free }); }
   }
   else if (mode === 'garage' && what === 'dropcpu' && isDummy(slot)) { SFX.move(audio); act({ t: 'drop', slot }); }
@@ -351,8 +351,6 @@ function startRace() {
   const seats = lobby.seats.filter((s) => s.connected);
   if (seats.length === 0) return;
   // Auto: 4 players is the target on High; 5-6 race on Low from the start (no mid-race step-down hitch).
-  if (qualityPref === 'auto' && seats.length >= 5 && governor.step === 0) { governor.step = 1; crowdDrop = true; applyStep(STEPS[1]); }
-  else if (qualityPref === 'auto' && seats.length <= 4 && crowdDrop) { governor = makeGovernor('auto'); crowdDrop = false; applyStep(STEPS[0]); }
   governor.setInterval(menuInterval()); // judge the race against this screen's refresh rate
   go('race');
   recorder.clear(); photoClip = null;
