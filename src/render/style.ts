@@ -22,20 +22,57 @@ export function toonRamp(): THREE.DataTexture {
 /** Rim light for karts and drivers (rim: true): a stepped pale edge where the surface turns away from the camera,
  *  so a kart separates from the road and its player colour reads on every course. One program for all of them. */
 const RIM = 0.3;
-function addRim(m: THREE.MeshToonMaterial) {
+/** Kart paint shine (gloss: true): where a vertex's `gloss` is 1 (the kart body, not its driver or tyres), the course's
+ *  sky reflects faintly (stronger at grazing angles) and the sun leaves one crisp cartoon highlight. The sky is an
+ *  analytic gradient from paintSky(), not an environment map: three colours are all the cartoon sky has. */
+export const PAINT_SKY = { skyTop: { value: new THREE.Color(0xdff1ff) }, skyHorizon: { value: new THREE.Color(0xdff1ff) }, skyGround: { value: new THREE.Color(0x6a7a90) }, glossK: { value: 1 } };
+knob('Look', 'kart gloss', PAINT_SKY.glossK, 'value', 0, 2);
+/** Set the sky the kart paint reflects (the course's sky top, horizon and ground light). */
+export function paintSky(top: THREE.ColorRepresentation, horizon: THREE.ColorRepresentation, ground: THREE.ColorRepresentation) {
+  PAINT_SKY.skyTop.value.set(top); PAINT_SKY.skyHorizon.value.set(horizon); PAINT_SKY.skyGround.value.set(ground);
+}
+const SHINE = `
+  if (vGloss > 0.0) {
+    vec3 V = normalize(vViewPosition);
+    vec3 R = (vec4(reflect(-V, normal), 0.0) * viewMatrix).xyz; // view to world (rotation only)
+    vec3 sky = R.y > 0.0 ? mix(skyHorizon, skyTop, sqrt(R.y)) : mix(skyHorizon, skyGround, min(1.0, sqrt(-R.y) * 2.0));
+    float k = vGloss * glossK;
+    outgoingLight += sky * (0.05 + 0.3 * pow(1.0 - max(dot(normal, V), 0.0), 3.0)) * k;
+    #if NUM_DIR_LIGHTS > 0
+      outgoingLight += vec3(0.5) * smoothstep(0.955, 0.962, dot(normal, normalize(directionalLights[0].direction + V))) * k;
+    #endif
+  }
+`;
+function addRim(m: THREE.MeshToonMaterial, gloss = false) {
   m.onBeforeCompile = (s) => {
+    let extra = '';
+    if (gloss) {
+      Object.assign(s.uniforms, PAINT_SKY);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float gloss; varying float vGloss;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = gloss;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGloss; uniform vec3 skyTop; uniform vec3 skyHorizon; uniform vec3 skyGround; uniform float glossK;');
+      extra = SHINE;
+    }
     s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>',
-      `outgoingLight += diffuseColor.rgb * ${RIM.toFixed(2)} * smoothstep(0.55, 0.7, 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0));\n#include <opaque_fragment>`);
+      `outgoingLight += diffuseColor.rgb * ${RIM.toFixed(2)} * smoothstep(0.55, 0.7, 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0));${extra}\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'toonRim';
+  m.customProgramCacheKey = () => (gloss ? 'toonRimGloss' : 'toonRim');
 }
 
-export function toon(opts: { color?: THREE.ColorRepresentation; map?: THREE.Texture; vertexColors?: boolean; emissive?: THREE.ColorRepresentation; rim?: boolean }): THREE.MeshToonMaterial {
+/** A per-vertex gloss attribute: v for every vertex, or 1 for the first `shiny` vertices and 0 after. */
+export function setGloss(g: THREE.BufferGeometry, v: number, shiny = Infinity) {
+  const n = g.attributes.position.count, a = new Float32Array(n);
+  for (let i = 0; i < Math.min(n, shiny); i++) a[i] = v;
+  g.setAttribute('gloss', new THREE.BufferAttribute(a, 1));
+  return g;
+}
+
+export function toon(opts: { color?: THREE.ColorRepresentation; map?: THREE.Texture; vertexColors?: boolean; emissive?: THREE.ColorRepresentation; rim?: boolean; gloss?: boolean }): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({
     color: opts.color ?? 0xffffff, map: opts.map ?? null, vertexColors: !!opts.vertexColors,
     gradientMap: toonRamp(), emissive: opts.emissive ?? 0x000000,
   });
-  if (opts.rim) addRim(m);
+  if (opts.rim || opts.gloss) addRim(m, !!opts.gloss);
   return m;
 }
 

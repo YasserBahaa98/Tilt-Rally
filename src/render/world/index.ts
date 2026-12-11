@@ -6,7 +6,7 @@ import type { Track } from '../../sim/track.ts';
 import { coastScenery } from '../../tracks/coast.ts';
 import { disposeTree } from '../dispose.ts';
 import { knob } from '../knobs.ts';
-import { LOOK } from '../style.ts';
+import { LOOK, paintSky } from '../style.ts';
 import { AO, bakeWorld } from './ao.ts';
 import { buildCapsules } from './capsules.ts';
 import { buildGround } from './ground.ts';
@@ -26,6 +26,7 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
   const theme = THEMES[track.def.id] ?? THEMES.coast;
   const root = new THREE.Group();
   scene.background = new THREE.Color(theme.sky.low);
+  paintSky(theme.sky.top, theme.sky.low, theme.light.ground); // what the kart paint reflects
   scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity);
   knob('Look', 'fog density', scene.fog, 'density', 0, 0.006, 0.0001);
   root.add(new THREE.HemisphereLight(theme.light.sky, theme.light.ground, theme.light.hemi));

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { VehicleId } from '../../sim/vehicles.ts';
 import { at, merge, paint, rbox as rbox2, shade, tyre } from '../geo.ts';
 import { shared } from '../dispose.ts';
-import { outline, toon } from '../style.ts';
+import { outline, setGloss, toon } from '../style.ts';
 import { BRUSHED, CARBON, LIVERY, ROUNDEL, decal, liveryTexture, skin, skinTyre } from './livery.ts';
 
 // Rounder than the world's boxes: karts are seen up close.
@@ -214,7 +214,7 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   // This kart's paint job: one atlas, one material for its shell and wheels (freed with the race).
-  const mat = toon({ map: liveryTexture(color, label), vertexColors: true, rim: true });
+  const mat = toon({ map: liveryTexture(color, label), vertexColors: true, rim: true, gloss: true });
   // The steering wheel is part of the shell too: tilted on its column.
   const wheel = merge([skin(paint(new THREE.TorusGeometry(0.17, 0.035, 6, 16), DARK)), skin(paint(rbox(0.3, 0.05, 0.04, 0.02), DARK))]).rotateX(-0.9).translate(0, spec.steer[0], spec.steer[1]);
   const decals: THREE.BufferGeometry[] = [];
@@ -224,8 +224,10 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
     const g = skin(new THREE.CircleGeometry(size / 2, 20), ROUNDEL).rotateY(side * Math.PI / 2).translate(side * x, y, z);
     decals.push(done(paint(g, 0xffffff)));
   }
-  const parts = [...spec.parts(c), ...decals, ...extra.map((g) => g.translate(0, spec.seat[0], spec.seat[1]))].map((g) => (g.userData.skinned ? g : skin(g)));
-  const shell = new THREE.Mesh(merge([...parts, wheel]), mat);
+  const paintwork = [...spec.parts(c), ...decals].map((g) => (g.userData.skinned ? g : skin(g)));
+  const rider = extra.map((g) => g.translate(0, spec.seat[0], spec.seat[1])).map((g) => (g.userData.skinned ? g : skin(g)));
+  const shiny = paintwork.reduce((n, g) => n + g.attributes.position.count, 0); // merge keeps vertex order: paintwork first
+  const shell = new THREE.Mesh(setGloss(merge([...paintwork, ...rider, wheel]), 1, shiny), mat);
   outline(shell, 0.035);
   body.add(shell);
   const lamps: THREE.BufferGeometry[] = [];
@@ -238,7 +240,7 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   const make = (side: number, f: Spec['front']) => {
     const k = `${key}:${f.r}:${side}`;
     let g = tyreGeos.get(k);
-    if (!g) tyreGeos.set(k, (g = shared(wheelGeo(f.r, f.w, c, side, spec.pads))));
+    if (!g) tyreGeos.set(k, (g = shared(setGloss(wheelGeo(f.r, f.w, c, side, spec.pads), 0))));
     return new THREE.Mesh(g, mat);
   };
   const frontPivots: THREE.Object3D[] = [], wheels: THREE.Object3D[] = [];
@@ -254,7 +256,7 @@ export function buildKartModel(vehicle: VehicleId, color: string, extra: THREE.B
   // Rear axle: both rear wheels in one mesh, spun together.
   const rl = wheelGeo(spec.rear.r, spec.rear.w, c, -1, spec.pads).translate(-spec.rear.x, 0, 0);
   const rr = wheelGeo(spec.rear.r, spec.rear.w, c, 1, spec.pads).translate(spec.rear.x, 0, 0);
-  const rear = new THREE.Mesh(merge([rl, rr]), mat);
+  const rear = new THREE.Mesh(setGloss(merge([rl, rr]), 0), mat);
   rear.position.set(0, spec.rear.r, spec.rear.z);
   body.add(rear);
   wheels.push(rear);
