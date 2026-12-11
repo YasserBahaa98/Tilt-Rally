@@ -1,0 +1,70 @@
+{
+  "setup": "headless Chrome, UHD 770 (ANGLE D3D11), uncapped, 1920x1080 dpr 1, 6 autopilot karts, quality=high, 40 s from 4 s after GO; base and new run alternately per course",
+  "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "results": {
+    "coast": {
+      "base": {
+        "avg": 23.81,
+        "p99": 37.7,
+        "max": 55.2,
+        "calls": 781
+      },
+      "shadows": {
+        "avg": 25.95,
+        "p99": 36.4,
+        "max": 66,
+        "calls": 828,
+        "over80": 0
+      },
+      "change": "9.0%"
+    },
+    "gearworks": {
+      "base": {
+        "avg": 24.24,
+        "p99": 39.5,
+        "max": 47.7,
+        "calls": 785
+      },
+      "shadows": {
+        "avg": 24.3,
+        "p99": 39.6,
+        "max": 46.2,
+        "calls": 836,
+        "over80": 0
+      },
+      "change": "0.2%"
+    },
+    "snowglobe": {
+      "base": {
+        "avg": 20.83,
+        "p99": 35.9,
+        "max": 45.7,
+        "calls": 781
+      },
+      "shadows": {
+        "avg": 21.31,
+        "p99": 36.7,
+        "max": 46.2,
+        "calls": 794,
+        "over80": 0
+      },
+      "change": "2.3%"
+    },
+    "battery": {
+      "base": {
+        "avg": 21.59,
+        "p99": 37.6,
+        "max": 45.6,
+        "calls": 792
+      },
+      "shadows": {
+        "avg": 22.69,
+        "p99": 32.9,
+        "max": 56.3,
+        "calls": 810,
+        "over80": 0
+      },
+      "change": "5.1%"
+    }
+  }
+}
