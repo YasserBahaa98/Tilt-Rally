@@ -2,6 +2,7 @@
 // back-face hulls (the mesh again, pushed out along its normals and drawn inside-out).
 import * as THREE from 'three';
 import { shared } from './dispose.ts';
+import { knob } from './knobs.ts';
 
 let ramp: THREE.DataTexture | null = null;
 
@@ -52,6 +53,9 @@ export function outlineProp<T extends THREE.Mesh | THREE.InstancedMesh>(target: 
   if (LOOK.propOutlines) outline(target, thickness);
 }
 const hulls = new Map<string, THREE.MeshBasicMaterial>();
+/** Scales every outline's width (1 = as built); a ?tune=1 knob. */
+const OUTLINE_K = { value: 1 };
+knob('Look', 'outline width', OUTLINE_K, 'value', 0, 3);
 
 function hullMaterial(thickness: number, color: number, instanced: boolean): THREE.MeshBasicMaterial {
   const key = `${thickness}:${color}${instanced ? ':i' : ''}`;
@@ -59,7 +63,8 @@ function hullMaterial(thickness: number, color: number, instanced: boolean): THR
   if (m) return m;
   m = shared(new THREE.MeshBasicMaterial({ color, side: THREE.BackSide }));
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)};`);
+    s.uniforms.outlineK = OUTLINE_K;
+    s.vertexShader = 'uniform float outlineK;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)} * outlineK;`);
   };
   m.customProgramCacheKey = () => `hull${key}`;
   hulls.set(key, m);
