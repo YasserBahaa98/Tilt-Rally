@@ -102,3 +102,10 @@ on the leaders. Speed and odds as revision 1.
 - **Comet Ride fixes** (found in a 4-player screenshot): it leaves the kart at its normal top speed (it had kept the
   ride's speed and driven past the leader), and it can only be rolled when more than `COMET_CONTEND` s behind the
   leader (closer, it has nowhere to take you).
+
+## Revision 4 (owner, 2026-12-11, same day)
+
+- **Nitros stack, with less each time**: the first Nitro gives the full 1.2 s. A Nitro fired while any boost is still
+  running adds 60% of one (`NITRO_STACK`, 0.72 s), up to 2.5 s in all (`BOOST_CHAIN_MAX`, the drift-boost cap). Three
+  fired at once give 2.5 s; three spaced out give 3.6 s, so saving them pays more than mashing. A Nitro never shortens
+  a longer boost already running. Before, an extra Nitro during a boost added nothing.

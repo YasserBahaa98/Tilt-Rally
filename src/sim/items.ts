@@ -1,8 +1,8 @@
 // Items: Nitro, Bounce Orb, Sticky Mine, Homing Drone, Shield, Power Surge, Comet Ride. Odds depend
 // on race position, so the leaders get defensive picks and the back of the pack gets catch-up ones.
 // Items that act on other karts or the race (Power Surge, Comet Ride) are applied by the Race.
-// Spec: design/quick-specs/items-comet-magnet-emp-2026-12-11.md (EMP and Magnet removed, Comet Ride added; revision 1).
-import { DT, type KartState } from './kart.ts';
+// Spec: design/quick-specs/items-comet-magnet-emp-2026-12-11.md (EMP and Magnet removed, Comet Ride added; Nitro stacking, revision 4).
+import { BOOST_CHAIN_MAX, DT, type KartState } from './kart.ts';
 import type { Track } from './track.ts';
 
 export type ItemKind = 'nitro' | 'orb' | 'mine' | 'drone' | 'shield' | 'surge' | 'comet';
@@ -33,6 +33,8 @@ export function cometWeight(place: number, count: number, gapSecs: number, gapLa
 export const HIT_SPIN = 1.0; // seconds
 export const BOX_RESPAWN = 180; // ticks
 const NITRO = 1.2; // seconds of boost
+/** A Nitro fired while already boosting adds this share of a Nitro, up to BOOST_CHAIN_MAX (spec revision 4). */
+export const NITRO_STACK = 0.6;
 const ORB_SPEED = 30, ORB_LIFE = 360, ORB_GRACE = 20, ORB_RADIUS = 1.6;
 const MINE_ARM = 30, MINE_RADIUS = 1.8;
 const DRONE_SPEED = 64, DRONE_LIFE = 480, DRONE_RADIUS = 1.8;
@@ -106,7 +108,10 @@ export function hitKart(k: KartState): boolean {
 /** Use an item on yourself or put a shot on the track. target: the kart a drone chases (-1: none).
  *  Power Surge and Comet Ride return null: the Race applies them. */
 export function fire(kind: ItemKind, k: KartState, owner: number, backward: boolean, track: Track, target = -1): Shot | null {
-  if (kind === 'nitro') { k.boost = Math.max(k.boost, NITRO); return null; }
+  if (kind === 'nitro') {
+    k.boost = k.boost > 0 ? Math.max(k.boost, Math.min(BOOST_CHAIN_MAX, k.boost + NITRO * NITRO_STACK)) : NITRO;
+    return null;
+  }
   if (kind === 'shield') { k.shield = SHIELD; return null; }
   if (kind === 'surge' || kind === 'comet') return null;
   const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
