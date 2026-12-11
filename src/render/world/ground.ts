@@ -9,7 +9,7 @@ import type { GroundTheme } from './theme.ts';
 export const SEA_Y = -1.2;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export interface Ground { group: THREE.Group; height(x: number, z: number): number; surface(x: number, z: number): number; sand(x: number, z: number): number; update(time: number): void }
+export interface Ground { group: THREE.Group; height(x: number, z: number): number; surface(x: number, z: number): number; sand(x: number, z: number): number; update(time: number): void; shadeUnder(x: number, z: number, r: number, k: number): void }
 
 const BRANCH_FLAT = 6; // v2.3: the ground stays flat this much further out beside a branch (a bank right at its edge read as a dune over the road)
 const HUG_FAR = 120; // branches stay within ~40 m of the main road; past this the ground only follows the main road
@@ -43,10 +43,10 @@ function terrainMaterial(theme: GroundTheme): THREE.MeshToonMaterial & { userDat
     s.uniforms.grassMap = { value: theme.b() };
     s.uniforms.time = time;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float blend; varying float vBlend; varying vec3 vW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlend = blend; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float blend; attribute float aoDark; varying float vBlend; varying float vAo; varying vec3 vW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlend = blend; vAo = aoDark; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D sandMap; uniform sampler2D grassMap; uniform float time; varying float vBlend; varying vec3 vW;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D sandMap; uniform sampler2D grassMap; uniform float time; varying float vBlend; varying float vAo; varying vec3 vW;')
       .replace('#include <map_fragment>', `
         vec3 sa = texture2D(sandMap, vW.xz / 7.0).rgb;
         vec3 gr = texture2D(grassMap, vW.xz / 6.0).rgb;
@@ -61,7 +61,7 @@ ${theme.liquid === 'sea' ? `
         float hot = smoothstep(${(SEA_Y + 1.6).toFixed(2)}, ${(SEA_Y + 0.05).toFixed(2)}, vW.y);
         c = mix(c, vec3(0.25, 0.12, 0.1), hot * 0.6);
         totalEmissiveRadiance += vec3(1.0, 0.35, 0.05) * hot * hot * (0.6 + 0.4 * sin(time * 2.0 + vW.x * 0.2));` : ''}
-        diffuseColor.rgb *= c;`);
+        diffuseColor.rgb *= c * (1.0 - vAo); // vAo: the baked dark patch under big props (0 where there is none)`);
   };
   m.customProgramCacheKey = () => `terrain-${theme.liquid}`;
   return m;
@@ -274,6 +274,8 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const tg = new THREE.BufferGeometry();
   tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   tg.setAttribute('blend', new THREE.BufferAttribute(blend, 1));
+  const aoDark = new THREE.BufferAttribute(new Float32Array((nx + 1) * (nz + 1)), 1); // baked dark patches (ao.ts), 0 = none
+  tg.setAttribute('aoDark', aoDark);
   tg.setIndex(idx);
   tg.computeVertexNormals(); // on the whole grid, so the tiles meet without seams
   const terrainMat = terrainMaterial(theme);
@@ -287,7 +289,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       for (const k of [a, d]) box.expandByPoint(new THREE.Vector3(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]));
     }
     const g = new THREE.BufferGeometry();
-    for (const name of ['position', 'blend', 'normal']) g.setAttribute(name, tg.getAttribute(name));
+    for (const name of ['position', 'blend', 'aoDark', 'normal']) g.setAttribute(name, tg.getAttribute(name));
     g.setIndex(ti);
     g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     group.add(new THREE.Mesh(g, terrainMat));
@@ -571,6 +573,20 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
 
   return {
     group, height, surface, sand,
+    /** Darken the terrain in a soft circle (radius r, m) under a big prop, by up to k: the baked ground patch (ao.ts). */
+    shadeUnder(x: number, z: number, r: number, k: number) {
+      const a = aoDark.array as Float32Array;
+      for (let j = 0; j <= nz; j++) {
+        if (Math.abs(zs[j] - z) > r) continue;
+        for (let i = 0; i <= nx; i++) {
+          const d = Math.hypot(xs[i] - x, zs[j] - z);
+          if (d >= r) continue;
+          const t = Math.min(1, Math.max(0, (r - d) / (r * 0.6)));
+          a[j * (nx + 1) + i] = Math.max(a[j * (nx + 1) + i], k * t * t * (3 - 2 * t));
+        }
+      }
+      aoDark.needsUpdate = true;
+    },
     update(time: number) {
       glowTime.value = time;
       bubbleSpots.forEach((sp, i) => {
