@@ -92,6 +92,7 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
           case 'trick': SFX.trick(a); SFX.boost(a, pan(e.seat)); break;
           case 'start': SFX.perfectStart(a); break;
           case 'near': SFX.nearMiss(a, pan(e.seat)); break;
+          case 'drop': SFX.thud(a); break; // a final-lap sky drop lands
           case 'draft': SFX.whoosh(a, pan(e.seat)); break;
         }
       }

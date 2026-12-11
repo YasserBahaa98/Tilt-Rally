@@ -36,3 +36,19 @@ player gets an award card at the end of a cup, and each phone plays a quiet engi
 - [ ] The final cup screen shows one award per player, no award twice (unit test).
 - [ ] A phone plays the engine while racing and is silent after finishing (unit test).
 - [ ] No regression: items, handling, CPU laps unchanged (full test suite).
+
+## Revision 1 (owner playtest, 2026-12-12)
+
+The owner kept only the lava bombs and the cup awards. **Reverted:** every lighting change (Coast storm, Battery
+blackout, Snowglobe blizzard, Gearworks red sky) and the phone engine hum. **Changed:** the drops now hit karts, on
+every course.
+
+- **Sky drops** (sim: `src/sim/drops.ts`, drawn by `src/render/world/finale.ts`). From the moment the leader starts the
+  final lap (never in a one-lap race), each kart still racing gets one aimed at it every 2.5 s (karts staggered),
+  landing on the main road 15-35 m past where that kart will be when it lands, within 2 m of its line, inside the
+  road edges, never over a pit. A red ring the size of the hit (3 m radius) marks the spot 1.4 s before it lands and
+  fills in as it falls. A kart on the ring when it lands spins out like an item hit; a shield takes it instead;
+  a comet rider, a kart just back from a respawn or still spinning is untouched; finished karts are left alone.
+  Drops use their own random stream, so item rolls are unchanged. A thud plays on the TV when one lands.
+- **Per course:** Gearworks lava bombs, Coast cannonballs fired from a cartoon ship offshore, Snowglobe giant
+  snowballs, Battery power sparks.
