@@ -1,7 +1,7 @@
 // Owner, 2026-12-11: final-lap sky drops hit karts (spec finale-awards-phone-engine-2026-12-11.md, revision 1).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DROP_EVERY, DROP_FLY, dropSpot, underDrop } from '../src/sim/drops.ts';
+import { DROP_EVERY, DROP_FLY, DROP_SPREAD, dropSpot, underDrop } from '../src/sim/drops.ts';
 import { Race } from '../src/sim/race.ts';
 import { buildTrack } from '../src/sim/track.ts';
 import { COURSES } from '../src/tracks/index.ts';
@@ -69,6 +69,6 @@ test('drops land around where the kart will be at landing, so one held straight 
     const k = { s: s0, speed, lateral: 1, route: 0 } as any;
     const mid = dropSpot(t, k, 0.5, 0.5)!, near = dropSpot(t, k, 0, 0)!, far = dropSpot(t, k, 1, 1)!;
     assert.ok(Math.abs(mid.s - (s0 + speed * DROP_FLY / 60)) < 1e-6 && Math.abs(mid.lateral - 1) < 1e-9);
-    assert.ok(far.s - near.s <= 16 + 1e-6 && near.s > s0, `spread ${near.s}-${far.s}`);
+    assert.ok(far.s - near.s <= 2 * DROP_SPREAD + 1e-6 && near.s > s0, `spread ${near.s}-${far.s}`);
   }
 });

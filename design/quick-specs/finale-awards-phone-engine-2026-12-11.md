@@ -61,3 +61,5 @@ up to 8 m before or past that spot (DROP_SPREAD) and up to 4 m either side of it
 and never over a pit. Not aimed straight at the kart, so a player does not have to dodge every one: a kart that holds
 its line is hit by some and missed by others (CPU karts, which never dodge, are hit by about 15-40% of drops). Unit
 test: test/drops.test.ts.
+
+Revision 3 (owner playtest, 2026-12-12): the drops were a bit too accurate to where the kart would be, so the landing spot is more random: `DROP_SPREAD` 8 -> 16 m (before or past the predicted spot) and `DROP_SIDE` 4 -> 6 m (either side of its line), in `src/sim/drops.ts`. Measured with 6 autopilot CPU karts that never dodge, 30 s of final lap, seed 7 (hits / drops landed): Clockwork Coast 22/57 -> 8/57, Battery Boulevard 20/57 -> 10/57, Snowglobe Summit 17/57 -> 8/57, Gearworks Volcano 9/56 -> 5/55, so about 9-18% now hit, down from 16-39%.
