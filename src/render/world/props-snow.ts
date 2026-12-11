@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox } from '../geo.ts';
-import { TOON, outlineProp } from '../style.ts';
+import { TOON, WORLD_TIME, outlineProp } from '../style.ts';
 import type { Ground } from './ground.ts';
 import { paintBy, propKit, rockGeo } from './props.ts';
 
@@ -120,7 +120,7 @@ export function buildSnowProps(track: Track, ground: Ground, quality: 'low' | 'h
   for (let i = 0; i < N; i++) pos.set([c.x + (k.rnd() - 0.5) * 500, k.rnd() * 120, c.z + (k.rnd() - 0.5) * 500], i * 3);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const time = { value: 0 };
+  const time = WORLD_TIME;
   const snow = new THREE.Points(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: true,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]),
@@ -150,7 +150,7 @@ export function buildSnowProps(track: Track, ground: Ground, quality: 'low' | 'h
   snow.frustumCulled = false;
   group.add(snow);
 
-  return { group, update(t: number) { time.value = t; lift?.update(t); } };
+  return { group, update(t: number) { lift?.update(t); } };
 }
 
 /** A cable car strung across the course on two pylons, cabins going both ways. Null if nowhere is clear. */
