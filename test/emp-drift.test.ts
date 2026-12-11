@@ -1,40 +1,10 @@
-// Quick spec design/quick-specs/emp-and-drift-control-tweak-2026-12-09.md: a wider, visible EMP and a steadier drift.
+// Quick spec design/quick-specs/emp-and-drift-control-tweak-2026-12-09.md: a steadier drift (the EMP half went with the EMP, 2026-12-11).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EMP_RADIUS, EMP_SLOW } from '../src/sim/items.ts';
 import { DT, NEUTRAL, spawnKart, stepKart, type Input } from '../src/sim/kart.ts';
 import { COUNTDOWN, Race } from '../src/sim/race.ts';
 import { VEHICLES } from '../src/sim/vehicles.ts';
 import { straightTrack } from './helpers.ts';
-
-/** Buggies on the straight at the given distances, countdown done; seat 1 holds an EMP and fires it. */
-function empAt(...s: number[]) {
-  const r = new Race(straightTrack(), s.map((_, i) => ({ seat: i + 1, vehicle: 'buggy' as const })), 3);
-  for (let i = 0; i < COUNTDOWN; i++) r.step([]);
-  s.forEach((d, i) => Object.assign(r.racers[i].k, spawnKart(r.track, d, 0)));
-  r.racers[0].item = { kind: 'emp', uses: 1 }; r.racers[0].itemIn = 0; r.racers[0].itemHeld = false;
-  return r;
-}
-const fire = (r: Race) => r.step(r.racers.map((_, j) => (j === 0 ? { ...NEUTRAL, item: true } : NEUTRAL)));
-
-test('EMP: a rival at 25 m is slowed 2.5 s and loses its boost; one at 35 m is untouched', () => {
-  const r = empAt(300, 325, 335);
-  r.racers[1].k.boost = 1; r.racers[2].k.boost = 1;
-  fire(r);
-  const [, near, far] = r.racers.map((x) => x.k);
-  assert.equal(EMP_RADIUS, 30);
-  assert.ok(near.slow > EMP_SLOW - 2 * DT && near.slow <= EMP_SLOW, `slow ${near.slow}`);
-  assert.equal(near.boost, 0);
-  assert.equal(far.slow, 0);
-  assert.ok(far.boost > 0, 'boost kept');
-});
-
-test('EMP: with nobody in reach, the emp event is still emitted', () => {
-  const r = empAt(300, 400);
-  fire(r);
-  assert.deepEqual(r.events.filter((e) => e.t === 'emp'), [{ t: 'emp', seat: 1 }]);
-  assert.equal(r.racers[1].k.slow, 0);
-});
 
 const v = VEHICLES.buggy;
 /** Yaw rate (rad/s) of one tick of a drift at top speed, full ease, with the given steer (+ = into the drift). One tick: steering out hard soon ends a drift (counter-steer exit). */

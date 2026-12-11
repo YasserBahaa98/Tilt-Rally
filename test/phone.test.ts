@@ -24,7 +24,7 @@ test('layout: Brake sits right under Gas, Item right above Drift, nothing overla
 test('every cue a race can send is one of the layout sounds', () => {
   const names = new Set(Object.keys(LAYOUT.sounds!));
   for (const n of ['go', 'spark1', 'spark2', 'spark3']) assert.ok(names.has(n), n);
-  const evs = [{ t: 'pickup', seat: 1 }, { t: 'fire', seat: 1, kind: 'orb' }, { t: 'hit', seat: 1, by: 2 }, { t: 'zap', seat: 1, by: 2, kind: 'emp' },
+  const evs = [{ t: 'pickup', seat: 1 }, { t: 'fire', seat: 1, kind: 'orb' }, { t: 'hit', seat: 1, by: 2 }, { t: 'zap', seat: 1, by: 2, kind: 'surge' },
     { t: 'boost', seat: 1, tier: 2 }, { t: 'wall', seat: 1 }, { t: 'lap', seat: 1, lap: 1 }, { t: 'lap', seat: 1, lap: 2 }, { t: 'finish', seat: 1, place: 1 }] as const;
   for (const e of evs) { const c = cueFor(e as any, 3); assert.ok(c && names.has(c.name), e.t); }
   assert.equal(cueFor({ t: 'lap', seat: 1, lap: 2 }, 3)!.name, 'final');
@@ -80,12 +80,12 @@ test('phones play no engine drone: a race sends no hum, and stop() silences ever
   assert.ok(hums.length > 0 && hums.every(([, g]) => g === 0));
 });
 
-test('the attacker hears a hit land (or a shield take it); EMP, shield breaks and slipstreams have their own sounds', () => {
+test('the attacker hears a hit land (or a shield take it); a Surge zap, shield breaks and slipstreams have their own sounds', () => {
   const sent: string[] = [];
   const pa = makePhoneAudio({ sfx: (s, n) => sent.push(`${s}:${n}`), hum: () => {} }, () => true);
   const k = { driftDir: 0, driftCharge: 0, speed: 0, boost: 0, air: false, draft: 0 };
   const race = { laps: 3, shots: [], racers: [1, 2].map((seat) => ({ seat, vehicle: 'buggy', place: seat, item: null, itemIn: 0, k, finish: null })) } as any;
-  pa.update(race, [{ t: 'hit', seat: 1, by: 2 }, { t: 'block', seat: 2, by: 1 }, { t: 'zap', seat: 1, by: 2, kind: 'emp' }, { t: 'draft', seat: 2 }, { t: 'hit', seat: 1, by: -1 }], 0);
+  pa.update(race, [{ t: 'hit', seat: 1, by: 2 }, { t: 'block', seat: 2, by: 1 }, { t: 'zap', seat: 1, by: 2, kind: 'surge' }, { t: 'draft', seat: 2 }, { t: 'hit', seat: 1, by: -1 }], 0);
   assert.deepEqual(sent, ['1:hit', '2:confirm', '2:block', '1:confirm', '1:zap', '2:draft', '1:hit']);
   for (const n of new Set(sent.map((s) => s.split(':')[1]))) assert.ok(LAYOUT.sounds![n], n);
 });

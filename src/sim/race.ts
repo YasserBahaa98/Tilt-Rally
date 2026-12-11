@@ -1,8 +1,8 @@
 // One race: countdown, laps, places, item cubes, shots and kart-to-kart bumps.
 // Plain data in, plain data out, one fixed tick per step(), seeded randomness only.
 import { autopilot, branchPick } from './input.ts';
-import { BOX_RESPAWN, EMP_RADIUS, EMP_SLOW, MAGNET, SURGE, bucket, fire, hitKart, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
-import { DRAFT_ON, DT, LOST, NEUTRAL, chainBoost, driftTier, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
+import { BOX_RESPAWN, COMET_CAP, COMET_GUARD, COMET_SPEED, MAGNET, MAGNET_LOOK, SURGE, bucket, cometTime, cometWeight, fire, hitKart, placeBoxes, rollItem, stepShots, type Box, type ItemKind, type Shot } from './items.ts';
+import { DRAFT_ON, DT, LOST, NEUTRAL, chainBoost, driftTier, rideComet, spawnKart, stepKart, type Input, type KartState } from './kart.ts';
 import { makeRng } from './rng.ts';
 import { hazardAt, type Track } from './track.ts';
 import { VEHICLES, type VehicleId } from './vehicles.ts';
@@ -37,8 +37,7 @@ export type RaceEvent =
   | { t: 'fire'; seat: number; kind: ItemKind }
   | { t: 'hit'; seat: number; by: number }
   | { t: 'block'; seat: number; by: number } // a shield soaked a hit (by -1: a hazard)
-  | { t: 'zap'; seat: number; by: number; kind: 'emp' | 'surge' } // EMP slowdown or Power Surge shrink (a shield soaks it: a block event)
-  | { t: 'emp'; seat: number } // an EMP was fired (hit or not): the blast ring
+  | { t: 'zap'; seat: number; by: number; kind: 'surge' } // Power Surge shrink (a shield soaks it: a block event)
   | { t: 'boost'; seat: number; tier: number }
   | { t: 'wall'; seat: number }
   | { t: 'start'; seat: number; perfect?: boolean } // a start boost (perfect: in the sweet spot)
@@ -127,7 +126,7 @@ export class Race {
     this.racers.forEach((r, n) => {
       const k = r.k;
       // Finished karts take a lap of honour on autopilot.
-      const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle], branchPick(r.seat, r.lap)) : inputs[n] ?? LOST;
+      const input = r.finish !== null ? autopilot(k, this.track, VEHICLES[r.vehicle], branchPick(r.seat, r.lap)) : k.comet > 0 ? NEUTRAL : inputs[n] ?? LOST;
 
       if (r.itemIn > 0) r.itemIn--;
       const press = !!input.trick && !r.trickHeld; // held keys don't trick on every jump
@@ -142,7 +141,8 @@ export class Race {
       r.itemHeld = item;
 
       const prevS = k.s, prevSpeed = k.speed, prevCharge = k.driftCharge, wasDrifting = k.driftDir !== 0, prevBoost = k.boost;
-      stepKart(k, input.trick === press ? input : { ...input, trick: press }, VEHICLES[r.vehicle], this.track);
+      if (k.comet > 0) this.comet(n);
+      else stepKart(k, input.trick === press ? input : { ...input, trick: press }, VEHICLES[r.vehicle], this.track);
       if (wasDrifting && k.driftDir === 0 && k.boost > 0 && k.boost >= prevBoost) // >=: a release at the 2.5 s chain cap still counts this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
       if (k.trickLanded) this.events.push({ t: 'trick', seat: r.seat });
       if (k.walled && prevSpeed - k.speed > 2 && this.tick - r.wallAt > 20) { r.wallAt = this.tick; this.events.push({ t: 'wall', seat: r.seat }); }
@@ -177,7 +177,8 @@ export class Race {
       if (!r) continue;
       b.hidden = BOX_RESPAWN;
       if (!r.item && r.finish === null) {
-        r.item = rollItem(r.place, this.racers.length, this.rng);
+        const gap = this.gapToLeader(r);
+        r.item = rollItem(r.place, this.racers.length, this.rng, cometWeight(r.place, this.racers.length, gap / VEHICLES[r.vehicle].top, gap / L));
         r.itemIn = ROULETTE;
         this.events.push({ t: 'pickup', seat: r.seat });
       }
@@ -201,7 +202,7 @@ export class Race {
       const h = hazardAt(this.track, hz, this.tick * DT);
       for (const r of this.racers) {
         const k = r.k, ds = Math.abs(((k.s - h.s + L * 1.5) % L) - L / 2);
-        if (this.tick - r.hazardAt < 60 || k.guard > 0 || k.route !== 0 || ds > hz.wid + 0.9 || Math.abs(k.lateral - h.lateral) > hz.len + 0.9 || Math.abs(k.y - h.y) > 3) continue;
+        if (this.tick - r.hazardAt < 60 || k.guard > 0 || k.comet > 0 || k.route !== 0 || ds > hz.wid + 0.9 || Math.abs(k.lateral - h.lateral) > hz.len + 0.9 || Math.abs(k.y - h.y) > 3) continue;
         r.hazardAt = this.tick; // one knock per pass (a shield soaks it, then you're through)
         const shielded = k.shield > 0;
         if (hitKart(k)) this.events.push({ t: 'hit', seat: r.seat, by: -1 });
@@ -248,27 +249,50 @@ export class Race {
     }
   }
 
-  /** Use an item: shots and self-effects via fire(); EMP, Magnet and Power Surge act on the field here. */
+  /** Use an item: shots and self-effects via fire(); Magnet, Power Surge and Comet Ride act here. */
   private use(n: number, kind: ItemKind, back: boolean) {
     const me = this.racers[n], k = me.k;
-    if (kind === 'emp' || kind === 'surge') {
-      if (kind === 'emp') this.events.push({ t: 'emp', seat: me.seat });
+    if (kind === 'surge') {
       this.racers.forEach((o, j) => {
         if (j === n || o.finish !== null) return;
-        if (kind === 'emp' && (o.k.x - k.x) ** 2 + (o.k.z - k.z) ** 2 > EMP_RADIUS ** 2) return;
-        if (o.k.guard > 0 || o.k.spin > 0 || o.k.immune > 0) return; // just back from the lava, or spinning out: untouchable
+        if (o.k.guard > 0 || o.k.comet > 0 || o.k.spin > 0 || o.k.immune > 0) return; // back from the lava, on a comet, or spinning out: untouchable
         if (o.k.shield > 0) { o.k.shield = 0; this.events.push({ t: 'block', seat: o.seat, by: me.seat }); return; }
-        if (kind === 'emp') { o.k.slow = EMP_SLOW; o.k.boost = 0; } else o.k.shrink = SURGE; // set, not add: no stacking
+        o.k.shrink = SURGE; // set, not add: no stacking
         this.events.push({ t: 'zap', seat: o.seat, by: me.seat, kind });
       });
       return;
     }
+    if (kind === 'comet') { k.comet = cometTime(this.gapToLeader(me) / VEHICLES[me.vehicle].top); me.magnet = 0; k.pull = 0; return; }
     if (kind === 'magnet') { me.magnet = MAGNET; k.pull = MAGNET / 60; return; }
     // A drone from the back third hunts the leader (a comeback tool); from anywhere else, the kart just ahead.
     const lead = kind === 'drone' && bucket(me.place, this.racers.length) === 'back' ? this.leader() : -1;
     const ahead = lead >= 0 && lead !== n ? lead : this.ahead(me); // never itself (everyone ahead finished)
     const shot = fire(kind, k, n, back, this.track, ahead);
     if (shot) this.shots.push(shot);
+  }
+
+  /** Metres of track from r round to the leader still racing (0 for the leader, or with nobody else racing). */
+  private gapToLeader(r: Racer): number {
+    const lead = this.racers[this.leader()];
+    if (!lead || lead === r) return 0;
+    const L = this.track.length;
+    return Math.max(0, lead.lap * L + lead.k.s - (r.lap * L + r.k.s));
+  }
+
+  /** Comet Ride, one tick: carried along the road; karts it touches spin out. It ends when its time is up or it is
+   *  COMET_CAP m behind the leader, but never over a pit or lava (it carries on past them), then a short guard. */
+  private comet(n: number) {
+    const r = this.racers[n], k = r.k, L = this.track.length;
+    rideComet(k, VEHICLES[r.vehicle].top * COMET_SPEED, this.track);
+    this.racers.forEach((o, j) => {
+      if (j === n || o.finish !== null || (o.k.x - k.x) ** 2 + (o.k.z - k.z) ** 2 > 2.4 ** 2 || Math.abs(o.k.y - k.y) > 2.5) return;
+      const shielded = o.k.shield > 0;
+      if (hitKart(o.k) || shielded) this.events.push({ t: shielded ? 'block' : 'hit', seat: o.seat, by: r.seat });
+    });
+    const lead = this.racers[this.leader()];
+    const close = lead && lead !== r && lead.lap * L + lead.k.s - (r.lap * L + r.k.s) <= COMET_CAP;
+    if ((k.comet === 0 || close || r.finish !== null) && !this.track.gapAt(k.s) && this.track.zoneAt(k.s, k.lateral) !== 'lava') { k.comet = 0; k.guard = Math.max(k.guard, COMET_GUARD); }
+    else if (k.comet === 0) k.comet = DT; // over a pit or lava: keep riding
   }
 
   /** The best-placed kart still racing (index), or -1. */
@@ -285,13 +309,16 @@ export class Race {
     return best;
   }
 
-  /** Magnet: steer a little toward the kart just ahead (the speed comes from k.pull, in stepKart). */
+  /** Magnet: steer a little toward the kart just ahead (the speed comes from k.pull, in stepKart). It aims along the road
+   *  (a point MAGNET_LOOK m on, on the target's side), not straight at the kart, so it never pulls you into a wall. */
   private pull(n: number) {
     const me = this.racers[n], k = me.k, ahead = this.racers[this.ahead(me)];
-    if (!ahead || k.air || k.spin > 0) return;
-    const dx = ahead.k.x - k.x, dz = ahead.k.z - k.z, d = Math.hypot(dx, dz);
+    if (!ahead || k.air || k.spin > 0 || k.route !== 0) return;
+    const L = this.track.length, d = ahead.lap * L + ahead.k.s - (me.lap * L + me.k.s);
     if (d < 3 || d > 120) return;
-    const want = Math.atan2(dx, dz), diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
+    const s = (k.s + Math.min(d, MAGNET_LOOK)) % L, p = this.track.at(s), edge = this.track.halfWidthAt(s) - 1;
+    const lat = Math.max(-edge, Math.min(edge, ahead.k.lateral));
+    const want = Math.atan2(p.x - p.tz * lat - k.x, p.z + p.tx * lat - k.z), diff = Math.atan2(Math.sin(want - k.heading), Math.cos(want - k.heading));
     k.heading += Math.max(-0.02, Math.min(0.02, diff));
   }
 
@@ -312,7 +339,7 @@ export class Race {
       for (let j = i + 1; j < rs.length; j++) {
         if (rs[i].finish !== null || rs[j].finish !== null) continue; // a lap of honour shoves nobody
         const a = rs[i].k, b = rs[j].k;
-        if (a.guard > 0 || b.guard > 0) continue; // a guarded kart passes through (and can't be shoved)
+        if (a.guard > 0 || b.guard > 0 || a.comet > 0 || b.comet > 0) continue; // a guarded kart passes through (and can't be shoved); a comet spins karts itself
         let dx = b.x - a.x, dz = b.z - a.z;
         const d = Math.hypot(dx, dz);
         if (d >= KART_GAP || Math.abs(a.y - b.y) > 2) continue;

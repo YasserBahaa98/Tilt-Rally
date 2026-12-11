@@ -28,8 +28,8 @@ test('face cells are unique and inside the 4x2 sheet', () => {
   for (const [c, r] of Object.values(FACE_CELL)) assert.ok(c >= 0 && c < 4 && r >= 0 && r < 2);
 });
 
-test('Power Surge shows static on the screen; an EMP hit looks hurt; spinning still wins', () => {
+test('Power Surge shows static on the screen; a Comet Ride looks boosted; spinning still wins', () => {
   assert.equal(faceFor(kart({ shrink: 2, speed: 20 }), false, 3), 'static');
-  assert.equal(faceFor(kart({ slow: 1 }), false, 3), 'hurt');
+  assert.equal(faceFor(kart({ comet: 1 }), false, 3), 'boost');
   assert.equal(faceFor(kart({ spin: 0.5, shrink: 2 }), false, 3), 'dizzy');
 });

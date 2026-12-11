@@ -1,17 +1,31 @@
-// Items: Nitro, Bounce Orb, Sticky Mine, Homing Drone, Shield, EMP, Magnet, Power Surge. Odds depend
+// Items: Nitro, Bounce Orb, Sticky Mine, Homing Drone, Shield, Magnet, Power Surge, Comet Ride. Odds depend
 // on race position, so the leaders get defensive picks and the back of the pack gets catch-up ones.
-// Items that act on other karts at once (EMP, Magnet, Power Surge) are applied by the Race.
+// Items that act on other karts or the race (Magnet, Power Surge, Comet Ride) are applied by the Race.
+// Spec: design/quick-specs/items-comet-magnet-emp-2026-12-11.md (EMP removed, Comet Ride added).
 import { DT, type KartState } from './kart.ts';
 import type { Track } from './track.ts';
 
-export type ItemKind = 'nitro' | 'orb' | 'mine' | 'drone' | 'shield' | 'emp' | 'magnet' | 'surge';
+export type ItemKind = 'nitro' | 'orb' | 'mine' | 'drone' | 'shield' | 'magnet' | 'surge' | 'comet';
 type Bucket = 'front' | 'mid' | 'back';
 
+/** Comet Ride is not in this table: only last place (or a kart about to be lapped) can roll it, weighted by its gap (cometWeight). */
 export const ODDS: Record<Bucket, Partial<Record<ItemKind, number>>> = {
-  front: { nitro: 3, orb: 3, mine: 3, shield: 2, drone: 1 }, // v2.2: fewer shields up front (they also block EMP and Surge)
-  mid: { nitro: 3, orb: 3, mine: 2, drone: 3, emp: 2, shield: 1, magnet: 1 },
-  back: { nitro: 4, orb: 2, drone: 2, emp: 2, magnet: 3, surge: 1.5 },
+  front: { nitro: 3, orb: 3, mine: 3, shield: 2, drone: 1 }, // v2.2: fewer shields up front (they also block Surge)
+  mid: { nitro: 4, orb: 4, mine: 2, drone: 3, shield: 1, magnet: 1 },
+  back: { nitro: 5, orb: 2, drone: 3, magnet: 3, surge: 1.5 },
 };
+
+/** Comet Ride: speed (x top), ride seconds per second behind the leader, its min/max, the stop short of the leader (m),
+ *  guard seconds on exit, lapped share of a lap, and the odds weight (one per COMET_WEIGHT_SECS behind, up to the max). */
+export const COMET_SPEED = 1.5, COMET_PER_GAP = 0.4, COMET_MIN = 3, COMET_MAX = 7, COMET_CAP = 20, COMET_GUARD = 1;
+export const COMET_LAPPED = 0.75, COMET_WEIGHT_SECS = 8, COMET_WEIGHT_MAX = 2;
+/** How long a Comet Ride lasts for a kart gapSecs behind the leader. */
+export const cometTime = (gapSecs: number) => Math.min(COMET_MAX, Math.max(COMET_MIN, gapSecs * COMET_PER_GAP));
+/** The Comet Ride odds weight: 0 unless last place or about to be lapped (and never alone). */
+export function cometWeight(place: number, count: number, gapSecs: number, gapLaps: number): number {
+  if (count < 2 || (place < count && gapLaps < COMET_LAPPED)) return 0;
+  return Math.min(COMET_WEIGHT_MAX, gapSecs / COMET_WEIGHT_SECS);
+}
 
 export const HIT_SPIN = 1.0; // seconds
 export const BOX_RESPAWN = 180; // ticks
@@ -19,7 +33,8 @@ const NITRO = 1.2; // seconds of boost
 const ORB_SPEED = 30, ORB_LIFE = 360, ORB_GRACE = 20, ORB_RADIUS = 1.6;
 const MINE_ARM = 30, MINE_RADIUS = 1.8;
 const DRONE_SPEED = 64, DRONE_LIFE = 480, DRONE_RADIUS = 1.8;
-export const SHIELD = 5, EMP_RADIUS = 30, EMP_SLOW = 2.5, MAGNET = 120, SURGE = 4; // seconds, metres, seconds, ticks, seconds
+export const SHIELD = 5, MAGNET = 120, SURGE = 4; // seconds, ticks, seconds
+export const MAGNET_LOOK = 15; // metres: the Magnet steers at a point on the road this far ahead (or the target, if nearer)
 
 /** Place 1 = front; the last third (rounded up) = back; a solo racer is mid. */
 export function bucket(place: number, count: number): Bucket {
@@ -28,9 +43,10 @@ export function bucket(place: number, count: number): Bucket {
   return place > count - Math.ceil(count / 3) ? 'back' : 'mid';
 }
 
-export function rollItem(place: number, count: number, rng: () => number): { kind: ItemKind; uses: number } {
+/** comet: the Comet Ride's odds weight for this kart (cometWeight), added to its bucket. */
+export function rollItem(place: number, count: number, rng: () => number, comet = 0): { kind: ItemKind; uses: number } {
   const b = bucket(place, count);
-  const odds = (Object.entries(ODDS[b]) as [ItemKind, number][]).filter(([, w]) => w > 0);
+  const odds = ([...Object.entries(ODDS[b]), ['comet', comet]] as [ItemKind, number][]).filter(([, w]) => w > 0);
   let r = rng() * odds.reduce((sum, [, w]) => sum + w, 0);
   let kind = odds[odds.length - 1][0];
   for (const [k, w] of odds) if ((r -= w) < 0) { kind = k; break; }
@@ -76,7 +92,7 @@ function onLane(s: Shot, track: Track, inset = 0) {
 
 /** Hit a kart: a shield soaks it up (and goes), otherwise a spin-out. Returns whether it landed. */
 export function hitKart(k: KartState): boolean {
-  if (k.guard > 0) return false; // just back from the lava: untouchable
+  if (k.guard > 0 || k.comet > 0) return false; // just back from the lava, or riding a comet: untouchable
   if (k.spin > 0 || k.immune > 0) return false; // spinning out, or just after: no chain-stuns
   if (k.shield > 0) { k.shield = 0; return false; }
   k.spin = HIT_SPIN;
@@ -86,11 +102,11 @@ export function hitKart(k: KartState): boolean {
 }
 
 /** Use an item on yourself or put a shot on the track. target: the kart a drone chases (-1: none).
- *  EMP, Magnet and Power Surge return null: the Race applies them. */
+ *  Magnet, Power Surge and Comet Ride return null: the Race applies them. */
 export function fire(kind: ItemKind, k: KartState, owner: number, backward: boolean, track: Track, target = -1): Shot | null {
   if (kind === 'nitro') { k.boost = Math.max(k.boost, NITRO); return null; }
   if (kind === 'shield') { k.shield = SHIELD; return null; }
-  if (kind === 'emp' || kind === 'magnet' || kind === 'surge') return null;
+  if (kind === 'magnet' || kind === 'surge' || kind === 'comet') return null;
   const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
   const dir = kind === 'mine' || (backward && kind === 'orb') ? -1 : 1;
   const off = kind === 'mine' ? 3 : 2.5;
@@ -139,7 +155,7 @@ export function stepShots(shots: Shot[], karts: KartState[], track: Track): { hi
     const r = s.kind === 'orb' ? ORB_RADIUS : s.kind === 'drone' ? DRONE_RADIUS : MINE_RADIUS;
     const j = karts.findIndex((k, idx) =>
       !(s.kind !== 'mine' && idx === s.owner && s.age < ORB_GRACE) &&
-      !(s.kind === 'drone' && s.target >= 0 && idx !== s.target) && !(k.guard > 0 || k.spin > 0 || k.immune > 0) && // guarded, spinning or just spun: shots pass through
+      !(s.kind === 'drone' && s.target >= 0 && idx !== s.target) && !(k.guard > 0 || k.comet > 0 || k.spin > 0 || k.immune > 0) && // guarded, on a comet, spinning or just spun: shots pass through
       (k.x - s.x) ** 2 + (k.z - s.z) ** 2 < r * r && Math.abs(k.y - s.y) < 2.5);
     if (j < 0) continue;
     shots.splice(n, 1);
