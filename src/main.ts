@@ -10,6 +10,7 @@ import { chooser, menuReduce, type Menu, type Screen } from './menu.ts';
 import { mountGarage, mountResults, mountSettings, mountTitle, mountTracks, seatColor, seatName, type QualityPref } from './screens.ts';
 import { Recorder, PHOTO_AFTER, PHOTO_BEFORE, REPLAY_SPEED, replayAt } from './replay.ts';
 import { NEUTRAL, SteerFilter, applyAssist, autopilot, branchPick, fromKeys, fromPlayer, KEYSETS, type Input } from './sim/input.ts';
+import { giveAwards, makeTally, type Tally } from './awards.ts';
 import { addRace, cupOrder, type Totals } from './cup.ts';
 import type { KartState } from './sim/kart.ts';
 import { STEP_MS, ticksToRun } from './sim/loop.ts';
@@ -299,13 +300,15 @@ function menuTilt(now: number) {
 }
 
 // ---- Cup: the four courses in a row, points for each place ----
-let cup: { course: number; totals: Totals; last: number[]; vehicles: Map<number, VehicleId> } | null = null;
+let cup: { course: number; totals: Totals; last: number[]; vehicles: Map<number, VehicleId>; tally: Tally } | null = null;
+/** This cup race's counts for the end-of-cup awards (null outside a cup). */
+let cupTally: ReturnType<typeof makeTally> | null = null;
 /** Course select: every open course, then the cup card (always open). */
 const menuOpen = () => [...openCourses(), true];
 function startPick() {
   courseAt = 0;
   setCourse(menu.track);
-  if (menu.track === COURSES.length) { cup = { course: 0, totals: {}, last: [], vehicles: new Map() }; setCourse(0); }
+  if (menu.track === COURSES.length) { cup = { course: 0, totals: {}, last: [], vehicles: new Map(), tally: new Map() }; setCourse(0); }
   startRace();
 }
 
@@ -357,6 +360,7 @@ function startRace() {
   governor.setInterval(menuInterval()); // judge the race against this screen's refresh rate
   go('race');
   recorder.clear(); photoClip = null;
+  cupTally = cup ? makeTally(cup.tally) : null;
   race = new Race(track, seats.map((s) => ({ seat: s.slot, vehicle: s.vehicle })), (Math.random() * 2 ** 31) | 0, menu.laps);
   assisted = seats.map((s) => s.assist);
   layer = new THREE.Group();
@@ -426,8 +430,9 @@ function toResults() {
     cup.last = finalStandings.map((r) => r.seat);
     for (const r of finalStandings) cup.vehicles.set(r.seat, r.vehicle); // the podium shows what they last raced
     cup.totals = addRace(cup.totals, cup.last);
+    cupTally?.end(cup.last); cupTally = null;
     const final = cup.course === COURSES.length - 1, order = cupOrder(cup.totals, cup.last);
-    cupView = { race: cup.course + 1, of: COURSES.length, totals: cup.totals, order, final };
+    cupView = { race: cup.course + 1, of: COURSES.length, totals: cup.totals, order, final, awards: final ? giveAwards(cup.tally, order) : undefined };
     if (final) top = order.slice(0, 3).map((seat) => ({ seat, vehicle: cup!.vehicles.get(seat) ?? vehicles.get(seat) ?? 'buggy' }));
   }
   endRace();
@@ -600,6 +605,7 @@ function frame(now: number) {
     fx.update(race, prev, alpha, dt, time, frameEvents);
     raceAudio?.update(race, frameEvents, dt);
     phoneAudio?.update(race, frameEvents, now);
+    cupTally?.frame(frameEvents, race.racers, race.phase === 'racing');
     const rects = layout(race.racers.length, w, h);
     world.shadowFrame(cams.map((c) => c.camera)); // where the cameras were last frame: one shadow pass for every view
     rects.forEach((r, i) => {
