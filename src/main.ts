@@ -738,6 +738,8 @@ function drawTurntables(boxes: Map<number, HTMLElement>, time: number) {
 
 go(dummies > 0 ? 'garage' : 'title');
 renderer.setAnimationLoop(frame);
+// ?tune=1: the look-tuning panel (lil-gui) and frame overlay, a separate download the normal game never fetches.
+if (params.has('tune')) void import('./dev/tune.ts').then((m) => m.mountTune(renderer));
 // Dev hook: drive frames from the console/tests even when the tab is in the background.
 // Dev hooks (dev server, or ?dev / ?stats for measuring a build): drive frames from scripts.
 if (import.meta.env.DEV || params.has('dev') || params.has('stats')) {

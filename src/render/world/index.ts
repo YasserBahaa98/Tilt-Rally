@@ -5,6 +5,7 @@ import type { Race } from '../../sim/race.ts';
 import type { Track } from '../../sim/track.ts';
 import { coastScenery } from '../../tracks/coast.ts';
 import { disposeTree } from '../dispose.ts';
+import { knob } from '../knobs.ts';
 import { LOOK } from '../style.ts';
 import { buildCapsules } from './capsules.ts';
 import { buildGround } from './ground.ts';
@@ -24,6 +25,7 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
   const root = new THREE.Group();
   scene.background = new THREE.Color(theme.sky.low);
   scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity);
+  knob('Look', 'fog density', scene.fog, 'density', 0, 0.006, 0.0001);
   root.add(new THREE.HemisphereLight(theme.light.sky, theme.light.ground, theme.light.hemi));
   const sun = new THREE.DirectionalLight(theme.light.sun, theme.light.sunI);
   sun.position.copy(SUN_DIR).multiplyScalar(100);

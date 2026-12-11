@@ -2,6 +2,7 @@
 // one pass adds bloom, a colour grade, a vignette per view, and per-view speed lines and blur.
 import * as THREE from 'three';
 import type { Rect } from './layout.ts';
+import { knob } from './knobs.ts';
 import { sharpness } from './quality.ts';
 import type { Grade } from './world/theme.ts';
 
@@ -152,6 +153,12 @@ export class Post {
     this.comp.m.uniforms.fxaa.value = quality === 'high' ? 1 : 0;
     this.a = new THREE.WebGLRenderTarget(1, 1, opts);
     this.b = new THREE.WebGLRenderTarget(1, 1, opts);
+    const u = this.comp.m.uniforms;
+    knob('Post', 'bloom', u.bloomK, 'value', 0, 3);
+    knob('Post', 'saturation', u.sat, 'value', 0, 2);
+    knob('Post', 'sharpen', u.sharp, 'value', 0, 1.5);
+    knob('Post', 'gain', u.gain, 'value', 0.5, 1.5);
+    knob('Post', 'lift', u.lift, 'value', 0, 0.2);
   }
 
   /** The course's colour grade (from its theme). */
