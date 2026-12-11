@@ -78,6 +78,14 @@ export function sunShadows(sun: THREE.DirectionalLight, root: THREE.Object3D, in
   };
 }
 
+/** three's shadow pass hands the one shared depth material each caster's texture, and builds a textured variant of its
+ *  shader whenever it happens to re-check it on a textured caster (mid-race, a 200 ms freeze). Shadows never need the
+ *  texture (nothing here is cut out), so drop it just before each shadow draw. */
+const noMap: THREE.Object3D['onBeforeShadow'] = (_r, _o, _c, _sc, _g, depth) => { (depth as THREE.MeshDepthMaterial).map = null; };
+
+/** Make a mesh cast sun shadows (with its texture kept out of the shadow pass). */
+export function makeCaster(o: THREE.Object3D) { o.castShadow = true; o.onBeforeShadow = noMap; }
+
 /** Whether a mesh should cast: solid lit meshes at least SHADOW.minCaster tall (no outline hulls, glows, decals,
  *  smoke, particles, fences or kerb studs). */
 export function castsShadow(o: THREE.Object3D, minHeight = SHADOW.minCaster): boolean {

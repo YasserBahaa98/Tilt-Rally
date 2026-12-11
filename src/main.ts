@@ -28,7 +28,7 @@ import { Governor, pixelRatio, renderScale, STEPS, type Step } from './render/qu
 import { Stage, displayKart, podiumBlocks, turntable, type DisplayKart } from './render/showroom.ts';
 import { speedAmount } from './render/speed.ts';
 import { LOOK } from './render/style.ts';
-import { castsShadow } from './render/world/shadows.ts';
+import { castsShadow, makeCaster } from './render/world/shadows.ts';
 import { buildWorld } from './render/world/index.ts';
 import { COURSES, openCourses } from './tracks/index.ts';
 import { makeStats } from './stats.ts';
@@ -363,7 +363,7 @@ function startRace() {
   scene.add(layer);
   const colors = race.racers.map((r) => seatColor(r.seat, SLOT_COLORS));
   karts = buildKarts(race, layer, colors);
-  if (world.quality === 'high') layer.traverse((o) => { if (castsShadow(o, 0)) o.castShadow = true; }); // every kart part, however small
+  if (world.quality === 'high') layer.traverse((o) => { if (castsShadow(o, 0)) makeCaster(o); }); // every kart part, however small
   fx = buildFx(layer, race.racers.length, colors.map((c) => new THREE.Color(c).getHex()));
   cams = race.racers.map((r) => { const c = new ChaseCam(); c.preset = CAM_PRESETS[camChoice[r.seat] ?? 0] ?? CAM_PRESETS[0]; return c; });
   filters = race.racers.map(() => new SteerFilter());
