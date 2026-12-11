@@ -1,0 +1,5 @@
+Reviewed-Content-Hash: src/render/world/shadows.ts 7f912c2d2f8415333278d5acf66e6f66e3952a76
+Reviewed-Content-Hash: src/render/world/index.ts 1e266b432aa918fdb32c5bbd6a29c0957b319e06
+Reviewed-Content-Hash: src/render/world/theme.ts bbc3feb29af3e792435048b51df5e308205de6f3
+Reviewed-Content-Hash: src/main.ts 6ccf8f471b31d96dff8a8f820203df07e4c95d67
+Reviewed-Content-Hash: test/shadows.test.ts 9e30b53e834ece7f96d2737260d677805d0cb25b

@@ -28,6 +28,7 @@ import { Governor, pixelRatio, renderScale, STEPS, type Step } from './render/qu
 import { Stage, displayKart, podiumBlocks, turntable, type DisplayKart } from './render/showroom.ts';
 import { speedAmount } from './render/speed.ts';
 import { LOOK } from './render/style.ts';
+import { castsShadow, makeCaster } from './render/world/shadows.ts';
 import { buildWorld } from './render/world/index.ts';
 import { COURSES, openCourses } from './tracks/index.ts';
 import { makeStats } from './stats.ts';
@@ -50,6 +51,8 @@ const phoneSound: boolean[] = (() => { try { const v = JSON.parse(localStorage.g
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setScissorTest(true);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.BasicShadowMap; // one sample: a hard cartoon edge, and the cheapest; only High's sun casts (world/shadows.ts); with no casting light, Low's shaders are unchanged
 renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
@@ -360,6 +363,7 @@ function startRace() {
   scene.add(layer);
   const colors = race.racers.map((r) => seatColor(r.seat, SLOT_COLORS));
   karts = buildKarts(race, layer, colors);
+  if (world.quality === 'high') layer.traverse((o) => { if (castsShadow(o, 0)) makeCaster(o); }); // every kart part, however small
   fx = buildFx(layer, race.racers.length, colors.map((c) => new THREE.Color(c).getHex()));
   cams = race.racers.map((r) => { const c = new ChaseCam(); c.preset = CAM_PRESETS[camChoice[r.seat] ?? 0] ?? CAM_PRESETS[0]; return c; });
   filters = race.racers.map(() => new SteerFilter());
@@ -392,7 +396,9 @@ function warmUp(root: THREE.Object3D, camera: THREE.Camera) {
     if (g?.isInstancedBufferGeometry && g.instanceCount === 0) { g.instanceCount = 1; undo.push(() => (g.instanceCount = 0)); }
   });
   post.begin(); // the next frame clears it again
-  renderer.render(scene, camera);
+  // Twice, each with a shadow pass: three keys the shadow-pass shaders on the lights of the draw before, so the first
+  // pass after a new world builds them for the old lights and the second for these (else a 200 ms build mid-race).
+  for (let i = 0; i < 2; i++) { world.shadowFrame([camera]); renderer.render(scene, camera); }
   renderer.setRenderTarget(null);
   for (const f of undo) f();
 }
@@ -595,6 +601,7 @@ function frame(now: number) {
     raceAudio?.update(race, frameEvents, dt);
     phoneAudio?.update(race, frameEvents, now);
     const rects = layout(race.racers.length, w, h);
+    world.shadowFrame(cams.map((c) => c.camera)); // where the cameras were last frame: one shadow pass for every view
     rects.forEach((r, i) => {
       const k = race!.racers[i].k, p = prev[i];
       at.x = p.x + (k.x - p.x) * alpha; at.y = p.y + (k.y - p.y) * alpha; at.z = p.z + (k.z - p.z) * alpha;
@@ -634,6 +641,7 @@ function frame(now: number) {
   audio.mix(mixLevels('menu', false));
   placeMenuCam(time, w / h);
   post.view(0, 0, w, h);
+  world.shadowFrame([menuCam]);
   renderer.render(scene, menuCam);
   for (const [i, d] of diorama.entries()) d.animate(time + i, i === 1 ? 'smirk' : 'happy');
   if (mode === 'garage' && garageView) drawTurntables(garageView.stages(), time);
@@ -678,6 +686,7 @@ function drawReplay(r: NonNullable<typeof replay>, now: number, w: number, h: nu
   replayCam.aspect = w / h; replayCam.updateProjectionMatrix();
   post.view(0, 0, w, h);
   karts!.lod(replayCam, 0);
+  world.shadowFrame([replayCam]);
   renderer.render(scene, replayCam);
   post.end([{ rect: { x: 0, y: 0, w, h }, speed: 0 }], time);
 }
