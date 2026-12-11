@@ -7,7 +7,7 @@ import { DRAFT_ON, DT, driftTier, type KartState } from '../sim/kart.ts';
 import { EMP_RADIUS } from '../sim/items.ts';
 import type { Race, RaceEvent } from '../sim/race.ts';
 import { exhaustsFor, kartOffset } from './models/kart.ts';
-import { LOOK, TOON } from './style.ts';
+import { LOOK, TOON, instancedMaterial } from './style.ts';
 import { merge, paint } from './geo.ts';
 import { shared } from './dispose.ts';
 
@@ -137,7 +137,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
 
   // Boost flames: a cone of hot colour per exhaust with a paler core (instanced), plus glow sprites.
   const flameGeo = new THREE.ConeGeometry(0.2, 1.1, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.55);
-  const flames = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), kartCount * 2);
+  const flames = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), kartCount * 2);
   const cores = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }), kartCount * 2);
   // Shots: glowing orbs, and toon mines with a blinking light.
   const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 2), new THREE.MeshBasicMaterial({ color: ORB }), 32);
@@ -146,7 +146,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
   const mines = new THREE.InstancedMesh(merge([
     paint(new THREE.SphereGeometry(0.85, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x3a3550),
     paint(new THREE.CylinderGeometry(0.06, 0.08, MINE_POLE, 6).translate(0, MINE_POLE / 2, 0), 0x2a2b36),
-  ]), TOON.solid, 32);
+  ]), instancedMaterial(TOON.solid), 32);
   const mineLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial(), 32);
   mineLights.setColorAt(0, new THREE.Color(0x888888)); // the colour buffer from the start: added later it is a new shader, compiled mid-race
   // Homing drone: a little orange propeller bot with a screen face.
@@ -156,7 +156,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
     paint(new THREE.CylinderGeometry(0.55, 0.55, 0.04, 16).translate(0, 0.56, 0), 0xe6ecf5),
     paint(new THREE.BoxGeometry(0.4, 0.18, 0.05).translate(0, 0.02, 0.31), 0x12202f),
   ]);
-  const drones = new THREE.InstancedMesh(droneGeo, TOON.solid, 16);
+  const drones = new THREE.InstancedMesh(droneGeo, instancedMaterial(TOON.solid), 16);
   // Slipstream: thin white wind lines streaming past a kart that's tucked in behind another.
   const WIND = 8;
   const winds = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1.6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }), kartCount * WIND);
@@ -175,7 +175,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
   // EMP blast: a flat purple ring on the ground that grows from 1 m to EMP_RADIUS and fades, centred on the user's kart all the way (v2.3). A small pool, reused (no per-use allocation).
   const ringGeo = new THREE.RingGeometry(0.75, 1, 64).rotateX(-Math.PI / 2);
   const rings = Array.from({ length: EMP_RINGS }, () => {
-    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: EMP_COLOR, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: EMP_COLOR, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     m.visible = false;
     scene.add(m);
     return { m, age: EMP_RING, i: 0 }; // i: the racer it follows

@@ -82,3 +82,11 @@ test('quality: the off-screen image takes the screen density at High only; Low a
   assert.equal(renderScale(STEPS[7], 1.29, 0.6), 0.6); // the dev override is a share of CSS pixels
   for (const st of STEPS) assert.equal(renderScale(st, 1, null), st.scale); // a 1x screen: unchanged
 });
+
+test('sharpen: gentle at full size, stronger when the image is drawn smaller and stretched, capped', async () => {
+  const { sharpness } = await import('../src/render/quality.ts');
+  assert.equal(sharpness(1), 0.3);
+  assert.equal(sharpness(1.5), 0.3);
+  assert.ok(sharpness(0.75) > sharpness(0.9) && sharpness(0.9) > sharpness(1));
+  assert.equal(sharpness(0.5), 0.6);
+});

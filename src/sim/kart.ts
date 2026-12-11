@@ -70,7 +70,7 @@ const KICK = [0, 0.04, 0.08, 0.12]; // instant speed (share of top) when a drift
 // in milestone 1 (radius about 2x), so fast corners need a lift, a brake or a drift.
 export const SPEED_UNDERSTEER = 0.62; // 0.58 in milestone 2: a touch harder (feedback)
 /** Normal (non-drift) steering, a touch sharper for every vehicle (owner, 2026-12-11). Blends to the drift's own turn as a drift eases in. */
-export const GRIP_TURN = 1.06;
+export const GRIP_TURN = 1.12; // 1.06 (2026-12-11), then a bit more the same day
 export const DRIFT_UNDERSTEER = 0.2; // a held drift keeps most of its bite at speed: the fastest line
 const DRIFT_ENTRY = 0.08; // how fast the back steps out (per tick): gentle, not a snap
 const DRIFT_EASE = 0.4; // seconds of drift charge for the drift's turn to come fully in

@@ -477,7 +477,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   // a curtain of heat glow rising out of it (so you see it coming over the crest) and embers drifting up.
   const bubbleSpots: THREE.Vector3[] = [], bubbleSize: number[] = [], glowTime = { value: 0 };
   const glowMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
     uniforms: { time: glowTime },
     vertexShader: 'varying vec2 vUv; varying float vDist; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDist = -mv.z; gl_Position = projectionMatrix * mv; }',
     fragmentShader: `uniform float time; varying vec2 vUv; varying float vDist;

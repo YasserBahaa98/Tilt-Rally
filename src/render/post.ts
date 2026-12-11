@@ -2,6 +2,7 @@
 // one pass adds bloom, a colour grade, a vignette per view, and per-view speed lines and blur.
 import * as THREE from 'three';
 import type { Rect } from './layout.ts';
+import { sharpness } from './quality.ts';
 import type { Grade } from './world/theme.ts';
 
 const MAX_VIEWS = 6;
@@ -29,7 +30,7 @@ const blurFrag = `
   }`;
 
 const compositeFrag = `
-  uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform int count; uniform float blurOn; uniform float fxaa; uniform vec2 texel; uniform float sat;
+  uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform int count; uniform float blurOn; uniform float fxaa; uniform vec2 texel; uniform float sat; uniform float sharp;
   uniform vec3 tint; uniform float lift; uniform float gain; uniform float bloomK;
   uniform vec4 rects[${MAX_VIEWS}]; uniform float speeds[${MAX_VIEWS}];
   varying vec2 vUv;
@@ -62,6 +63,14 @@ const compositeFrag = `
     vec2 toC = centre - vUv;
     float edge = length((local - vec2(0.5, 0.55)) * vec2(rect.z / rect.w * 1.0, 1.0) * 2.0); // 0 centre, ~1 edges
     vec3 col = fxaa > 0.5 ? smoothEdges(vUv) : texture2D(scene, vUv).rgb;
+    // Sharpen (owner, 2026-12-11: "kinda blurry"): push each pixel away from its 4 neighbours' average, held inside
+    // their range so edges get crisper without halos. Stronger when the image is drawn smaller and stretched up.
+    {
+      vec3 n = texture2D(scene, vUv + vec2(0.0, texel.y)).rgb, s2 = texture2D(scene, vUv - vec2(0.0, texel.y)).rgb;
+      vec3 e = texture2D(scene, vUv + vec2(texel.x, 0.0)).rgb, w = texture2D(scene, vUv - vec2(texel.x, 0.0)).rgb;
+      vec3 lo = min(min(n, s2), min(e, w)), hi = max(max(n, s2), max(e, w));
+      col = clamp(col + sharp * (col - 0.25 * (n + s2 + e + w)), min(lo, col), max(hi, col));
+    }
     // Radial speed blur: pulls the edges toward the centre of the view.
     if (sp > 0.01 && blurOn > 0.5) {
       float amt = sp * 0.018 * smoothstep(0.25, 1.0, edge); // boost only, so half v1's strength is plenty
@@ -118,7 +127,7 @@ export class Post {
   private bright = pass(brightFrag, { src: { value: null }, knee: { value: new THREE.Vector2() } });
   private blur = pass(blurFrag, { src: { value: null }, dir: { value: new THREE.Vector2() } });
   private comp = pass(compositeFrag, {
-    scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 }, fxaa: { value: 0 }, texel: { value: new THREE.Vector2() }, sat: { value: SAT },
+    scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 }, fxaa: { value: 0 }, sharp: { value: 0.3 }, texel: { value: new THREE.Vector2() }, sat: { value: SAT },
     tint: { value: new THREE.Color(1, 1, 1) }, lift: { value: 0 }, gain: { value: 1 }, bloomK: { value: 1 },
     rects: { value: Array.from({ length: MAX_VIEWS }, () => new THREE.Vector4()) }, speeds: { value: new Array(MAX_VIEWS).fill(0) },
   });
@@ -161,6 +170,7 @@ export class Post {
     const sw = Math.max(1, Math.round(w * scale)), sh = Math.max(1, Math.round(h * scale));
     this.rt.setSize(sw, sh);
     this.comp.m.uniforms.texel.value.set(1 / sw, 1 / sh);
+    this.comp.m.uniforms.sharp.value = sharpness(scale);
     const d = this.quality === 'high' ? 2 : 4;
     this.a.setSize(Math.max(1, sw / d | 0), Math.max(1, sh / d | 0));
     this.b.setSize(Math.max(1, sw / d | 0), Math.max(1, sh / d | 0));
