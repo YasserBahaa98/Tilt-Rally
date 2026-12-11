@@ -381,9 +381,9 @@ function startRace() {
 }
 let phoneAudio: ReturnType<typeof makePhoneAudio> | null = null;
 
-// Draw everything once into a scrap target, hidden and off-screen things too (shields, drones, sparks, the far
-// side of the course): otherwise each uploads and builds its GPU draw state mid-race the first time it shows,
-// a 40-140 ms freeze on the UHD 770.
+// Draw everything once, hidden and off-screen things too (shields, drones, sparks, the far side of the course):
+// otherwise each uploads and builds its GPU draw state mid-race the first time it shows, a 40-140 ms freeze on the
+// UHD 770. Into the real frame target: the driver builds its shader variants per target, so a scrap target missed some.
 function warmUp(root: THREE.Object3D, camera: THREE.Camera) {
   const undo: (() => void)[] = [];
   root.traverse((o) => {
@@ -393,11 +393,9 @@ function warmUp(root: THREE.Object3D, camera: THREE.Camera) {
     if (im.isInstancedMesh && im.count === 0) { im.count = 1; undo.push(() => (im.count = 0)); }
     if (g?.isInstancedBufferGeometry && g.instanceCount === 0) { g.instanceCount = 1; undo.push(() => (g.instanceCount = 0)); }
   });
-  const rt = new THREE.WebGLRenderTarget(16, 16);
-  renderer.setRenderTarget(rt);
+  post.begin(); // the next frame clears it again
   renderer.render(scene, camera);
   renderer.setRenderTarget(null);
-  rt.dispose();
   for (const f of undo) f();
 }
 
