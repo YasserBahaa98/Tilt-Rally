@@ -1,30 +1,33 @@
-// Items: Nitro, Bounce Orb, Sticky Mine, Homing Drone, Shield, Magnet, Power Surge, Comet Ride. Odds depend
+// Items: Nitro, Bounce Orb, Sticky Mine, Homing Drone, Shield, Power Surge, Comet Ride. Odds depend
 // on race position, so the leaders get defensive picks and the back of the pack gets catch-up ones.
-// Items that act on other karts or the race (Magnet, Power Surge, Comet Ride) are applied by the Race.
-// Spec: design/quick-specs/items-comet-magnet-emp-2026-12-11.md (EMP removed, Comet Ride added).
+// Items that act on other karts or the race (Power Surge, Comet Ride) are applied by the Race.
+// Spec: design/quick-specs/items-comet-magnet-emp-2026-12-11.md (EMP and Magnet removed, Comet Ride added; revision 1).
 import { DT, type KartState } from './kart.ts';
 import type { Track } from './track.ts';
 
-export type ItemKind = 'nitro' | 'orb' | 'mine' | 'drone' | 'shield' | 'magnet' | 'surge' | 'comet';
+export type ItemKind = 'nitro' | 'orb' | 'mine' | 'drone' | 'shield' | 'surge' | 'comet';
 type Bucket = 'front' | 'mid' | 'back';
 
 /** Comet Ride is not in this table: only last place (or a kart about to be lapped) can roll it, weighted by its gap (cometWeight). */
 export const ODDS: Record<Bucket, Partial<Record<ItemKind, number>>> = {
   front: { nitro: 3, orb: 3, mine: 3, shield: 2, drone: 1 }, // v2.2: fewer shields up front (they also block Surge)
-  mid: { nitro: 4, orb: 4, mine: 2, drone: 3, shield: 1, magnet: 1 },
-  back: { nitro: 5, orb: 2, drone: 3, magnet: 3, surge: 1.5 },
+  mid: { nitro: 4, orb: 4, mine: 2, drone: 3, shield: 1 },
+  back: { nitro: 4, orb: 2, drone: 3, surge: 1.5 }, // plus the Comet Ride for last place (cometWeight)
 };
 
-/** Comet Ride: speed (x top), ride seconds per second behind the leader, its min/max, the stop short of the leader (m),
- *  guard seconds on exit, lapped share of a lap, and the odds weight (one per COMET_WEIGHT_SECS behind, up to the max). */
-export const COMET_SPEED = 1.5, COMET_PER_GAP = 0.4, COMET_MIN = 3, COMET_MAX = 7, COMET_CAP = 20, COMET_GUARD = 1;
-export const COMET_LAPPED = 0.75, COMET_WEIGHT_SECS = 8, COMET_WEIGHT_MAX = 2;
-/** How long a Comet Ride lasts for a kart gapSecs behind the leader. */
-export const cometTime = (gapSecs: number) => Math.min(COMET_MAX, Math.max(COMET_MIN, gapSecs * COMET_PER_GAP));
-/** The Comet Ride odds weight: 0 unless last place or about to be lapped (and never alone). */
+/** Comet Ride (revision 2): least speed (x top), the most seconds it takes, where it leaves you (COMET_CONTEND seconds of the
+ *  rider's top speed behind the leader, or COMET_PAST m past the kart in cometPlace if that is further on), the stop short of
+ *  the leader (m), guard seconds on exit, the lapped share of a lap, and the odds weight (COMET_BASE plus one per
+ *  COMET_WEIGHT_SECS behind the leader, up to COMET_WEIGHT_MAX). */
+export const COMET_SPEED = 1.5, COMET_MAX = 8, COMET_CONTEND = 2.5, COMET_PAST = 8, COMET_CAP = 20, COMET_GUARD = 1, COMET_FASTEST = 6;
+export const COMET_LAPPED = 0.75, COMET_BASE = 3, COMET_WEIGHT_SECS = 8, COMET_WEIGHT_MAX = 6;
+/** The worst place a Comet Ride leaves you in (when the field is bunched): two thirds of the way back, never better than 2nd. */
+export const cometPlace = (count: number) => Math.max(2, Math.ceil((count * 2) / 3));
+/** The Comet Ride odds weight: 0 unless last place or about to be lapped, and more than COMET_CONTEND s behind (closer, you
+ *  are already in contention: it would have nowhere to take you). Never alone. */
 export function cometWeight(place: number, count: number, gapSecs: number, gapLaps: number): number {
-  if (count < 2 || (place < count && gapLaps < COMET_LAPPED)) return 0;
-  return Math.min(COMET_WEIGHT_MAX, gapSecs / COMET_WEIGHT_SECS);
+  if (count < 2 || gapSecs <= COMET_CONTEND || (place < count && gapLaps < COMET_LAPPED)) return 0;
+  return Math.min(COMET_WEIGHT_MAX, COMET_BASE + gapSecs / COMET_WEIGHT_SECS);
 }
 
 export const HIT_SPIN = 1.0; // seconds
@@ -33,8 +36,7 @@ const NITRO = 1.2; // seconds of boost
 const ORB_SPEED = 30, ORB_LIFE = 360, ORB_GRACE = 20, ORB_RADIUS = 1.6;
 const MINE_ARM = 30, MINE_RADIUS = 1.8;
 const DRONE_SPEED = 64, DRONE_LIFE = 480, DRONE_RADIUS = 1.8;
-export const SHIELD = 5, MAGNET = 120, SURGE = 4; // seconds, ticks, seconds
-export const MAGNET_LOOK = 15; // metres: the Magnet steers at a point on the road this far ahead (or the target, if nearer)
+export const SHIELD = 5, SURGE = 4; // seconds
 
 /** Place 1 = front; the last third (rounded up) = back; a solo racer is mid. */
 export function bucket(place: number, count: number): Bucket {
@@ -102,11 +104,11 @@ export function hitKart(k: KartState): boolean {
 }
 
 /** Use an item on yourself or put a shot on the track. target: the kart a drone chases (-1: none).
- *  Magnet, Power Surge and Comet Ride return null: the Race applies them. */
+ *  Power Surge and Comet Ride return null: the Race applies them. */
 export function fire(kind: ItemKind, k: KartState, owner: number, backward: boolean, track: Track, target = -1): Shot | null {
   if (kind === 'nitro') { k.boost = Math.max(k.boost, NITRO); return null; }
   if (kind === 'shield') { k.shield = SHIELD; return null; }
-  if (kind === 'magnet' || kind === 'surge' || kind === 'comet') return null;
+  if (kind === 'surge' || kind === 'comet') return null;
   const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
   const dir = kind === 'mine' || (backward && kind === 'orb') ? -1 : 1;
   const off = kind === 'mine' ? 3 : 2.5;

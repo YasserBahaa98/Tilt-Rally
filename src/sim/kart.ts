@@ -24,8 +24,7 @@ export interface KartState {
   spin: number; // seconds left
   shield: number; // seconds of shield left (blocks one hit)
   shrink: number; // seconds of Power Surge low-power mode left (small and slower)
-  pull: number; // seconds of Magnet pull left (a higher top speed)
-  comet: number; // seconds of Comet Ride left (the Race ends it early): carried along the road, untouchable
+  comet: number; // seconds of Comet Ride left (the Race ends it, usually sooner): carried along the road, untouchable
   i: number; s: number; lateral: number; // track projection
   route: number; // 0: the main road, b + 1: on branch b
   offroad: boolean;
@@ -88,7 +87,7 @@ const LONG_GAP = 30; // metres: a pit longer than this sends you back before it 
 const LANDING = 8; // metres past a short pit's far edge
 const DROP_BACK = 12; // metres back after going over a drop edge (put back on the main road)
 const SHRINK_TOP = 0.8; // top speed while shrunk by a Power Surge
-const BELT_TOP = 1.15, MAGNET_TOP = 1.15;
+const BELT_TOP = 1.15;
 
 export function driftTier(charge: number): 0 | 1 | 2 | 3 {
   return charge >= DRIFT_TIERS[2] ? 3 : charge >= DRIFT_TIERS[1] ? 2 : charge >= DRIFT_TIERS[0] ? 1 : 0;
@@ -99,7 +98,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
   const k: KartState = {
     x: p.x - p.tz * lateral, y: p.y, z: p.z + p.tx * lateral,
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
-    driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, shrink: 0, pull: 0, comet: 0,
+    driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, shrink: 0, comet: 0,
     i: 0, s: p.s, lateral, route: 0, offroad: Math.abs(lateral) > track.halfWidthAt(p.s), walled: false, safeS: p.s,
     draft: 0, trick: 0, tricked: false, trickLanded: false, guard: 0, immune: 0, counter: 0, driftLock: false,
   };
@@ -173,10 +172,12 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
     endDrift(k);
   }
 
+  // Any boost drives you on, Gas held or not (owner, 2026-12-11): only braking (or a lost phone) stops it.
+  if (k.boost > 0 && !brake && !input.lost) gas = true;
+
   // Item effects wear off.
   k.shield = Math.max(0, k.shield - DT);
   k.shrink = Math.max(0, k.shrink - DT);
-  k.pull = Math.max(0, k.pull - DT);
   k.guard = Math.max(0, k.guard - DT);
   if (k.spin === 0) k.immune = Math.max(0, k.immune - DT);
   k.trick = Math.max(0, k.trick - DT);
@@ -186,12 +187,12 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   // Speed
   const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1) * (k.shrink > 0 ? SHRINK_TOP : 1)
-    * (zone === 'belt' ? BELT_TOP : 1) * (k.pull > 0 ? MAGNET_TOP : 1) // belts and magnets raise the ceiling, so they work at full speed too
+    * (zone === 'belt' ? BELT_TOP : 1) // belts raise the ceiling, so they work at full speed too
     * (k.draft >= DRAFT_ON ? DRAFT_TOP : 1); // and so does a slipstream
   if (zone === 'belt' && k.speed < topNow) k.speed = Math.min(topNow, k.speed + BELT * DT);
-  if (k.boost > 0) k.boost = Math.max(0, k.boost - DT); // boost lifts top speed and grip on gas; it doesn't press gas for you
+  if (k.boost > 0) k.boost = Math.max(0, k.boost - DT); // boost lifts top speed and grip, and presses gas for you (above)
   if (gas) {
-    if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * (k.pull > 0 ? 1.6 : 1) * (k.guard > 0 ? GUARD_ACCEL : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
+    if (k.speed < topNow) k.speed = Math.min(topNow, k.speed + v.accel * (k.boost > 0 ? 2 : 1) * (k.guard > 0 ? GUARD_ACCEL : 1) * Math.max(0.15, 1 - k.speed / topNow) * DT);
     else k.speed = Math.max(topNow, k.speed - DRAG * DT); // e.g. just left the road at speed: no harsher than coasting
   } else if (brake) {
     k.speed = k.speed > 0 ? k.speed - BRAKE * DT : Math.max(-REVERSE_MAX, k.speed - v.accel * 0.5 * DT);

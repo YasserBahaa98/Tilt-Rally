@@ -370,9 +370,8 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
           tmp.updateMatrix();
           winds.setMatrixAt(wn++, tmp.matrix);
         }
-        // Comet Ride: a long fire trail streaming back. Magnet: a red-and-white pull trail out in front.
+        // Comet Ride: a long fire trail streaming back.
         if (k.comet > 0) for (let n = 0; n < 6; n++) { const d = ((time * 4 + n / 6) % 1) * 9; glow.add(x - fx * (3 + d), y + 0.9, z - fz * (3 + d), 1.4 - d * 0.1, 0, SHAPE.soft, col.setHex(n % 2 ? 0xff7a1a : 0xffd24d), 1 - d / 9); }
-        if (r.magnet > 0) for (let n = 1; n <= 3; n++) { const d = ((time * 3 + n / 3) % 1) * 4; glow.add(x + fx * (1.5 + d), y + 0.7, z + fz * (1.5 + d), 0.45, 0, SHAPE.soft, col.setHex(n % 2 ? 0xff4d3d : 0xffffff), 1 - d / 4); }
         if (k.spin > 0)
           for (let n = 0; n < 3; n++) {
             const a = time * 7 + (n * Math.PI * 2) / 3;
