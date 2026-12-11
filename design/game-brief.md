@@ -56,7 +56,7 @@ From the first lap: rivals' items, a moving hazard per course (jeep, tram, snow 
 - [x] 1–6 phone controllers via Wii-Phone (per-game layout and phone sounds)
 - [x] Split screen, auto quality (High/Low, render scale), 60 Hz fixed sim
 - [x] 6 vehicles with distinct stats; 4 courses with alternate routes, narrows, hazards
-- [x] 8 position-weighted items (Nitro, Bounce Orb, Sticky Mine, Homing Drone, Shield, EMP, Magnet, Power Surge)
+- [x] 8 position-weighted items (Nitro, Bounce Orb, Sticky Mine, Homing Drone, Shield, Magnet, Power Surge, Comet Ride)
 - [x] Drift tiers, slipstream, jump tricks, start boost, near misses, final-lap colour, photo finish
 - [x] Quick race and cup with podium; title, garage, course select, settings, results
 - [x] Code-made SFX, per-course music (`public/music/`)

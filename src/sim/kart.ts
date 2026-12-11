@@ -23,9 +23,9 @@ export interface KartState {
   boost: number; // seconds left
   spin: number; // seconds left
   shield: number; // seconds of shield left (blocks one hit)
-  slow: number; // seconds of EMP slowdown left
   shrink: number; // seconds of Power Surge low-power mode left (small and slower)
   pull: number; // seconds of Magnet pull left (a higher top speed)
+  comet: number; // seconds of Comet Ride left (the Race ends it early): carried along the road, untouchable
   i: number; s: number; lateral: number; // track projection
   route: number; // 0: the main road, b + 1: on branch b
   offroad: boolean;
@@ -87,7 +87,7 @@ const GUARD_ACCEL = 0.5; // acceleration while guarded: the fall still costs tim
 const LONG_GAP = 30; // metres: a pit longer than this sends you back before it instead of past it
 const LANDING = 8; // metres past a short pit's far edge
 const DROP_BACK = 12; // metres back after going over a drop edge (put back on the main road)
-const EMP_TOP = 0.6, SHRINK_TOP = 0.8; // top speed while EMP'd / shrunk by a Power Surge
+const SHRINK_TOP = 0.8; // top speed while shrunk by a Power Surge
 const BELT_TOP = 1.15, MAGNET_TOP = 1.15;
 
 export function driftTier(charge: number): 0 | 1 | 2 | 3 {
@@ -99,7 +99,7 @@ export function spawnKart(track: Track, s: number, lateral: number): KartState {
   const k: KartState = {
     x: p.x - p.tz * lateral, y: p.y, z: p.z + p.tx * lateral,
     heading: Math.atan2(p.tx, p.tz), speed: 0, slip: 0, vy: 0, air: false,
-    driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, slow: 0, shrink: 0, pull: 0,
+    driftDir: 0, driftCharge: 0, boost: 0, spin: 0, shield: 0, shrink: 0, pull: 0, comet: 0,
     i: 0, s: p.s, lateral, route: 0, offroad: Math.abs(lateral) > track.halfWidthAt(p.s), walled: false, safeS: p.s,
     draft: 0, trick: 0, tricked: false, trickLanded: false, guard: 0, immune: 0, counter: 0, driftLock: false,
   };
@@ -126,11 +126,30 @@ function lavaRespawn(k: KartState, track: Track) {
 
 const endDrift = (k: KartState) => { k.driftDir = 0; k.driftCharge = 0; k.counter = 0; };
 /** Fire the drift's mini-turbo (a boost and an instant kick, on the gas or off it: owner, 2026-12-09) and end it.
- *  The kick lifts you to `top` (this tick's top speed, so offroad, EMP and shrink still cap it) plus the tier's share. */
+ *  The kick lifts you to `top` (this tick's top speed, so offroad and shrink still cap it) plus the tier's share. */
 function releaseDrift(k: KartState, top: number, lost = false) {
   const tier = driftTier(k.driftCharge);
   if (tier > 0 && !lost) { chainBoost(k, TIER_BOOST[tier]); k.speed = Math.max(k.speed, top * (1 + KICK[tier])); }
   endDrift(k);
+}
+
+/** Comet Ride, one DT: carried along the main road's centre at speed (m/s), hovering above it and flat across pits,
+ *  so it never falls, hits a wall or touches lava. Mutates k; the Race counts k.comet down and ends the ride. */
+export function rideComet(k: KartState, speed: number, track: Track): void {
+  const L = track.length, s = (k.s + speed * DT) % L, p = track.at(s);
+  const lateral = k.lateral * 0.95; // ease onto the centre line
+  k.x = p.x - p.tz * lateral; k.z = p.z + p.tx * lateral;
+  const gap = (track.def.gaps ?? []).find((g) => s >= g.from * L - 1 && s <= g.to * L + 1); // a pit (and its sloped edge samples)
+  if (gap) { // glide straight from lip to lip
+    const a = gap.from * L - 1, b = gap.to * L + 1, f = (s - a) / (b - a);
+    k.y = track.at(a).y + (track.at(b).y - track.at(a).y) * f + 0.6;
+  } else k.y = p.y + 0.6;
+  k.heading = Math.atan2(p.tx, p.tz);
+  k.i = track.project(k.x, k.z, k.i).i; k.s = s; k.lateral = lateral; k.route = 0;
+  k.speed = speed; k.slip = 0; k.vy = 0; k.air = false; k.offroad = false; k.walled = false;
+  k.spin = 0; k.boost = 0; k.shrink = 0; k.trick = 0; k.tricked = false; k.trickLanded = false; endDrift(k);
+  k.comet = Math.max(0, k.comet - DT);
+  if (!track.gapAt(s) && track.zoneAt(s, lateral) !== 'lava') k.safeS = s;
 }
 
 /** Advance one kart by one DT. Mutates k. */
@@ -140,7 +159,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   let { steer, gas, brake } = input;
   // The surface under us (from last tick's position): boost pads, ice, conveyor belts.
   const zone = k.air ? null : track.zoneAt(k.s, k.lateral, k.route);
-  if (zone === 'boost') { k.boost = Math.max(k.boost, BOOST_PAD); k.slow = 0; } // a pad shakes off an EMP (no forced lava falls)
+  if (zone === 'boost') k.boost = Math.max(k.boost, BOOST_PAD);
   steer = Math.max(-1, Math.min(1, Number.isFinite(steer) ? steer : 0));
 
   let spinFloor = -Infinity;
@@ -156,7 +175,6 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
 
   // Item effects wear off.
   k.shield = Math.max(0, k.shield - DT);
-  k.slow = Math.max(0, k.slow - DT);
   k.shrink = Math.max(0, k.shrink - DT);
   k.pull = Math.max(0, k.pull - DT);
   k.guard = Math.max(0, k.guard - DT);
@@ -167,7 +185,7 @@ export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Tra
   if (input.trick && k.air && !k.tricked && k.spin === 0) { k.tricked = true; k.trick = TRICK_TIME; }
 
   // Speed
-  const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1) * (k.slow > 0 ? EMP_TOP : 1) * (k.shrink > 0 ? SHRINK_TOP : 1)
+  const topNow = v.top * (k.offroad ? OFFROAD : 1) * (k.boost > 0 ? BOOST : 1) * (k.shrink > 0 ? SHRINK_TOP : 1)
     * (zone === 'belt' ? BELT_TOP : 1) * (k.pull > 0 ? MAGNET_TOP : 1) // belts and magnets raise the ceiling, so they work at full speed too
     * (k.draft >= DRAFT_ON ? DRAFT_TOP : 1); // and so does a slipstream
   if (zone === 'belt' && k.speed < topNow) k.speed = Math.min(topNow, k.speed + BELT * DT);

@@ -4,7 +4,6 @@
 // emitted once per sim tick so the amount doesn't depend on the screen's refresh rate.
 import * as THREE from 'three';
 import { DRAFT_ON, DT, driftTier, type KartState } from '../sim/kart.ts';
-import { EMP_RADIUS } from '../sim/items.ts';
 import type { Race, RaceEvent } from '../sim/race.ts';
 import { exhaustsFor, kartOffset } from './models/kart.ts';
 import { LOOK, TOON, instancedMaterial } from './style.ts';
@@ -117,7 +116,6 @@ interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: nu
 const MAX_PARTS = 900;
 // Signature looks (J8): tyre marks while drifting and a boost trail, both in the player's colour.
 const MARKS_PER_KART = 240, MARK_STEP = 0.8, MARK_WIDTH = 0.28, MARK_TINT = 0.35; // segments; m between them; m; share of road grey mixed in
-const EMP_RING = 0.6, EMP_RINGS = 4, EMP_COLOR = 0xc77dff; // seconds the blast ring takes to reach EMP_RADIUS; pool size
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const ROAD_GREY = 0x2a2838, TRAIL_LIFE = 0.3, TRAIL_SIZE = 0.45; // v2.3: a thin streak, not a glow column filling the chase view
 
@@ -175,15 +173,6 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
   for (let n = 0; n < marks.instanceMatrix.count; n++) marks.setColorAt(n, new THREE.Color(0xffffff)); // the colour buffer from the start (no new shader mid-race)
   scene.add(marks);
 
-  // EMP blast: a flat purple ring on the ground that grows from 1 m to EMP_RADIUS and fades, centred on the user's kart all the way (v2.3). A small pool, reused (no per-use allocation).
-  const ringGeo = new THREE.RingGeometry(0.75, 1, 64).rotateX(-Math.PI / 2);
-  const rings = Array.from({ length: EMP_RINGS }, () => {
-    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: EMP_COLOR, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
-    m.visible = false;
-    scene.add(m);
-    return { m, age: EMP_RING, i: 0 }; // i: the racer it follows
-  });
-  let nextRing = 0;
   const markColor = Array.from({ length: kartCount }, (_, i) => new THREE.Color(colors[i] ?? 0xffffff).lerp(new THREE.Color(ROAD_GREY), MARK_TINT));
   const anchor: ({ x: number; y: number; z: number }[] | null)[] = []; // per kart: each rear wheel's last mark end, null when the line is broken
   let markNext = 0;
@@ -295,26 +284,10 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
       const ticks = Math.min(5, race.tick - lastTick);
       lastTick = race.tick;
       if (race.phase !== 'done') for (let t = 0; t < ticks; t++) for (let i = 0; i < race.racers.length; i++) emitKart(race, i);
-      // An EMP fired (hit or not): the ring starts at the user's kart and follows it.
-      for (const e of events) if (e.t === 'emp') {
-        const i = race.racers.findIndex((r) => r.seat === e.seat), g = rings[nextRing];
-        if (i < 0) continue;
-        nextRing = (nextRing + 1) % EMP_RINGS;
-        g.age = 0; g.i = i; g.m.visible = true;
-      }
-      for (const g of rings) if (g.m.visible) {
-        g.age += dt;
-        const f = g.age / EMP_RING;
-        if (f >= 1) { g.m.visible = false; continue; }
-        const k = race.racers[g.i].k, p = prev[g.i] ?? k; // the kart as drawn this frame (same blend as the flames)
-        g.m.position.set(p.x + (k.x - p.x) * alpha, p.y + (k.y - p.y) * alpha + 0.15, p.z + (k.z - p.z) * alpha);
-        g.m.scale.setScalar(1 + (EMP_RADIUS - 1) * f);
-        (g.m.material as THREE.MeshBasicMaterial).opacity = 1 - f * f; // stays bright, then fades
-      }
-      // A zap lands: a burst of stars (yellow for Power Surge, purple for EMP).
+      // A Power Surge zap lands: a burst of yellow stars.
       for (const e of events) if (e.t === 'zap') {
         const k = race.racers.find((r) => r.seat === e.seat)?.k;
-        if (k) for (let n = 0; n < 14; n++) emit(k.x, k.y + 1.6, k.z, (Math.random() - 0.5) * 7, 2 + Math.random() * 4, (Math.random() - 0.5) * 7, { color: e.kind === 'surge' ? 0xffe14d : 0xc77dff, life: 0.5, size: 0.7, shape: SHAPE.star, glow: true, grav: 6 });
+        if (k) for (let n = 0; n < 14; n++) emit(k.x, k.y + 1.6, k.z, (Math.random() - 0.5) * 7, 2 + Math.random() * 4, (Math.random() - 0.5) * 7, { color: 0xffe14d, life: 0.5, size: 0.7, shape: SHAPE.star, glow: true, grav: 6 });
       }
       // Landing a trick, a top-tier mini-turbo, a perfect start: a burst of stars in the moment's colour.
       // A mini-turbo release (bigger for tier 3); flames take the tier's colour. Starts and tricks: their own colour, orange flames.
@@ -397,8 +370,8 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
           tmp.updateMatrix();
           winds.setMatrixAt(wn++, tmp.matrix);
         }
-        // EMP'd: crackling purple sparks. Magnet: a red-and-white pull trail out in front.
-        if (k.slow > 0 && Math.random() < 0.5) glow.add(x + (Math.random() - 0.5) * 1.6, y + 0.5 + Math.random(), z + (Math.random() - 0.5) * 1.6, 0.35, time * 9, SHAPE.star, col.setHex(0xc77dff), 1);
+        // Comet Ride: a long fire trail streaming back. Magnet: a red-and-white pull trail out in front.
+        if (k.comet > 0) for (let n = 0; n < 6; n++) { const d = ((time * 4 + n / 6) % 1) * 9; glow.add(x - fx * (3 + d), y + 0.9, z - fz * (3 + d), 1.4 - d * 0.1, 0, SHAPE.soft, col.setHex(n % 2 ? 0xff7a1a : 0xffd24d), 1 - d / 9); }
         if (r.magnet > 0) for (let n = 1; n <= 3; n++) { const d = ((time * 3 + n / 3) % 1) * 4; glow.add(x + fx * (1.5 + d), y + 0.7, z + fz * (1.5 + d), 0.45, 0, SHAPE.soft, col.setHex(n % 2 ? 0xff4d3d : 0xffffff), 1 - d / 4); }
         if (k.spin > 0)
           for (let n = 0; n < 3; n++) {

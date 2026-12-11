@@ -20,7 +20,7 @@ const PITCH_PER_ACCEL = 0.005, PITCH_MAX = 0.12, ROLL_MAX = 0.2, LAND_SQUASH = 0
 const SQUASH_STIFF = 420, SQUASH_DAMP = 20;
 const HOP_TIME = 0.55, HOP_HEIGHT = 1.3; // a hazard knocks the kart up into the air (an orb just spins it flat)
 
-interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; wasAir: boolean; wheel: number; blink: boolean; drift: number; snap: number; yaw: number;
+interface View { m: KartModel; driver: Driver; shadow: THREE.Mesh; bubble: THREE.Mesh; comet: THREE.Mesh; hulls: THREE.Object3D[]; size: number; steer: number; wasAir: boolean; wheel: number; blink: boolean; drift: number; snap: number; yaw: number;
   pitch: Spring; roll: Spring; sq: Spring; hop: number; bodyY: number }
 
 /** How far a drifting kart's body swings tail-out (rad; + turns the nose left): 17° at a neutral steer, 26° steering in,
@@ -51,6 +51,17 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
     fragmentShader: 'uniform float time; varying vec3 vN; varying vec3 vV; void main() { float f = pow(1.0 - abs(dot(vN, vV)), 2.5); float band = 0.5 + 0.5 * sin(vN.y * 14.0 - time * 5.0); gl_FragColor = vec4(vec3(0.35, 0.85, 1.0) * (f * 1.4 + band * 0.08), 1.0); }',
   });
+  // Comet Ride: a fiery teardrop shell round the kart, its tail streaming back, flickering (same fresnel look, fire colours).
+  const cometGeo = new THREE.SphereGeometry(1.8, 24, 16).scale(1.05, 0.95, 1).translate(0, 0, 0);
+  { const pos = cometGeo.attributes.position; // stretch the back half into a tail
+    for (let n = 0; n < pos.count; n++) { const z = pos.getZ(n); if (z < 0) pos.setZ(n, z * 3.2); }
+    cometGeo.translate(0, 0.9, 0.2); cometGeo.computeVertexNormals(); }
+  const cometMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { time: bubbleMat.uniforms.time },
+    vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vZ; void main() { vZ = position.z; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform float time; varying vec3 vN; varying vec3 vV; varying float vZ; void main() { float f = pow(1.0 - abs(dot(vN, vV)), 1.8); float lick = 0.5 + 0.5 * sin(vZ * 3.0 + time * 18.0); float tail = clamp(1.0 + vZ / 6.0, 0.0, 1.0); gl_FragColor = vec4(mix(vec3(1.0, 0.7, 0.2), vec3(1.0, 0.25, 0.02), f) * (f * 1.5 + 0.1 + lick * 0.2) * tail, 1.0); }',
+  });
 
   const views: View[] = race.racers.map((r, i) => {
     const m = buildKartModel(r.vehicle, colors[i], [driverBody(colors[i])], raceNumber(r.seat));
@@ -62,10 +73,13 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
     const bubble = new THREE.Mesh(bubbleGeo, bubbleMat);
     bubble.visible = false;
     m.root.add(bubble);
+    const comet = new THREE.Mesh(cometGeo, cometMat);
+    comet.visible = false;
+    m.root.add(comet);
     scene.add(m.root);
     const hulls: THREE.Object3D[] = [];
     m.root.traverse((o) => { if (o.name === 'outline') hulls.push(o); });
-    return { m, driver, shadow, bubble, hulls, size: 1, steer: 0, wasAir: false, wheel: 0, blink: false, drift: 0, snap: 0, yaw: 0,
+    return { m, driver, shadow, bubble, comet, hulls, size: 1, steer: 0, wasAir: false, wheel: 0, blink: false, drift: 0, snap: 0, yaw: 0,
       pitch: { x: 0, v: 0 }, roll: { x: 0, v: 0 }, sq: { x: 0, v: 0 }, hop: 0, bodyY: m.body.position.y };
   });
 
@@ -100,7 +114,9 @@ export function buildKarts(race: Race, scene: THREE.Object3D, colors: string[]) 
         // Power Surge: low-power mode makes the kart small for a while (eased in and out).
         v.size += ((k.shrink > 0 ? 0.68 : 1) - v.size) * (1 - Math.exp(-dt * 8));
         m.root.scale.setScalar(v.size);
-        v.bubble.visible = k.shield > 0 || k.guard > 0; // back from the lava: the same glow as a shield, it can't be hit either
+        v.comet.visible = k.comet > 0;
+        if (k.comet > 0) v.comet.scale.set(1, 1, 1 + Math.sin(clock * 20) * 0.06);
+        v.bubble.visible = k.comet === 0 && (k.shield > 0 || k.guard > 0); // back from the lava: the same glow as a shield, it can't be hit either
         // Back from the lava, untouchable: it blinks in the other views (faster as the guard runs out); its own view keeps it steady.
         v.blink = k.guard > 0 && Math.floor(clock * (k.guard < 1 ? 16 : 8)) % 2 === 1; // applied per view in lod()
         if (k.shield > 0) v.bubble.scale.setScalar(1 + Math.sin(bubbleMat.uniforms.time.value * 6) * 0.03 * (k.shield < 1.5 ? 3 : 1));

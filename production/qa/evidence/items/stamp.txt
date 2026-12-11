@@ -1,0 +1,8 @@
+Reviewed-Content-Hash: src/sim/items.ts c10de92d823f0dcf3d9639ef1002de07c341c8ae
+Reviewed-Content-Hash: src/sim/race.ts d8872ea87cb79ab97b5d8b925b4752c8ebe7c424
+Reviewed-Content-Hash: src/sim/kart.ts 3dabb997ca0d5527310f06fdba17f149e8a12537
+Reviewed-Content-Hash: src/render/karts.ts 19230bbf229cb09c6505ffaa2ca6568499a4dd78
+Reviewed-Content-Hash: src/render/fx.ts f9642723758a4b26beb658b499b4b89b8a406cee
+Reviewed-Content-Hash: src/render/hud.ts d9839d2d5466928ff729901a47dd2b0db0b72920
+Reviewed-Content-Hash: src/render/face.ts bf187b0c3d93f93aee484780f417d34ded11db5b
+Reviewed-Content-Hash: src/audio/sfx.ts 2fc0d08e6fef3e7fac4941dd72dbe725ae3bca92

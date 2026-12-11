@@ -1,5 +1,5 @@
 // v2.1 driving mechanics: wall scrapes, drift side grace, counter-steer exit, air control and landing, hit floor,
-// post-spin immunity, drift kick, a pad clearing an EMP. Numbers from production/audits/v2/ideas-handling.md and ideas-driving.md.
+// post-spin immunity, drift kick. Numbers from production/audits/v2/ideas-handling.md and ideas-driving.md.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DT, NEUTRAL, spawnKart, stepKart, type Input, type KartState } from '../src/sim/kart.ts';
@@ -124,14 +124,6 @@ test('every drift tier gives an instant kick on release', () => {
   assert.ok(kicked(2.4) >= v.top * 1.11, 'tier 3');
 });
 
-test('a boost pad shakes off an EMP', () => {
-  const t = straightTrack(), k = spawnKart(t, 300, 0);
-  k.slow = 2;
-  t.zoneAt = () => 'boost';
-  stepKart(k, drive({ gas: true }), v, t);
-  assert.equal(k.slow, 0);
-});
-
 test('weight matters in a bump: a Brick slamming into a Moto slows the Moto (at most 15%), not itself', async () => {
   const { Race, COUNTDOWN } = await import('../src/sim/race.ts');
   const { circleTrack } = await import('./helpers.ts');
@@ -185,13 +177,13 @@ test('after a counter-steer exit, letting go of Drift and pressing it again star
   assert.equal(k.driftDir, -1);
 });
 
-test('the drift kick respects an EMP: it never lifts you past the slowed top speed', () => {
+test('the drift kick respects a Power Surge: it never lifts you past the shrunk top speed', () => {
   const t = straightTrack(200), k = spawnKart(t, 150, 0);
   for (let i = 0; i < ticks(4); i++) stepKart(k, drive({ gas: true }), v, t);
-  k.slow = 3;
+  k.shrink = 3;
   for (let i = 0; i < ticks(2.4); i++) stepKart(k, drive({ gas: true, drift: true, steer: 0.6 }), v, t);
   stepKart(k, drive({ gas: true }), v, t);
-  assert.ok(k.speed <= v.top * 0.6 * 1.13 + 0.5, `speed ${k.speed}`);
+  assert.ok(k.speed <= v.top * 0.8 * 1.13 + 0.5, `speed ${k.speed}`);
 });
 
 async function sideBySide(light: 'zip' | 'moto', heavy: 'brick' | 'buggy') {
