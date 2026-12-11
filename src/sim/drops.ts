@@ -12,8 +12,9 @@ export const DROP_EVERY = 150, DROP_STAGGER = 25;
 /** Landing: karts within DROP_R m (across the ground) and 3 m up or down are hit. */
 export const DROP_R = 3;
 /** It lands somewhere around where the kart will be by then at its speed: up to DROP_SPREAD m before or past that
- *  spot and up to DROP_SIDE m either side of its line, so some hit and some miss (owner, 2026-12-12). */
-export const DROP_SPREAD = 8, DROP_SIDE = 4;
+ *  spot and up to DROP_SIDE m either side of its line, so some hit and some miss (owner, 2026-12-12). Widened from
+ *  8 / 4 after a playtest found them too accurate: about 1 in 7 lands on a kart that does not dodge (revision 3). */
+export const DROP_SPREAD = 16, DROP_SIDE = 6;
 /** Ticks a landed drop is kept (for its splash on screen). */
 export const DROP_KEEP = 54;
 
