@@ -1,6 +1,7 @@
 // Post-processing, once for the whole screen: every view renders into one off-screen image, then
 // one pass adds bloom, a colour grade, a vignette per view, and per-view speed lines and blur.
 import * as THREE from 'three';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import type { Rect } from './layout.ts';
 import { knob } from './knobs.ts';
 import { sharpness } from './quality.ts';
@@ -9,6 +10,10 @@ import type { Grade } from './world/theme.ts';
 const MAX_VIEWS = 6;
 export const SAT = 1, SAT_FINAL = 1.18; // multiplies the course's own saturation: normal, and on the final lap (stronger colours)
 const quadVert = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+
+// SMAA costs ~3 ms a frame on the UHD 770 whatever the view count; past SMAA_VIEWS views the scene work leaves no room, so
+// High falls back to the composite's cheaper FXAA there (visual-quality plan step 3, cost limit < 1 ms at 6 players).
+const SMAA_THRESHOLD = 0.05, SMAA_SEARCH = 4, SMAA_VIEWS = 1;
 
 // Bloom knee: with the float scene buffer only what is brighter than white glows (lamps, neon, lava, flames),
 // not lit snow or white paint. The 8-bit fallback clips at 1, so its knee sits just under white.
@@ -124,11 +129,14 @@ export class Post {
   private rt: THREE.WebGLRenderTarget;
   private a: THREE.WebGLRenderTarget;
   private b: THREE.WebGLRenderTarget;
+  /** High only: SMAA writes the edge-smoothed image here, and the composite reads it. */
+  private aa: THREE.WebGLRenderTarget;
+  private smaa = new SMAAPass();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private bright = pass(brightFrag, { src: { value: null }, knee: { value: new THREE.Vector2() } });
   private blur = pass(blurFrag, { src: { value: null }, dir: { value: new THREE.Vector2() } });
   private comp = pass(compositeFrag, {
-    scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 }, fxaa: { value: 0 }, sharp: { value: 0.3 }, texel: { value: new THREE.Vector2() }, sat: { value: SAT },
+    scene: { value: null }, bloom: { value: null }, time: { value: 0 }, count: { value: 0 }, blurOn: { value: 1 }, sharp: { value: 0.3 }, texel: { value: new THREE.Vector2() }, fxaa: { value: 0 }, sat: { value: SAT },
     tint: { value: new THREE.Color(1, 1, 1) }, lift: { value: 0 }, gain: { value: 1 }, bloomK: { value: 1 },
     rects: { value: Array.from({ length: MAX_VIEWS }, () => new THREE.Vector4()) }, speeds: { value: new Array(MAX_VIEWS).fill(0) },
   });
@@ -142,7 +150,7 @@ export class Post {
     this.quality = quality;
     // 32 bits a pixel either way: 11/11/10-bit float (room above white for bloom to pick out real lights) where the GPU can
     // render to it, else 8-bit stored as sRGB (no banding in the dark skies). No MSAA: resolving it once per view tripled
-    // the frame time on the UHD 770; High smooths edges in the composite instead.
+    // the frame time on the UHD 770; High smooths edges with SMAA (up to SMAA_VIEWS views) or the composite's FXAA instead.
     this.hdr = renderer.extensions.has('EXT_color_buffer_float');
     const opts: THREE.RenderTargetOptions = this.hdr
       ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, depthBuffer: false }
@@ -150,7 +158,15 @@ export class Post {
     this.rt = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: true });
     if (!this.hdr) this.rt.texture.colorSpace = THREE.SRGBColorSpace;
     this.bright.m.uniforms.knee.value.fromArray(this.hdr ? KNEE_HDR : KNEE_LDR);
-    this.comp.m.uniforms.fxaa.value = quality === 'high' ? 1 : 0;
+    this.aa = new THREE.WebGLRenderTarget(1, 1, opts);
+    if (!this.hdr) this.aa.texture.colorSpace = THREE.SRGBColorSpace;
+    // The image is linear light, so contrast in the shadows is small: a lower edge threshold than SMAA's 0.1 (made for sRGB).
+    const smaa = this.smaa as unknown as { _materialEdges: THREE.ShaderMaterial; _materialWeights: THREE.ShaderMaterial; _edgesRT: THREE.WebGLRenderTarget; _weightsRT: THREE.WebGLRenderTarget };
+    smaa._materialEdges.defines.SMAA_THRESHOLD = String(SMAA_THRESHOLD);
+    // Cheaper on the UHD 770: 8-bit edge and weight images (three uses half floats) and a shorter edge search.
+    smaa._materialWeights.defines.SMAA_MAX_SEARCH_STEPS = String(SMAA_SEARCH);
+    smaa._edgesRT.texture.type = THREE.UnsignedByteType;
+    smaa._weightsRT.texture.type = THREE.UnsignedByteType;
     this.a = new THREE.WebGLRenderTarget(1, 1, opts);
     this.b = new THREE.WebGLRenderTarget(1, 1, opts);
     const u = this.comp.m.uniforms;
@@ -176,6 +192,7 @@ export class Post {
     this.w = w; this.h = h; this.scale = scale;
     const sw = Math.max(1, Math.round(w * scale)), sh = Math.max(1, Math.round(h * scale));
     this.rt.setSize(sw, sh);
+    if (this.quality === 'high') { this.aa.setSize(sw, sh); this.smaa.setSize(sw, sh); }
     this.comp.m.uniforms.texel.value.set(1 / sw, 1 / sh);
     this.comp.m.uniforms.sharp.value = sharpness(scale);
     const d = this.quality === 'high' ? 2 : 4;
@@ -183,11 +200,10 @@ export class Post {
     this.b.setSize(Math.max(1, sw / d | 0), Math.max(1, sh / d | 0));
   }
 
-  /** High: edge smoothing and half-res bloom. Low: neither smoothing, quarter-res bloom. */
+  /** High: SMAA (or FXAA past SMAA_VIEWS views) edge smoothing and half-res bloom. Low: neither smoothing, quarter-res bloom. */
   setQuality(q: 'low' | 'high') {
     if (q === this.quality) return;
     this.quality = q;
-    this.comp.m.uniforms.fxaa.value = q === 'high' ? 1 : 0;
     const w = this.w, h = this.h, s = this.scale;
     this.w = -1;
     this.setSize(w, h, s);
@@ -233,7 +249,10 @@ export class Post {
       draw(this.blur, this.a);
     }
     const u = this.comp.m.uniforms;
-    u.scene.value = this.rt.texture;
+    const smaa = this.quality === 'high' && views.length <= SMAA_VIEWS;
+    if (smaa) this.smaa.render(r, this.aa, this.rt, 0, false);
+    u.scene.value = smaa ? this.aa.texture : this.rt.texture;
+    u.fxaa.value = this.quality === 'high' && !smaa ? 1 : 0;
     u.bloom.value = this.a.texture;
     u.time.value = time;
     u.count.value = Math.min(MAX_VIEWS, views.length);
