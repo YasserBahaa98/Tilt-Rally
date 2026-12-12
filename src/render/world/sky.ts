@@ -31,7 +31,7 @@ function dome(t: SkyTheme): THREE.Mesh {
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), mat);
   m.frustumCulled = false;
-  m.renderOrder = -10;
+  m.renderOrder = 1e6; // last of the opaque pass: it sits at the far plane, so depth test skips every pixel already covered
   return m;
 }
 

@@ -50,7 +50,8 @@ const remote = new ThreeRemote({
 // Phone sound, per player (Settings). On unless that player turned it off; kept between visits.
 const phoneSound: boolean[] = (() => { try { const v = JSON.parse(localStorage.getItem('tilt.phoneSound') ?? '[]'); return Array.from({ length: 6 }, (_, i) => v[i] !== false); } catch { return Array(6).fill(true); } })();
 
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+// No depth buffer on the canvas: every view draws into Post's own target, the canvas only gets the full-screen composite.
+const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, powerPreference: 'high-performance' });
 renderer.setScissorTest(true);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.BasicShadowMap; // one sample: a hard cartoon edge, and the cheapest; only High's sun casts (world/shadows.ts); with no casting light, Low's shaders are unchanged
@@ -519,7 +520,8 @@ function frame(now: number) {
   const dt = Math.max(0, Math.min(now - last, 250)) / 1000;
   last = now;
   const w = innerWidth, h = innerHeight, time = now / 1000;
-  const pr = pixelRatio(devicePixelRatio, w, h);
+  // Low: the canvas at 1x CSS pixels and the browser stretches it (owner, 2026-12-12: a 150% laptop, slow on Low).
+  const pr = step.quality === 'low' ? Math.min(1, devicePixelRatio) : pixelRatio(devicePixelRatio, w, h);
   if (size !== `${w}x${h}x${pr}`) { renderer.setPixelRatio(pr); renderer.setSize(w, h); size = `${w}x${h}x${pr}`; }
   post.setSize(w, h, renderScale(step, pr, scaleParam)); // sharper on a high-DPI screen at High only
   post.begin();

@@ -1,6 +1,7 @@
 // The ground: textured road, kerbs, a verge of sand or grass out past the walls, rolling terrain
 // (sand by the sea, grass and hills inland, sea bed under the water) and the animated sea.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { branchMouth, LEDGE_DROP, LEDGE_MIN, type Track } from '../../sim/track.ts';
 import { LOOK, TOON, WORLD_TIME, toon } from '../style.ts';
 import { TEX, kerbOf } from '../textures.ts';
@@ -214,6 +215,10 @@ export function runsIn([from, to]: [number, number], ok: (s: number) => boolean)
 export function buildGround(track: Track, theme: GroundTheme, kerb: [string, string]): Ground {
   const seaX = theme.liquid ? theme.liquidX : -1e6;
   const group = new THREE.Group();
+  // Static strips (verges, kerbs, branch roads, rock faces): gathered per material and merged into one mesh each at the
+  // end (one draw per material instead of one per run; they run the whole lap, so they were never culled apart anyway).
+  const strips = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const addStrip = (g: THREE.BufferGeometry, m: THREE.Material) => { (strips.get(m) ?? strips.set(m, []).get(m)!).push(g); };
   const hw = track.halfWidth, wall = track.wall, hwAt = (s: number) => track.halfWidthAt(s);
   const VERGE = wall + 3, SKIRT = wall + 6;
 
@@ -298,8 +303,8 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   // Verge and skirt: hug the road out past the walls, then slope down into the terrain.
   for (const side of [-1, 1]) {
     const from = (s: number) => side * (hwAt(s) + 1.1);
-    group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: -VERGE, to: from, dy0: -0.03 } : { from, to: VERGE, dy0: -0.03 }, sand), terrainMat));
-    group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: -SKIRT, to: -VERGE, dy0: -1.3, dy1: -0.03 } : { from: VERGE, to: SKIRT, dy0: -0.03, dy1: -1.3 }, sand), terrainMat));
+    addStrip(ribbon(track, side < 0 ? { from: -VERGE, to: from, dy0: -0.03 } : { from, to: VERGE, dy0: -0.03 }, sand), terrainMat);
+    addStrip(ribbon(track, side < 0 ? { from: -SKIRT, to: -VERGE, dy0: -1.3, dy1: -0.03 } : { from: VERGE, to: SKIRT, dy0: -0.03, dy1: -1.3 }, sand), terrainMat);
   }
 
   // Road: tiled asphalt. Kerbs: red and white, with a raised outer lip.
@@ -315,7 +320,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       // The kerb texture's stripes run along u: swap so they run across the kerb, repeating along the track.
       const uv = g.attributes.uv as THREE.BufferAttribute;
       for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); uv.setXY(i, v, side < 0 ? u : 1 - u); }
-      group.add(new THREE.Mesh(g, kerbMat));
+      addStrip(g, kerbMat);
     }
   };
   // Where a branch's road has spread out over this side's kerb line (in its mouth): no kerb, edge line or studs across it.
@@ -423,7 +428,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     const icy = (b.zones ?? []).some((z) => z.kind === 'ice' && z.to - z.from > 0.3);
     // Its road, clipped to outside the main road's (at the mouth they share the main road's surface).
     const lo = (s: number) => (b.offset > 0 ? Math.max(o(s) - hb, hwAt(s)) : o(s) - hb), hi = (s: number) => (b.offset > 0 ? o(s) + hb : Math.min(o(s) + hb, -hwAt(s)));
-    for (const range of pieces) group.add(new THREE.Mesh(ribbon(track, { from: lo, to: (s) => Math.max(lo(s), hi(s)), dy0: dy, uvScale: 7, uMetres: true, range }), b.lava ? grating : icy ? iceRoad : asphalt));
+    for (const range of pieces) addStrip(ribbon(track, { from: lo, to: (s) => Math.max(lo(s), hi(s)), dy0: dy, uvScale: 7, uMetres: true, range }), b.lava ? grating : icy ? iceRoad : asphalt);
     for (const side of [-1, 1]) {
       // Each edge only where it's out past the main road's (the inner one once the divider has started).
       const out = (s: number) => {
@@ -434,7 +439,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       const e = (s: number) => o(s) + side * hb, sh = (s: number) => e(s) + side * 1.2; // road edge; outer edge of its shoulder
       const down = (k: number) => (s: number) => dy(s) - k;
       const strip = (a: (s: number) => number, c: (s: number) => number, top: (s: number) => number, bot: (s: number) => number, ok: (s: number) => boolean, m: THREE.Material) => {
-        for (const p of pieces) for (const r of runsIn(p, ok)) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: c, to: a, dy0: bot, dy1: top, range: r } : { from: a, to: c, dy0: top, dy1: bot, range: r }), m));
+        for (const p of pieces) for (const r of runsIn(p, ok)) addStrip(ribbon(track, side < 0 ? { from: c, to: a, dy0: bot, dy1: top, range: r } : { from: a, to: c, dy0: top, dy1: bot, range: r }), m);
       };
       if (b.edge !== 'drop') { for (const r of runsIn(range, out)) kerbs(o, hb, dy, r, [side]); continue; }
       if (b.lava) { strip(e, (s) => e(s) + side * 0.3, down(0), down(0.6), () => true, toon({ color: 0xffc61a })); continue; }
@@ -571,6 +576,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const bubbles = bubbleSpots.length ? new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb347 }), bubbleSpots.length) : null;
   if (bubbles) { bubbles.frustumCulled = false; group.add(bubbles); }
   const bm = new THREE.Object3D();
+  for (const [m, gs] of strips) { group.add(new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], m)); if (gs.length > 1) for (const g of gs) g.dispose(); }
 
   return {
     group, height, surface, sand,

@@ -50,6 +50,7 @@ class Sprites {
   private max: number;
   private pos: Float32Array; private col: Float32Array; private data: Float32Array; // data: size, rotation, shape, alpha
   private aPos: THREE.InstancedBufferAttribute; private aCol: THREE.InstancedBufferAttribute; private aData: THREE.InstancedBufferAttribute;
+  private attrs: THREE.InstancedBufferAttribute[];
 
   constructor(max: number, tex: THREE.Texture, additive: boolean) {
     this.max = max;
@@ -61,6 +62,7 @@ class Sprites {
     this.aCol = new THREE.InstancedBufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage);
     this.aData = new THREE.InstancedBufferAttribute(this.data, 4).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('offset', this.aPos); g.setAttribute('tint', this.aCol); g.setAttribute('data', this.aData);
+    this.attrs = [this.aPos, this.aCol, this.aData];
     g.instanceCount = 0;
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: true,
@@ -108,7 +110,9 @@ class Sprites {
   }
   end() {
     (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.n;
-    for (const a of [this.aPos, this.aCol, this.aData]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
+    this.mesh.visible = this.n > 0; // empty, it still costs a program switch and uniform uploads in every view
+    if (!this.n) return;
+    for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
   }
 }
 
@@ -116,7 +120,6 @@ interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: nu
 const MAX_PARTS = 900;
 // Signature looks (J8): tyre marks while drifting and a boost trail, both in the player's colour.
 const MARKS_PER_KART = 240, MARK_STEP = 0.8, MARK_WIDTH = 0.28, MARK_TINT = 0.35; // segments; m between them; m; share of road grey mixed in
-const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const ROAD_GREY = 0x2a2838, TRAIL_LIFE = 0.3, TRAIL_SIZE = 0.45; // v2.3: a thin streak, not a glow column filling the chase view
 
 /** colors: each kart's player colour (drift marks, boost trail). */
@@ -162,14 +165,14 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
   const WIND = 8;
   const winds = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1.6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }), kartCount * WIND);
   flames.name = 'boost-flames';
-  for (const m of [flames, cores, orbs, mines, mineLights, drones, winds]) { m.frustumCulled = false; m.count = 0; }
+  for (const m of [flames, cores, orbs, mines, mineLights, drones, winds]) { m.frustumCulled = false; m.count = 0; m.visible = false; } // hidden while empty: an empty instanced draw still switches programs and uploads uniforms
   scene.add(flames, cores, orbs, mines, mineLights, drones, winds);
 
   // Drift marks: one ring of flat strips shared by every kart (one draw call); the oldest is reused first.
   const markGeo = new THREE.PlaneGeometry(MARK_WIDTH, 1).rotateX(-Math.PI / 2);
   const marks = new THREE.InstancedMesh(markGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), MARKS_PER_KART * kartCount);
   marks.name = 'drift-marks';
-  marks.frustumCulled = false; marks.count = 0;
+  marks.frustumCulled = false; marks.count = 0; marks.visible = false;
   for (let n = 0; n < marks.instanceMatrix.count; n++) marks.setColorAt(n, new THREE.Color(0xffffff)); // the colour buffer from the start (no new shader mid-race)
   scene.add(marks);
 
@@ -194,6 +197,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
     });
     tmp.rotation.order = 'XYZ'; // tmp is shared: leave it as the other effects expect
     marks.count = Math.min(markNext, marks.instanceMatrix.count);
+    marks.visible = true;
     marks.instanceMatrix.needsUpdate = true; marks.instanceColor!.needsUpdate = true;
     anchor[i] = wheels;
   }
@@ -338,28 +342,26 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
       }
 
       // Per-frame things that follow a kart: flames, wind lines and hit stars.
-      let wn = 0;
+      let wn = 0, fl = 0;
       race.racers.forEach((r, i) => {
         const k = r.k, p = prev[i] ?? k;
         const x = p.x + (k.x - p.x) * alpha, y = p.y + (k.y - p.y) * alpha, z = p.z + (k.z - p.z) * alpha;
         const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
-        const pipes = exhaustsFor(r.vehicle);
-        // A one-pipe bike: hide its spare slot (left at identity, it parked a lit flame at the world origin, on the road).
-        for (let n = pipes.length; n < 2; n++) { flames.setMatrixAt(i * 2 + n, HIDDEN); cores.setMatrixAt(i * 2 + n, HIDDEN); }
-        pipes.forEach((e, n) => {
+        // Flames only for the karts boosting, packed from the first instance (no draws of zero-size flames).
+        if (k.boost <= 0) flameColor[i] = FLAME; // the next boost may come from a pad
+        else for (const e of exhaustsFor(r.vehicle)) {
           const [ox, oz] = kartOffset(e, k.heading);
           tmp.position.set(x + ox, y + e.y, z + oz);
           tmp.rotation.set(0, k.heading, 0);
-          if (k.boost <= 0) flameColor[i] = FLAME; // the next boost may come from a pad
-          const s = k.boost > 0 ? 0.9 + Math.random() * 0.5 : 0, len = 0.7 + 0.5 * Math.min(1, k.boost / 2); // longer with more boost left
+          const s = 0.9 + Math.random() * 0.5, len = 0.7 + 0.5 * Math.min(1, k.boost / 2); // longer with more boost left
           tmp.scale.set(s, s, s * len * (1 + Math.random() * 0.4));
-          flames.setColorAt(i * 2 + n, col.setHex(flameColor[i]));
+          flames.setColorAt(fl, col.setHex(flameColor[i]));
           tmp.updateMatrix();
-          flames.setMatrixAt(i * 2 + n, tmp.matrix);
+          flames.setMatrixAt(fl, tmp.matrix);
           tmp.scale.multiplyScalar(0.55);
           tmp.updateMatrix();
-          cores.setMatrixAt(i * 2 + n, tmp.matrix);
-        });
+          cores.setMatrixAt(fl++, tmp.matrix);
+        }
         // Slipstream: lines rushing back past the kart, from its nose to well behind it.
         if (k.draft >= DRAFT_ON) for (let n = 0; n < WIND; n++) {
           const side = n % 2 ? 1 : -1, lat = side * (0.9 + (n % 4 > 1 ? 0.5 : 0)), h = 0.35 + ((n * 0.37) % 1) * 1.1;
@@ -378,10 +380,10 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
             glow.add(x + Math.cos(a) * 0.8, y + 2.35 + Math.sin(a * 2) * 0.1, z + Math.sin(a) * 0.8, 0.5, time * 4, SHAPE.star, col.setHex(0xffe14d), 1);
           }
       });
-      flames.count = cores.count = race.racers.length * 2;
-      flames.instanceMatrix.needsUpdate = cores.instanceMatrix.needsUpdate = true;
-      flames.instanceColor!.needsUpdate = true;
-      winds.count = wn;
+      flames.count = cores.count = fl;
+      flames.visible = cores.visible = fl > 0;
+      if (fl) { flames.instanceMatrix.needsUpdate = cores.instanceMatrix.needsUpdate = true; flames.instanceColor!.needsUpdate = true; }
+      winds.count = wn; winds.visible = wn > 0;
       if (wn) winds.instanceMatrix.needsUpdate = true;
 
       // Shots, drawn between ticks like the karts (back along their velocity), or they hop on fast screens.
@@ -420,6 +422,7 @@ export function buildFx(scene: THREE.Object3D, kartCount: number, colors: number
       }
       glow.end(); plain.end();
       orbs.count = o; mines.count = m; mineLights.count = m; drones.count = dr;
+      orbs.visible = o > 0; mines.visible = mineLights.visible = m > 0; drones.visible = dr > 0;
       // Upload only what is on the track (most frames there are no shots at all).
       if (dr) drones.instanceMatrix.needsUpdate = true;
       if (o) orbs.instanceMatrix.needsUpdate = true;
