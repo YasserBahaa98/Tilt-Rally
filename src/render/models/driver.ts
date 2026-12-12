@@ -76,7 +76,7 @@ export function buildDriver(color: string): Driver {
     slice(R * 1.03, front + 0.25, 0.5, Math.PI * 0.38, Math.PI * 0.05, VISOR_GLINT), // a glint across it
     slice(R * 1.015, front + 0.1, 1.7, Math.PI * 0.58, Math.PI * 0.14, shade(color, -0.12)), // chin bar
     paint(new THREE.BoxGeometry(0.2, 0.025, 0.07).rotateX(0.25).translate(0, 0.17, -0.2), DARK), // rear spoiler
-  ]), TOON.solid);
+  ]), TOON.actor);
   outline(helmet, 0.018);
   head.add(helmet);
   root.add(head);
@@ -85,7 +85,7 @@ export function buildDriver(color: string): Driver {
   const armPivot = new THREE.Group();
   const sh = v3(0.21, SHOULDER_Y, 0.02);
   armPivot.position.copy(sh);
-  armPivot.add(new THREE.Mesh(merge(arm(1, suit, glove, sh)), TOON.solid));
+  armPivot.add(new THREE.Mesh(merge(arm(1, suit, glove, sh)), TOON.actor));
   root.add(armPivot);
 
   let mood: Expression = 'happy';

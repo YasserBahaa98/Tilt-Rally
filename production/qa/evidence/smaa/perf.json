@@ -1,0 +1,361 @@
+{
+ "setup": "headless Chrome, UHD 770, uncapped, 1920x1080, quality=high, 8x5 s after 4 s settle; base = v2 at 18fb0df, alternating per course",
+ "six_players": [
+  {
+   "course": "coast",
+   "base": {
+    "course": "coast",
+    "players": 6,
+    "avg": 24.79,
+    "p99": 33.4,
+    "max": 64.3,
+    "stalls": [
+     40,
+     47,
+     45,
+     45,
+     47,
+     64,
+     35,
+     35,
+     36,
+     35,
+     36,
+     37,
+     40,
+     40,
+     45,
+     45,
+     40,
+     36,
+     41,
+     45,
+     48
+    ],
+    "calls": 827,
+    "tris": 3019600,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 7506
+   },
+   "smaa": {
+    "course": "coast",
+    "players": 6,
+    "avg": 25.36,
+    "p99": 35.1,
+    "max": 62.2,
+    "stalls": [
+     37,
+     42,
+     60,
+     43,
+     41,
+     45,
+     62,
+     35,
+     45,
+     40,
+     41,
+     42,
+     39,
+     49,
+     46,
+     40
+    ],
+    "calls": 825,
+    "tris": 3020960,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 6112
+   }
+  },
+  {
+   "course": "gearworks",
+   "base": {
+    "course": "gearworks",
+    "players": 6,
+    "avg": 23.86,
+    "p99": 36.6,
+    "max": 45.9,
+    "stalls": [
+     44,
+     42,
+     46,
+     36,
+     37,
+     36,
+     35,
+     37,
+     35,
+     37,
+     35,
+     37,
+     39,
+     41,
+     42,
+     38,
+     43,
+     39,
+     40,
+     35,
+     39,
+     41,
+     39,
+     36
+    ],
+    "calls": 835,
+    "tris": 2572604,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 5784
+   },
+   "smaa": {
+    "course": "gearworks",
+    "players": 6,
+    "avg": 23.89,
+    "p99": 40.3,
+    "max": 52.6,
+    "stalls": [
+     45,
+     45,
+     47,
+     43,
+     43,
+     37,
+     53,
+     41,
+     40,
+     43,
+     44,
+     40,
+     38,
+     38,
+     39,
+     39,
+     39,
+     44,
+     39
+    ],
+    "calls": 827,
+    "tris": 2594690,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 6997
+   }
+  },
+  {
+   "course": "snowglobe",
+   "base": {
+    "course": "snowglobe",
+    "players": 6,
+    "avg": 24.64,
+    "p99": 33.7,
+    "max": 45.9,
+    "stalls": [
+     40,
+     42,
+     40,
+     39,
+     37,
+     39,
+     40,
+     46,
+     40,
+     44,
+     43
+    ],
+    "calls": 797,
+    "tris": 2554774,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 6426
+   },
+   "smaa": {
+    "course": "snowglobe",
+    "players": 6,
+    "avg": 24.08,
+    "p99": 37.8,
+    "max": 46.8,
+    "stalls": [
+     47,
+     45,
+     45,
+     37,
+     36,
+     36,
+     39,
+     38,
+     41,
+     40,
+     42,
+     46,
+     41,
+     41,
+     42
+    ],
+    "calls": 786,
+    "tris": 2542272,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 5931
+   }
+  },
+  {
+   "course": "battery",
+   "base": {
+    "course": "battery",
+    "players": 6,
+    "avg": 24.83,
+    "p99": 38.9,
+    "max": 63.2,
+    "stalls": [
+     45,
+     63,
+     40,
+     46,
+     47,
+     46,
+     45,
+     42,
+     42,
+     43,
+     42,
+     39,
+     45,
+     38,
+     43,
+     41,
+     43,
+     48,
+     37,
+     39,
+     44,
+     37,
+     39,
+     41,
+     37,
+     42,
+     39
+    ],
+    "calls": 838,
+    "tris": 2548252,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 7542
+   },
+   "smaa": {
+    "course": "battery",
+    "players": 6,
+    "avg": 24.57,
+    "p99": 39.8,
+    "max": 78.1,
+    "stalls": [
+     78,
+     43,
+     40,
+     40,
+     40,
+     41,
+     40,
+     39,
+     39,
+     44,
+     40,
+     46,
+     42,
+     42,
+     44,
+     40,
+     37,
+     40,
+     43,
+     45,
+     42,
+     44,
+     40,
+     37
+    ],
+    "calls": 808,
+    "tris": 2528438,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 7521
+   }
+  }
+ ],
+ "one_player_coast": [
+  {
+   "base": {
+    "course": "coast",
+    "players": 1,
+    "avg": 9.85,
+    "p99": 27.8,
+    "max": 34.6,
+    "stalls": [],
+    "calls": 112,
+    "tris": 443330,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 7212
+   },
+   "smaa": {
+    "course": "coast",
+    "players": 1,
+    "avg": 13.22,
+    "p99": 31.1,
+    "max": 36.2,
+    "stalls": [
+     36
+    ],
+    "calls": 115,
+    "tris": 443333,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 5915
+   }
+  },
+  {
+   "base": {
+    "course": "coast",
+    "players": 1,
+    "avg": 9.91,
+    "p99": 28.2,
+    "max": 42.7,
+    "stalls": [
+     43
+    ],
+    "calls": 112,
+    "tris": 443330,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 6659
+   },
+   "smaa": {
+    "course": "coast",
+    "players": 1,
+    "avg": 13.19,
+    "p99": 31.8,
+    "max": 46.9,
+    "stalls": [
+     36,
+     47,
+     37,
+     35
+    ],
+    "calls": 115,
+    "tris": 443333,
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "toRaceMs": 5713
+   }
+  }
+ ],
+ "rejected": {
+  "all_views_attempt1_6p_pct": {
+   "coast": 16.1,
+   "gearworks": 20.1,
+   "snowglobe": 18,
+   "battery": 19.2
+  },
+  "all_views_attempt2_6p_pct": {
+   "coast": 15.4,
+   "battery": 13.8
+  },
+  "up_to_4_views_coast_4p_ms": [
+   2.81,
+   2.92
+  ],
+  "up_to_2_views_coast_2p_ms": [
+   3.57,
+   3.34
+  ]
+ }
+}

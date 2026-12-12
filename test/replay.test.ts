@@ -23,3 +23,12 @@ test('a photo-finish clip fits in the default record, and the replay plays it sl
   assert.equal(replayAt(frames, secs + 0.01), null);
   assert.equal(replayAt(1, 0), null);
 });
+
+test('a clip taken from the recorder stays as it was while the recorder keeps recording (it reuses its own objects)', () => {
+  const t = straightTrack(), r = new Recorder(5), k = spawnKart(t, 100, 0);
+  for (let tick = 1; tick <= 5; tick++) { k.x = tick; r.push(tick, [k]); }
+  const clip = r.clip(1, 5);
+  for (let tick = 6; tick <= 20; tick++) { k.x = tick; r.push(tick, [k]); }
+  assert.deepEqual(clip.map((f) => f[0].x), [1, 2, 3, 4, 5]);
+  assert.deepEqual(r.clip(0, 100).map((f) => f[0].x), [16, 17, 18, 19, 20]);
+});

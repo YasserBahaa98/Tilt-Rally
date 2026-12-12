@@ -1,0 +1,3 @@
+Reviewed-Content-Hash: src/main.ts b4fa788598b13cfcf1d0a66379d5d4589ebe4eab
+Reviewed-Content-Hash: src/screens.ts 1dd06e38d62a5471220538aeac3d2f2c749ac724
+Reviewed-Content-Hash: test/seat-colors.test.ts 8f8dbad9baa1074fadfef0034f20e6ad0ea916c7

@@ -11,9 +11,9 @@ const player = (o: Partial<Player>): Player => ({
   quaternion: [0, 0, 0, 1], path: 'direct', rtt: 5, ...o,
 });
 
-test('no player, or a disconnected one, gives neutral input (the kart coasts)', () => {
-  assert.deepEqual(fromPlayer(undefined), NEUTRAL);
-  assert.deepEqual(fromPlayer(player({ connected: false, gas: true, steer: 1 })), NEUTRAL);
+test('no player, or a disconnected one, gives hands-off input marked lost (the kart coasts; a drift fizzles)', () => {
+  assert.deepEqual(fromPlayer(undefined), { ...NEUTRAL, lost: true });
+  assert.deepEqual(fromPlayer(player({ connected: false, gas: true, steer: 1 })), { ...NEUTRAL, lost: true });
 });
 
 test('phone: Item no longer counts as gas (Gas has its own thumb); Look back is the Action button', () => {
@@ -35,6 +35,14 @@ test('SteerFilter: small tilts are dead, a full turn arrives within a few ticks'
   assert.ok(v >= 0.6, `3 ticks: ${v}`);
   for (let i = 3; i < 15; i++) v = f.next(1);
   assert.ok(v >= 0.98, `15 ticks: ${v}`);
+});
+
+test('SteerFilter: a half tilt steers a little more than half, full tilt never past full lock', () => {
+  const f = new SteerFilter(), g = new SteerFilter();
+  let h = 0, m = 0;
+  for (let i = 0; i < 60; i++) { h = f.next(0.5); m = g.next(1); }
+  assert.ok(h > 0.55 && h < 0.57, `half: ${h}`);
+  assert.ok(m <= 1 && m > 0.999, `full: ${m}`);
 });
 
 test('keyboard sets', () => {

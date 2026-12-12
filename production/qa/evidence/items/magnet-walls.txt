@@ -1,0 +1,9 @@
+Magnet wall test (2026-12-11): every 25 m round each course, a buggy 70 m behind another uses the Magnet,
+steered by the autopilot at 60% of its steer (a person steering a little short). Ticks spent against a wall
+over 2 s, summed per course. Same probe as test/comet-magnet.test.ts (Gearworks).
+
+course      old Magnet (aim at kart)   new Magnet (aim along road)   no Magnet
+coast       54                         0                             4
+battery     48                         0                             4
+snowglobe   51                         0                             4
+gearworks   73                         0                             4

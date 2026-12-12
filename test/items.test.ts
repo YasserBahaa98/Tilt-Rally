@@ -48,7 +48,7 @@ test('an orb hits the kart ahead within 1 s', () => {
   shots.push(s);
   let hit: ReturnType<typeof stepShots> = [];
   for (let i = 0; i < 60 && !hit.length; i++) hit = stepShots(shots, [me, them], t);
-  assert.deepEqual(hit, [{ hit: 1, by: 0, kind: 'orb' }]);
+  assert.deepEqual(hit, [{ hit: 1, by: 0, kind: 'orb', block: false }]);
   assert.equal(them.spin, HIT_SPIN);
   assert.ok(them.speed < 10 * 0.5);
   assert.equal(shots.length, 0);
@@ -73,7 +73,7 @@ test('a mine is harmless for 30 ticks, then hits anyone (owner too)', () => {
   for (let i = 0; i < 29; i++) assert.deepEqual(stepShots(shots, [me], t), []);
   let hit: ReturnType<typeof stepShots> = [];
   for (let i = 0; i < 3 && !hit.length; i++) hit = stepShots(shots, [me], t);
-  assert.deepEqual(hit, [{ hit: 0, by: 0, kind: 'mine' }]);
+  assert.deepEqual(hit, [{ hit: 0, by: 0, kind: 'mine', block: false }]);
 });
 
 test('nitro boosts and leaves nothing on the track', () => {

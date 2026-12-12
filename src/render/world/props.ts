@@ -2,9 +2,9 @@
 // distant hills); one-offs are merged meshes. Everything is seeded, so all views match.
 import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
-import type { Sample, Track } from '../../sim/track.ts';
+import { branchMouth, type Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox, shade } from '../geo.ts';
-import { TOON, outlineProp, toon } from '../style.ts';
+import { TOON, WORLD_TIME, outlineProp, toon, instancedMaterial } from '../style.ts';
 import { SEA_Y, type Ground } from './ground.ts';
 
 type Q = 'low' | 'high';
@@ -196,6 +196,55 @@ function signTexture(colors: ArchColors): THREE.CanvasTexture {
   return t;
 }
 
+/** The fork board: no words, just arrows. A plain one straight on, a bold one in the trim colour curving
+ *  off to the route's side (left: the board is drawn as the approaching driver sees it). */
+function forkTexture(colors: ArchColors, left: boolean): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = colors.beam; g.fillRect(0, 0, 512, 128);
+  for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#1d1b2e' : '#ffffff'; g.fillRect(i * 32, 112, 32, 16); }
+  const trim = '#' + colors.trim.toString(16).padStart(6, '0');
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const arrow = (draw: () => void, color: string, w: number) => {
+    g.strokeStyle = '#1d1b2e'; g.lineWidth = w + 12; g.beginPath(); draw(); g.stroke();
+    g.strokeStyle = color; g.lineWidth = w; g.beginPath(); draw(); g.stroke();
+  };
+  const side = left ? 1 : -1, bx = left ? 150 : 362, mx = left ? 380 : 132; // route arrow, main arrow
+  // Straight on: thin, in the text colour.
+  arrow(() => { g.moveTo(mx, 100); g.lineTo(mx, 22); g.moveTo(mx - 22, 44); g.lineTo(mx, 20); g.lineTo(mx + 22, 44); }, colors.text, 12);
+  // The route: thick, curving off to its side, in the trim colour.
+  arrow(() => { g.moveTo(bx + side * 40, 100); g.quadraticCurveTo(bx + side * 40, 40, bx - side * 50, 30); g.moveTo(bx - side * 22, 8); g.lineTo(bx - side * 54, 30); g.lineTo(bx - side * 26, 56); }, trim, 22);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+/** A red chevron board for the outside of a tight corner (points left; mirrored for right-hand corners). */
+function chevronTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#e53b2c'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.moveTo(84, 14); g.lineTo(108, 14); g.lineTo(58, 64); g.lineTo(108, 114); g.lineTo(84, 114); g.lineTo(34, 64); g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/** Chevron boards along a narrow corner's outside wall: spacing (m), and how far before the narrow they start. */
+const CHEVRON_GAP = 12, CHEVRON_LEAD = 30;
+
+/** Fork boards stand this far before each route's mouth (m): about 2.5 s at racing speed. */
+const FORK_LEAD = 65;
+
+/** Prop chunk size (m): instanced scenery is split into squares this big, each culled per view on its own. */
+const CHUNK = 200;
+/** Rhythm gantries (backlog D3, courses F4): one light overhead frame every RHYTHM_GAP m along straight, single-lane road,
+ *  RHYTHM_CLEAR m clear of the line, forks, narrows, crossings, gaps and jumps. Straight: the road turns less than
+ *  RHYTHM_BEND rad over RHYTHM_LOOK m either side, and climbs less than RHYTHM_CLIMB m over 10 m. */
+const RHYTHM_GAP = 45, RHYTHM_CLEAR = 30, RHYTHM_BEND = 0.2, RHYTHM_LOOK = 20, RHYTHM_CLIMB = 1.2, RHYTHM_H = 7.5;
+
 export interface Scenery { lighthouse: [number, number]; pier: [number, number]; bars: number[]; kites: number[]; seaX: number }
 
 /** Shared prop helpers for every course: placement along the track, instancing, fences, the start arch, distant hills. */
@@ -210,15 +259,26 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
   // Clear of every bit of road, branches included (the lap loops back near itself in places), and on dry land (not in the sea or lava).
   const clear = (x: number, z: number, margin: number) => track.clear(x, z, margin) && ground.height(x, z) > SEA_Y + 0.1;
   const dense = quality === 'high' ? 1 : 0.5;
+  /** One prop type, instanced, in square chunks of the course (CHUNK m) so each view draws only the chunks it can see.
+   *  Returns the first chunk (they all share the material). */
   function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], colors?: THREE.Color[], ink = 0.05) {
-    const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
-    m.count = mats.length;
-    mats.forEach((mm, i) => m.setMatrixAt(i, mm));
-    colors?.forEach((c, i) => m.setColorAt(i, c));
-    m.computeBoundingSphere();
-    group.add(m);
-    if (ink > 0) outlineProp(m, ink);
-    return m;
+    const cells = new Map<string, number[]>();
+    mats.forEach((mm, i) => {
+      const key = `${Math.floor(mm.elements[12] / CHUNK)},${Math.floor(mm.elements[14] / CHUNK)}`;
+      (cells.get(key) ?? cells.set(key, []).get(key)!).push(i);
+    });
+    if (cells.size === 0) cells.set('', []);
+    let first: THREE.InstancedMesh | null = null;
+    for (const ids of cells.values()) {
+      const m = new THREE.InstancedMesh(geo, instancedMaterial(mat, !!colors), Math.max(1, ids.length));
+      m.count = ids.length;
+      ids.forEach((id, n) => { m.setMatrixAt(n, mats[id]); if (colors) m.setColorAt(n, colors[id]); });
+      m.computeBoundingSphere();
+      group.add(m);
+      if (ink > 0) outlineProp(m, ink);
+      first ??= m;
+    }
+    return first!;
   }
   const mat = (x: number, y: number, z: number, ry: number, s: number | THREE.Vector3) => {
     tmp.position.set(x, y, z);
@@ -233,8 +293,7 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     // Each wall line: lateral and height along s, and where it stands.
     type Line = { lat: (s: number) => number; dy: (s: number) => number; stands: (s: number) => boolean; s0: number; s1: number; loop: boolean };
     const lines: Line[] = [];
-    const open = (s: number, side: number) => track.lanes(s).some((l) => l.route > 0 && Math.sign(track.def.branches![l.route - 1].offset) === side
-      && (side > 0 ? l.lo <= track.wallAt(s) + 0.01 : l.hi >= -track.wallAt(s) - 0.01));
+    const open = (s: number, side: number) => branchMouth(track, s, side);
     // A gap where a moving hazard crosses.
     const crossing = (s: number) => (track.def.hazards ?? []).some((h) => Math.abs(((s - h.at * L + L * 1.5) % L) - L / 2) < h.wid + 3);
     for (const side of [-1, 1]) lines.push({ lat: (s) => side * (track.wallAt(s) + 0.9), dy: () => 0, stands: (s) => !track.gapAt(s - 1.5) && !track.gapAt(s + 1.5) && !open(s, side) && !crossing(s), s0: 0, s1: L, loop: true });
@@ -278,8 +337,73 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     instanced(merge([paint(at(new THREE.CylinderGeometry(0.16, 0.18, 1.1, 6, 1, true), 0, 0.55, 0), post), paint(at(new THREE.SphereGeometry(0.2, 6, 4), 0, 1.15, 0), top)]), TOON.solid, posts, undefined, 0);
     group.add(new THREE.Mesh(merge(rails), TOON.solid));
   }
-  /** Start / finish arch over the line, with the TILT RALLY sign on both faces. */
+  /** A wordless arrow gantry before each route's mouth, in the course's arch colours (one per route). */
+  function forkSigns(c: ArchColors) {
+    (track.def.branches ?? []).forEach((b) => {
+      const s = ((b.from * L - FORK_LEAD) % L + L) % L, st = track.at(s), span = 2 * (track.wallAt(s) + 1.6); // narrows too
+      const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
+      outlineProp(a, 0.08);
+      a.position.set(st.x, st.y, st.z);
+      a.rotation.y = Math.atan2(st.tx, st.tz);
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.5, span * 0.5 / 4), new THREE.MeshBasicMaterial({ map: forkTexture(c, b.offset < 0) }));
+      board.position.set(0, 9.2, -0.72);
+      board.rotation.y = Math.PI; // faces the karts coming up to it
+      a.add(board);
+      group.add(a);
+    });
+  }
+  /** Chevron boards on the outside of every narrow corner, pointing the way it turns (one draw per course). */
+  function narrowSigns() {
+    const ms: THREE.Matrix4[] = [];
+    for (const n of track.def.narrows ?? []) {
+      const s0 = n.from * L - CHEVRON_LEAD, s1 = n.to * L, a = track.at(n.from * L), b = track.at(s1);
+      const left = a.tx * b.tz - a.tz * b.tx < 0; // turning left (the tangent swings toward -right): the outside is on the right
+      const side = left ? 1 : -1;
+      // Boards stand 2 m up so they clear the fence's top rail.
+      for (let s = s0; s <= s1; s += CHEVRON_GAP) {
+        const w = ((s % L) + L) % L, p = track.at(w), l = side * (track.wallAt(w) + 0.5);
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(p.tx, p.tz) + Math.PI);
+        ms.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x - p.tz * l, ground.surface(p.x - p.tz * l, p.z + p.tx * l) + 2.0, p.z + p.tx * l), q, new THREE.Vector3(left ? 1 : -1, 1, 1))); // the board points left; mirrored for a right-hander
+      }
+    }
+    if (!ms.length) return;
+    const board = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: chevronTexture(), side: THREE.DoubleSide }), ms.length);
+    ms.forEach((m, i) => board.setMatrixAt(i, m));
+    board.computeBoundingSphere();
+    group.add(board);
+  }
+  /** Where a rhythm gantry may stand: a straight, level, single-lane stretch away from every feature that needs the sky or the eye. */
+  function rhythmSpot(s: number): boolean {
+    if (s < RHYTHM_CLEAR || s > L - RHYTHM_CLEAR) return false;
+    const a = track.at(s - RHYTHM_LOOK), b = track.at(s + RHYTHM_LOOK);
+    if (Math.abs(Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz)) > RHYTHM_BEND) return false;
+    if (Math.abs(track.at(s + 5).y - track.at(s - 5).y) > RHYTHM_CLIMB) return false;
+    const near = (x: number) => Math.abs(((s - x + L * 1.5) % L) - L / 2) < RHYTHM_CLEAR;
+    for (let d = -RHYTHM_CLEAR; d <= RHYTHM_CLEAR; d += 5) if (track.lanes(((s + d) % L + L) % L).length > 1 || track.gapAt(s + d)) return false;
+    return !(track.def.branches ?? []).some((br) => near(br.from * L - FORK_LEAD) || near(br.from * L) || near(br.to * L))
+      && !(track.def.narrows ?? []).some((n) => near(n.from * L) || near(n.to * L))
+      && !(track.def.hazards ?? []).some((h) => near(h.at * L));
+  }
+  /** Rhythm gantries: two posts and a beam in the course's arch colours, instanced (posts, beams: two draws per chunk). */
+  function rhythm(c: ArchColors) {
+    const posts: THREE.Matrix4[] = [], beams: THREE.Matrix4[] = [];
+    let last = -Infinity;
+    for (let s = RHYTHM_CLEAR; s < L - RHYTHM_CLEAR; s += 5) {
+      if (s - last < RHYTHM_GAP || !rhythmSpot(s)) continue;
+      last = s;
+      const p = track.at(s), ry = Math.atan2(p.tx, p.tz), half = track.wallAt(s) + 1.6;
+      for (const side of [-1, 1]) posts.push(mat(p.x - p.tz * side * half, p.y, p.z + p.tx * side * half, ry, 1));
+      beams.push(mat(p.x, p.y + RHYTHM_H, p.z, ry, new THREE.Vector3(half * 2 + 1, 1, 1)));
+    }
+    if (!beams.length) return;
+    instanced(merge([paint(at(rbox(0.8, RHYTHM_H, 0.8, 0.3), 0, RHYTHM_H / 2, 0), c.pillar), paint(at(rbox(1.3, 0.6, 1.3, 0.2), 0, 0.3, 0), c.trim)]), TOON.solid, posts, undefined, 0.06);
+    instanced(paint(rbox(1, 0.9, 0.9, 0.2), c.beam), TOON.solid, beams, undefined, 0.06);
+  }
+  /** Start / finish arch over the line, with the TILT RALLY sign on both faces; also the fork gantries, corner chevrons and rhythm gantries. */
   function arch(c: ArchColors) {
+    forkSigns(c);
+    narrowSigns();
+    rhythm(c);
     const st = track.at(1.5), span = 2 * (wall + 1.6);
     const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
     outlineProp(a, 0.08);
@@ -320,7 +444,7 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
 export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q) {
   const group = new THREE.Group();
   const { rnd, L, wall, spot, clear, dense, instanced, mat, fences, arch, blocks } = propKit(track, ground, quality, group);
-  const time = { value: 0 };
+  const time = WORLD_TIME;
 
   // Palms and bushes, dense by the road, thinning out with distance.
   const palms: THREE.Matrix4[] = [], bushes: THREE.Matrix4[] = [], bushCol: THREE.Color[] = [], rocks: THREE.Matrix4[] = [];
@@ -397,7 +521,6 @@ export function buildProps(track: Track, ground: Ground, sc: Scenery, quality: Q
   return {
     group,
     update(t: number) {
-      time.value = t;
       boat.position.y = boatAt.y + Math.sin(t * 1.3) * 0.25;
       boat.rotation.set(Math.sin(t * 1.1) * 0.06, pier.rotation.y + 0.4, Math.sin(t * 0.9) * 0.08);
       for (const b of boats) {

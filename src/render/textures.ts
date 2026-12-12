@@ -157,6 +157,12 @@ export const TEX = {
     r.addColorStop(0, '#ffffffff'); r.addColorStop(0.45, '#ffffffaa'); r.addColorStop(1, '#ffffff00');
     g.fillStyle = r; g.fillRect(0, 0, w, w);
   }, false)),
+  /** Contact shadow: a dark core that falls off quickly, so it reads on dark asphalt too. */
+  contact: once(() => canvasTexture(64, 64, (g, w) => {
+    const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    r.addColorStop(0, '#ffffffff'); r.addColorStop(0.4, '#ffffffe0'); r.addColorStop(0.75, '#ffffff40'); r.addColorStop(1, '#ffffff00');
+    g.fillStyle = r; g.fillRect(0, 0, w, w);
+  }, false)),
   /** Five-point star sprite with a soft glow, for drift sparks and hit stars. */
   star: once(() => canvasTexture(64, 64, (g, w) => {
     const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);

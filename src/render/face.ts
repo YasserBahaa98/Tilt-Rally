@@ -12,7 +12,7 @@ export const FACE_CELL: Record<Expression, [col: number, row: number]> = {
 export function faceFor(k: KartState, finished: boolean, place: number): Expression {
   if (k.spin > 0) return 'dizzy';
   if (k.shrink > 0) return 'static'; // Power Surge: low-power mode
-  if (k.slow > 0) return 'hurt'; // EMP
+  if (k.comet > 0) return 'boost'; // riding a Comet
   if (finished) return place <= 3 ? 'cheer' : 'happy';
   if (k.boost > 0) return 'boost';
   if (k.driftDir !== 0) return 'smirk';

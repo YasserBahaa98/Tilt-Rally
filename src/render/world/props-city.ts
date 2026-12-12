@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Track } from '../../sim/track.ts';
 import { merge, paint, rbox } from '../geo.ts';
-import { TOON, toon } from '../style.ts';
+import { TOON, WORLD_TIME, toon } from '../style.ts';
 import { TEX } from '../textures.ts';
 import type { Ground } from './ground.ts';
 import { bushGeo, propKit } from './props.ts';
@@ -21,6 +21,25 @@ export function buildCityProps(track: Track, ground: Ground, quality: 'low' | 'h
   const lit = toon({ color: 0xffffff });
   lit.emissive.set(0xffffff);
   lit.emissiveMap = TEX.windows();
+  // High: each window slowly brightens and dims on its own (some go dark for a while), so the city looks lived in.
+  if (quality === 'high') {
+    lit.onBeforeCompile = (s) => {
+      s.uniforms.time = WORLD_TIME;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTower;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vTower = instanceMatrix[3].xyz;
+        #else
+          vTower = modelMatrix[3].xyz;
+        #endif`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float time; varying vec3 vTower;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float wid = dot(floor(vEmissiveMapUv * vec2(4.0, 8.0)), vec2(1.0, 7.0)) + dot(vTower, vec3(0.37, 0.0, 0.71));
+        float ph = fract(sin(wid * 12.9898) * 43758.5453);
+        totalEmissiveRadiance *= (0.8 + 0.2 * sin(time * (0.4 + ph) + ph * 40.0)) * (1.0 - 0.85 * step(0.93, fract(ph * 7.0 + time * 0.015)));`);
+    };
+    lit.customProgramCacheKey = () => 'cityWindows';
+  }
   const blocks: THREE.Matrix4[] = [], colors: THREE.Color[] = [], bands: THREE.Matrix4[] = [], bandCol: THREE.Color[] = [];
   for (let s = 0; s < k.L; s += 13 / k.dense) for (const side of [-1, 1]) {
     if (k.rnd() < 0.2) continue;

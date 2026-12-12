@@ -1,0 +1,4 @@
+Observed 2026-12-10, dev server, Coast, devicePixelRatio faked to 2, CSS 1024x768 (canvas 2036x1527, pr 1.99):
+quality=high (step 0): scene render target 2036x1527 = scale 1 x pr (sharp)
+quality=low (step 1): scene render target 922x691 = 0.9 x CSS size, as v2.2
+Spec: design/quick-specs/sharpness-at-high-only-2026-12-10.md

@@ -21,7 +21,7 @@ export function buildCapsules(scene: THREE.Object3D) {
   const shell = new THREE.InstancedMesh(shellGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false }), MAX);
   const rim = new THREE.InstancedMesh(shellGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0.9, toneMapped: false }), MAX);
   const iconGeo = new THREE.PlaneGeometry(0.95, 0.95);
-  const icon = new THREE.InstancedMesh(iconGeo, new THREE.MeshBasicMaterial({ map: TEX.capsule(), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, toneMapped: false }), MAX);
+  const icon = new THREE.InstancedMesh(iconGeo, new THREE.MeshBasicMaterial({ map: TEX.capsule(), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false }), MAX);
   const core = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), MAX);
   for (const m of [shell, rim, icon, core]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
   const tmp = new THREE.Object3D();

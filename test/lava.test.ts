@@ -26,7 +26,7 @@ test('while guarded: half the acceleration', () => {
   assert.ok(slow < normal * 0.65 && slow > normal * 0.35, `${slow.toFixed(1)} vs ${normal.toFixed(1)} m/s`);
 });
 
-test('while guarded: shots, EMP and hazards do nothing (and a shield is kept)', () => {
+test('while guarded: shots, Power Surge and hazards do nothing (and a shield is kept)', () => {
   const k = spawnKart(straightTrack(), 300, 0);
   k.guard = GUARD; k.shield = 5;
   assert.equal(hitKart(k), false);
@@ -35,9 +35,9 @@ test('while guarded: shots, EMP and hazards do nothing (and a shield is kept)', 
   const race = new Race(straightTrack(), [{ seat: 1, vehicle: 'buggy' }, { seat: 2, vehicle: 'buggy' }], 3);
   race.phase = 'racing';
   race.racers[1].k.guard = GUARD;
-  race.racers[0].item = { kind: 'emp', uses: 1 };
+  race.racers[0].item = { kind: 'surge', uses: 1 };
   race.step([{ ...NEUTRAL, item: true }, NEUTRAL]);
-  assert.equal(race.racers[1].k.slow, 0, 'EMP missed the guarded kart');
+  assert.equal(race.racers[1].k.shrink, 0, 'Surge missed the guarded kart');
 });
 
 test('the guard wears off after 3 s', () => {

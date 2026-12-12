@@ -35,3 +35,12 @@ desktop.ini
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Claude Code Game Studios (local/runtime files)
+CLAUDE.local.md
+project.local.yaml
+production/session-logs/
+production/session-state/
+.claude/agent-memory/
+.claude/worktrees/
+docs/consistency-failures.md

@@ -20,6 +20,7 @@ export function disposeTree(root: THREE.Object3D) {
   };
   root.traverse((o) => {
     const m = o as THREE.Mesh;
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); // frees its instance buffers on the GPU
     drop(m.geometry);
     for (const mat of ([] as THREE.Material[]).concat(m.material ?? [])) {
       if (!own(mat)) continue;

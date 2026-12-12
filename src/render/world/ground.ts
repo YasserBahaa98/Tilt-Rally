@@ -1,16 +1,18 @@
 // The ground: textured road, kerbs, a verge of sand or grass out past the walls, rolling terrain
 // (sand by the sea, grass and hills inland, sea bed under the water) and the animated sea.
 import * as THREE from 'three';
-import type { Track } from '../../sim/track.ts';
-import { LOOK, TOON, toon } from '../style.ts';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { branchMouth, LEDGE_DROP, LEDGE_MIN, type Track } from '../../sim/track.ts';
+import { LOOK, TOON, WORLD_TIME, toon } from '../style.ts';
 import { TEX, kerbOf } from '../textures.ts';
 import type { GroundTheme } from './theme.ts';
 
 export const SEA_Y = -1.2;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export interface Ground { group: THREE.Group; height(x: number, z: number): number; surface(x: number, z: number): number; sand(x: number, z: number): number; update(time: number): void }
+export interface Ground { group: THREE.Group; height(x: number, z: number): number; surface(x: number, z: number): number; sand(x: number, z: number): number; update(time: number): void; shadeUnder(x: number, z: number, r: number, k: number): void }
 
+const BRANCH_FLAT = 6; // v2.3: the ground stays flat this much further out beside a branch (a bank right at its edge read as a dune over the road)
 const HUG_FAR = 120; // branches stay within ~40 m of the main road; past this the ground only follows the main road
 /** Extra centre-line points the ground hugs (branches): pad shrinks or grows the hugging distance, y is where it sits. */
 type Hug = { x: number; z: number; y: number; pad: number };
@@ -35,17 +37,17 @@ function nearest(track: Track, x: number, z: number, hugs: Hug[] = []): { d: num
 /** Terrain material: toon shading, sand and grass mixed by a per-vertex weight, world-space tiling, wet sand and foam at the waterline. */
 function terrainMaterial(theme: GroundTheme): THREE.MeshToonMaterial & { userData: { time: { value: number } } } {
   const m = toon({ color: 0xffffff }) as THREE.MeshToonMaterial & { userData: { time: { value: number } } };
-  const time = { value: 0 };
+  const time = WORLD_TIME;
   m.userData.time = time;
   m.onBeforeCompile = (s) => {
     s.uniforms.sandMap = { value: theme.a() };
     s.uniforms.grassMap = { value: theme.b() };
     s.uniforms.time = time;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float blend; varying float vBlend; varying vec3 vW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlend = blend; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float blend; attribute float aoDark; varying float vBlend; varying float vAo; varying vec3 vW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlend = blend; vAo = aoDark; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D sandMap; uniform sampler2D grassMap; uniform float time; varying float vBlend; varying vec3 vW;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D sandMap; uniform sampler2D grassMap; uniform float time; varying float vBlend; varying float vAo; varying vec3 vW;')
       .replace('#include <map_fragment>', `
         vec3 sa = texture2D(sandMap, vW.xz / 7.0).rgb;
         vec3 gr = texture2D(grassMap, vW.xz / 6.0).rgb;
@@ -60,13 +62,13 @@ ${theme.liquid === 'sea' ? `
         float hot = smoothstep(${(SEA_Y + 1.6).toFixed(2)}, ${(SEA_Y + 0.05).toFixed(2)}, vW.y);
         c = mix(c, vec3(0.25, 0.12, 0.1), hot * 0.6);
         totalEmissiveRadiance += vec3(1.0, 0.35, 0.05) * hot * hot * (0.6 + 0.4 * sin(time * 2.0 + vW.x * 0.2));` : ''}
-        diffuseColor.rgb *= c;`);
+        diffuseColor.rgb *= c * (1.0 - vAo); // vAo: the baked dark patch under big props (0 where there is none)`);
   };
   m.customProgramCacheKey = () => `terrain-${theme.liquid}`;
   return m;
 }
 
-/** Lava: bright molten cells under a darker crust, slowly churning; bright enough to bloom. */
+/** Lava (cartoon): saturated molten orange with yellow flow streaks, and crisp dark crust plates with glowing rims drifting on it. */
 export function lavaMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     fog: true,
@@ -85,13 +87,34 @@ export function lavaMaterial(): THREE.ShaderMaterial {
       #include <common>
       #include <fog_pars_fragment>
       uniform float time; varying vec3 vW;
+      vec2 h2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+      // Nearest drifting cell point: (distance to it, its random id).
+      vec2 cell(vec2 x) {
+        vec2 n = floor(x), f = fract(x); float d = 8.0, id = 0.0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 g = vec2(float(i), float(j)), h = h2(n + g);
+          vec2 r = g + 0.5 + 0.35 * sin(time * 0.3 + 6.2831 * h) - f;
+          float e = dot(r, r);
+          if (e < d) { d = e; id = h.x; }
+        }
+        return vec2(sqrt(d), id);
+      }
       void main() {
-        vec2 p = vW.xz * 0.12 + vec2(time * 0.05, time * 0.03);
-        float n = sin(p.x * 3.1 + sin(p.y * 2.3 + time * 0.4)) * sin(p.y * 2.7 + sin(p.x * 1.9 - time * 0.3));
-        float crust = smoothstep(0.1, 0.5, n);
-        vec3 hot = vec3(1.0, 0.55, 0.12), core = vec3(1.0, 0.9, 0.45), dark = vec3(0.32, 0.08, 0.05);
-        vec3 col = mix(mix(hot, core, smoothstep(-0.6, -0.95, n)), dark, crust);
-        gl_FragColor = vec4(col, 1.0);
+        vec2 q = vW.xz * 0.28;
+        q += 0.3 * vec2(sin(q.y * 1.7 + time * 0.35), sin(q.x * 1.3 - time * 0.3)); // slow churn
+        vec2 c = cell(q);
+        float r = 0.16 + 0.12 * c.y; // each plate its own size: about a quarter of the surface is crust
+        float plate = 1.0 - smoothstep(r - 0.015, r + 0.015, c.x);
+        float rim = smoothstep(r - 0.1, r - 0.02, c.x) * plate;
+        float flow = sin(q.x * 5.0 + q.y * 3.5 - time * 1.4 + sin(q.y * 2.0) * 1.5);
+        float streak = smoothstep(0.72, 0.8, flow); // toon-hard yellow streaks
+        float pulse = 0.85 + 0.15 * sin(time * 2.2 + c.y * 6.2831);
+        // Authored in display (sRGB) colour, converted to linear for the renderer.
+        vec3 molten = mix(vec3(0.97, 0.33, 0.04), vec3(1.0, 0.8, 0.25), streak) * pulse;
+        vec3 crust = mix(vec3(0.32, 0.11, 0.07), vec3(0.42, 0.15, 0.08), c.y);
+        vec3 col = mix(molten, crust, plate);
+        col = mix(col, vec3(1.0, 0.42, 0.06), rim * 0.85);
+        gl_FragColor = vec4(pow(col, vec3(2.2)), 1.0);
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
@@ -162,9 +185,40 @@ function ribbon(track: Track, st: Strip, extra?: (x: number, z: number) => numbe
   return g;
 }
 
+/** The terrain grid is drawn as TILES x TILES tiles, each culled per view on its own. */
+const TILES = 4;
+
+/** The stretches of a lap (length m, rarely a whole number) where open(s) is false, sampled every metre; runs of 1 m or less are dropped. */
+export function kerbRuns(length: number, open: (s: number) => boolean): [number, number][] {
+  const runs: [number, number][] = [];
+  let a = -1;
+  for (let s = 0; ; s += 1) {
+    const end = s >= length, o = !end && open(s);
+    if (!o && !end && a < 0) a = s;
+    if ((o || end) && a >= 0) { if (Math.min(s, length) - a > 1) runs.push([a, Math.min(s, length)]); a = -1; }
+    if (end) return runs;
+  }
+}
+
+/** The stretches of [from, to], sampled every metre, where ok(s) holds; runs of 2 m or less are dropped. */
+export function runsIn([from, to]: [number, number], ok: (s: number) => boolean): [number, number][] {
+  const runs: [number, number][] = [];
+  let a = -1;
+  for (let s = from; ; s = Math.min(to, s + 1)) {
+    const o = ok(s);
+    if (o && a < 0) a = s;
+    if ((!o || s >= to) && a >= 0) { const z = o ? s : s - 1; if (z - a > 2) runs.push([a, z]); a = -1; }
+    if (s >= to) return runs;
+  }
+}
+
 export function buildGround(track: Track, theme: GroundTheme, kerb: [string, string]): Ground {
   const seaX = theme.liquid ? theme.liquidX : -1e6;
   const group = new THREE.Group();
+  // Static strips (verges, kerbs, branch roads, rock faces): gathered per material and merged into one mesh each at the
+  // end (one draw per material instead of one per run; they run the whole lap, so they were never culled apart anyway).
+  const strips = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const addStrip = (g: THREE.BufferGeometry, m: THREE.Material) => { (strips.get(m) ?? strips.set(m, []).get(m)!).push(g); };
   const hw = track.halfWidth, wall = track.wall, hwAt = (s: number) => track.halfWidthAt(s);
   const VERGE = wall + 3, SKIRT = wall + 6;
 
@@ -175,7 +229,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     if (b.lava) return;
     for (let s = b.from * track.length; s <= b.to * track.length; s += 2) {
       const p = track.at(s), at = track.branchAt(bi, s);
-      hugs.push({ x: p.x - p.tz * at.o, z: p.z + p.tx * at.o, y: p.y + (b.edge === 'drop' ? Math.max(0, at.dy - 4) : at.dy), pad: wall - (b.width / 2 + 1.2) });
+      hugs.push({ x: p.x - p.tz * at.o, z: p.z + p.tx * at.o, y: p.y + (b.edge === 'drop' ? Math.max(0, at.dy - LEDGE_DROP) : at.dy), pad: wall - (b.width / 2 + 1.2) - BRANCH_FLAT });
     }
   });
 
@@ -225,16 +279,32 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const tg = new THREE.BufferGeometry();
   tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   tg.setAttribute('blend', new THREE.BufferAttribute(blend, 1));
+  const aoDark = new THREE.BufferAttribute(new Float32Array((nx + 1) * (nz + 1)), 1); // baked dark patches (ao.ts), 0 = none
+  tg.setAttribute('aoDark', aoDark);
   tg.setIndex(idx);
-  tg.computeVertexNormals();
+  tg.computeVertexNormals(); // on the whole grid, so the tiles meet without seams
   const terrainMat = terrainMaterial(theme);
-  group.add(new THREE.Mesh(tg, terrainMat));
+  // Tiles of the one grid (shared vertex buffers, an index and bounds each), so each view draws only the ground it can see.
+  const tile = (n: number) => Array.from({ length: TILES }, (_, t) => [Math.round((t * n) / TILES), Math.round(((t + 1) * n) / TILES)]);
+  for (const [j0, j1] of tile(nz)) for (const [i0, i1] of tile(nx)) {
+    const ti: number[] = [], box = new THREE.Box3();
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      ti.push(a, c, b, b, c, d);
+      for (const k of [a, d]) box.expandByPoint(new THREE.Vector3(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]));
+    }
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'blend', 'aoDark', 'normal']) g.setAttribute(name, tg.getAttribute(name));
+    g.setIndex(ti);
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    group.add(new THREE.Mesh(g, terrainMat));
+  }
 
   // Verge and skirt: hug the road out past the walls, then slope down into the terrain.
   for (const side of [-1, 1]) {
     const from = (s: number) => side * (hwAt(s) + 1.1);
-    group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: -VERGE, to: from, dy0: -0.03 } : { from, to: VERGE, dy0: -0.03 }, sand), terrainMat));
-    group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: -SKIRT, to: -VERGE, dy0: -1.3, dy1: -0.03 } : { from: VERGE, to: SKIRT, dy0: -0.03, dy1: -1.3 }, sand), terrainMat));
+    addStrip(ribbon(track, side < 0 ? { from: -VERGE, to: from, dy0: -0.03 } : { from, to: VERGE, dy0: -0.03 }, sand), terrainMat);
+    addStrip(ribbon(track, side < 0 ? { from: -SKIRT, to: -VERGE, dy0: -1.3, dy1: -0.03 } : { from: VERGE, to: SKIRT, dy0: -0.03, dy1: -1.3 }, sand), terrainMat);
   }
 
   // Road: tiled asphalt. Kerbs: red and white, with a raised outer lip.
@@ -250,10 +320,16 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       // The kerb texture's stripes run along u: swap so they run across the kerb, repeating along the track.
       const uv = g.attributes.uv as THREE.BufferAttribute;
       for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); uv.setXY(i, v, side < 0 ? u : 1 - u); }
-      group.add(new THREE.Mesh(g, kerbMat));
+      addStrip(g, kerbMat);
     }
   };
-  kerbs(0, hwAt);
+  // Where a branch's road has spread out over this side's kerb line (in its mouth): no kerb, edge line or studs across it.
+  const paved = (s: number, side: number) => branchMouth(track, s, side) && (track.def.branches ?? []).some((b, bi) => {
+    const at = track.branchAt(bi, s);
+    return Math.sign(b.offset) === side && at.on && Math.abs(at.o) + b.width / 2 > hwAt(s) + 1.2 && Math.abs(at.o) - b.width / 2 < hwAt(s) + 1.2; // its road reaches the kerb line (not grass between)
+  });
+  // The main road's kerbs, broken there.
+  for (const side of [-1, 1]) for (const run of kerbRuns(track.length, (s) => paved(s, side))) kerbs(0, hwAt, 0, run, [side]);
 
   // Road paint: dashed centre line and a checkered start line (vertex colours, one mesh).
   const paintPos: number[] = [], paintCol: number[] = [], c = new THREE.Color();
@@ -266,7 +342,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   };
   // Centre dashes every 6 m and solid edge lines: they stream past and sell the speed.
   for (let s = 6; s < track.length - 4; s += 6) if (!track.gapAt(s - 2) && !track.gapAt(s + 5)) quad(s, s + 3, -0.16, 0.16, 0xf7f3e8);
-  for (let s = 3; s < track.length - 1; s += 1) if (!track.gapAt(s) && !track.gapAt(s + 1)) for (const l of [-hwAt(s) + 0.35, hwAt(s) - 0.55]) quad(s, s + 1, l, l + 0.2, 0xe9e4d6);
+  for (let s = 3; s < track.length - 1; s += 1) if (!track.gapAt(s) && !track.gapAt(s + 1)) for (const side of [-1, 1]) if (!paved(s, side) && !paved(s + 1, side)) { const l = side < 0 ? -hwAt(s) + 0.35 : hwAt(s) - 0.55; quad(s, s + 1, l, l + 0.2, 0xe9e4d6); }
   // Hazard stripes along both lips of each pit.
   for (const gp of track.def.gaps ?? []) for (const s0 of [gp.from * track.length - 1.8, gp.to * track.length + 0.3]) {
     for (let k = 0; k < 10; k++) quad(s0, s0 + 1.5, -hw + k * (2 * hw / 10), -hw + (k + 1) * (2 * hw / 10), k % 2 ? 0x1d1b2e : 0xffc61a);
@@ -283,7 +359,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
 
   // Road studs every 4 m along both edges (amber right, white left): bright dots that rush at you at speed.
   const studAt: [number, number, number, number][] = [];
-  for (let s = 2; s < track.length - 2; s += 4) if (!track.gapAt(s)) for (const side of [-1, 1]) {
+  for (let s = 2; s < track.length - 2; s += 4) if (!track.gapAt(s)) for (const side of [-1, 1]) if (!paved(s, side)) {
     const p = track.at(s), l = side * (hwAt(s) - 0.12);
     studAt.push([p.x - p.tz * l, p.y + 0.04, p.z + p.tx * l, side]);
   }
@@ -294,6 +370,7 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
 
   // The liquid: a big plane to the horizon on its side (sea, or a lava lake).
   const sea = seaMaterial(), lava = lavaMaterial();
+  sea.uniforms.time = lava.uniforms.time = WORLD_TIME;
   if (theme.liquid) {
     const liquid = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), theme.liquid === 'sea' ? sea : lava);
     liquid.position.set(seaX + 20 - 3000, SEA_Y, (box.min.z + box.max.z) / 2);
@@ -311,9 +388,9 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const beltTex = TEX.belt().clone();
   beltTex.userData = {};
   const zoneMats = {
-    boost: new THREE.MeshBasicMaterial({ map: TEX.chevron(), color: 0xffffff }),
+    boost: new THREE.MeshBasicMaterial({ map: TEX.chevron(), color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), // drawn over the road at any distance
     ice: new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.6, depthWrite: false }),
-    belt: new THREE.MeshBasicMaterial({ map: beltTex }),
+    belt: new THREE.MeshBasicMaterial({ map: beltTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     lava,
   };
   for (const z of track.def.zones ?? []) {
@@ -339,34 +416,52 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   // walls, rock faces under a no-walls ledge, legs under a catwalk, and their pads and ice.
   const branchMat = (m: THREE.Material) => { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2; return m; }; // level with the main road at the mouth: draw on top
   const asphalt = branchMat(toon({ map: TEX.asphalt() })), iceRoad = branchMat(toon({ color: 0xcfe6f5 })), grating = branchMat(toon({ color: 0x4d535e }));
-  const cliffMat = toon({ color: 0x9c8466 }), legs: THREE.Matrix4[] = [];
+  const cliffMat = toon({ color: 0x9c8466 }), capMat = Object.assign(toon({ color: 0x8a7458 }), { side: THREE.DoubleSide }), legs: THREE.Matrix4[] = [];
   (track.def.branches ?? []).forEach((b, bi) => {
     const s0 = b.from * track.length, s1 = b.to * track.length, range: [number, number] = [s0 + 0.01, s1 - 0.01], hb = b.width / 2;
+    // The road in pieces around any gaps (holes to jump): the road and its rock faces stop at each lip.
+    const pieces: [number, number][] = [];
+    let at0 = range[0];
+    for (const g of [...(b.gaps ?? [])].sort((p, q) => p.from - q.from)) { pieces.push([at0, s0 + (s1 - s0) * g.from]); at0 = s0 + (s1 - s0) * g.to; }
+    pieces.push([at0, range[1]]);
     const o = (s: number) => track.branchAt(bi, s).o, dy = (s: number) => track.branchAt(bi, s).dy;
     const icy = (b.zones ?? []).some((z) => z.kind === 'ice' && z.to - z.from > 0.3);
     // Its road, clipped to outside the main road's (at the mouth they share the main road's surface).
     const lo = (s: number) => (b.offset > 0 ? Math.max(o(s) - hb, hwAt(s)) : o(s) - hb), hi = (s: number) => (b.offset > 0 ? o(s) + hb : Math.min(o(s) + hb, -hwAt(s)));
-    group.add(new THREE.Mesh(ribbon(track, { from: lo, to: (s) => Math.max(lo(s), hi(s)), dy0: dy, uvScale: 7, uMetres: true, range }), b.lava ? grating : icy ? iceRoad : asphalt));
-    if (b.edge !== 'drop') for (const side of [-1, 1]) {
-      // Each kerb only where it's out past the main road's (the inner one once the divider has started).
+    for (const range of pieces) addStrip(ribbon(track, { from: lo, to: (s) => Math.max(lo(s), hi(s)), dy0: dy, uvScale: 7, uMetres: true, range }), b.lava ? grating : icy ? iceRoad : asphalt);
+    for (const side of [-1, 1]) {
+      // Each edge only where it's out past the main road's (the inner one once the divider has started).
       const out = (s: number) => {
         const w = track.wallAt(s), e = o(s) + side * hb;
         if (Math.sign(b.offset) !== side) return Math.sign(b.offset) * (o(s) - Math.sign(b.offset) * (hb + 1.2)) > w;
         return Math.abs(e) > hwAt(s) + 1.2;
       };
-      let a = -1, z = -1;
-      for (let s = s0; s <= s1; s += 1) if (out(s)) { if (a < 0) a = s; z = s; }
-      if (a >= 0 && z - a > 2) kerbs(o, hb, dy, [a, z], [side]);
-    }
-    else for (const side of [-1, 1]) {
-      const e = (s: number) => o(s) + side * hb, f = (s: number) => e(s) + side * 0.3;
+      const e = (s: number) => o(s) + side * hb, sh = (s: number) => e(s) + side * 1.2; // road edge; outer edge of its shoulder
       const down = (k: number) => (s: number) => dy(s) - k;
-      if (b.lava) group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: f, to: e, dy0: down(0.6), dy1: down(0), range } : { from: e, to: f, dy0: down(0), dy1: down(0.6), range }), toon({ color: 0xffc61a })));
-      else group.add(new THREE.Mesh(ribbon(track, side < 0 ? { from: (s) => e(s) - 2.5, to: e, dy0: down(9), dy1: down(0), range } : { from: e, to: (s) => e(s) + 2.5, dy0: down(0), dy1: down(9), range }), cliffMat));
+      const strip = (a: (s: number) => number, c: (s: number) => number, top: (s: number) => number, bot: (s: number) => number, ok: (s: number) => boolean, m: THREE.Material) => {
+        for (const p of pieces) for (const r of runsIn(p, ok)) addStrip(ribbon(track, side < 0 ? { from: c, to: a, dy0: bot, dy1: top, range: r } : { from: a, to: c, dy0: top, dy1: bot, range: r }), m);
+      };
+      if (b.edge !== 'drop') { for (const r of runsIn(range, out)) kerbs(o, hb, dy, r, [side]); continue; }
+      if (b.lava) { strip(e, (s) => e(s) + side * 0.3, down(0), down(0.6), () => true, toon({ color: 0xffc61a })); continue; }
+      // A rock ledge: kerbs where it is low on the grass and its edge holds (the sim's LEDGE_MIN), a rock shoulder where
+      // it is a drop, and a rock face under it wherever it stands up off the grass, out past the main road (no slivers at the mouth).
+      for (const p of pieces) for (const r of runsIn(p, (s) => out(s) && dy(s) < LEDGE_MIN)) kerbs(o, hb, dy, r, [side]);
+      strip(e, sh, down(0), down(0), (s) => out(s) && dy(s) >= LEDGE_MIN, cliffMat);
+      strip(sh, (s) => sh(s) + side * 2.5, down(0), down(9), (s) => out(s) && dy(s) > 0.3, cliffMat);
+    }
+    // Both lips of each hole in a rock ledge: a solid end of rock, so the break reads as a break (not a paper road and loose faces).
+    if (b.edge === 'drop' && !b.lava) for (const g of b.gaps ?? []) for (const u of [g.from, g.to]) {
+      const s = s0 + (s1 - s0) * u, p = track.at(s), at = track.branchAt(bi, s);
+      const v = (l: number, h: number) => [p.x - p.tz * l, p.y + at.dy + h, p.z + p.tx * l];
+      const cap = new THREE.BufferGeometry();
+      const w = hb + 1.2; // the shoulder too: the faces hang from its outer edge
+      cap.setAttribute('position', new THREE.Float32BufferAttribute([...v(at.o - w - 2.5, -9), ...v(at.o - w, 0), ...v(at.o + w, 0), ...v(at.o - w - 2.5, -9), ...v(at.o + w, 0), ...v(at.o + w + 2.5, -9)], 3));
+      cap.computeVertexNormals();
+      group.add(new THREE.Mesh(cap, capMat));
     }
     if (b.lava) for (let s = s0 + 8; s < s1 - 8; s += 10) {
       const at = track.branchAt(bi, s), p = track.at(s), h = p.y + at.dy - SEA_Y;
-      if (at.dy < 0.5) continue;
+      if (at.dy < 0.5 || track.branchGapAt(bi, s)) continue; // no legs standing in a hole
       for (const side of [-1, 1]) {
         const l = at.o + side * (hb - 0.4);
         legs.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x - p.tz * l, SEA_Y + h / 2 - 0.3, p.z + p.tx * l), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
@@ -388,18 +483,19 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
 
   // Pits: a pool of lava down in the hole (the road and verges drop into it on their own), with bubbles swelling and popping,
   // a curtain of heat glow rising out of it (so you see it coming over the crest) and embers drifting up.
-  const bubbleSpots: THREE.Vector3[] = [], glowTime = { value: 0 };
+  const bubbleSpots: THREE.Vector3[] = [], bubbleSize: number[] = [], glowTime = { value: 0 };
   const glowMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
     uniforms: { time: glowTime },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform float time; varying vec2 vUv;
+    vertexShader: 'varying vec2 vUv; varying float vDist; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDist = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `uniform float time; varying vec2 vUv; varying float vDist;
       void main() {
         float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
         float flick = 0.75 + 0.25 * sin(time * 3.0 + vUv.x * 18.0) * sin(time * 1.7 - vUv.x * 7.0);
-        float a = pow(1.0 - vUv.y, 1.6) * edge * flick;
+        // Fades out as the camera reaches it: driving through a full-screen additive sheet whited out the view mid-jump.
+        float a = pow(1.0 - vUv.y, 1.6) * edge * flick * smoothstep(6.0, 22.0, vDist);
         vec3 c = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.85, 0.45), pow(1.0 - vUv.y, 5.0));
-        gl_FragColor = vec4(c * a * 1.5, 1.0);
+        gl_FragColor = vec4(c * a * 1.2, 1.0);
       }`,
   });
   const emberPos: number[] = [], emberPhase: number[] = [];
@@ -418,9 +514,9 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
     group.add(new THREE.Mesh(g, lava));
     for (let b = 0; b < 10; b++) {
       const p = track.at(s0 + 2 + ((b * 7.3) % (s1 - s0 - 4))), l = ((b * 5.7) % (2 * wall)) - wall;
-      bubbleSpots.push(new THREE.Vector3(p.x - p.tz * l, floor + 2, p.z + p.tx * l));
+      bubbleSpots.push(new THREE.Vector3(p.x - p.tz * l, floor + 2, p.z + p.tx * l)); bubbleSize.push(1);
     }
-    for (const f of [0.2, 0.5, 0.8]) {
+    for (const f of [0.5]) { // one sheet: three stacked up to a whiteout
       const p = track.at(s0 + (s1 - s0) * f), lipY = track.at(s0 - 2).y;
       const curtain = new THREE.Mesh(new THREE.PlaneGeometry(2 * (wall + 4), lipY - floor + 9), glowMat);
       curtain.position.set(p.x, (floor + 2 + lipY + 9) / 2, p.z);
@@ -433,6 +529,32 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
       emberPos.push(p.x - p.tz * l, floor + 2, p.z + p.tx * l);
       emberPhase.push(((e * 0.731) % 1) * 18);
     }
+  }
+  // Lava beside the road gets the pit's life too (owner, 2026-12-11): bubbles, embers and a low heat glow along the strip.
+  for (const z of track.def.zones ?? []) {
+    if (z.kind !== 'lava') continue;
+    const [l0, l1] = z.lat ?? [-wall - 1, wall + 1];
+    const s0 = z.from * track.length, s1 = (z.to >= z.from ? z.to : z.to + 1) * track.length, len = s1 - s0;
+    const lm = (l0 + l1) / 2, half = Math.max(0.5, (l1 - l0) / 2 - 1.2);
+    const spot = (f: number, u: number) => { const p = track.at(s0 + f * len), l = lm + u * half; return [p.x - p.tz * l, p.y + 0.02, p.z + p.tx * l] as const; };
+    for (let b = 0, n = Math.max(2, Math.round(len / 7)); b < n; b++) { bubbleSpots.push(new THREE.Vector3(...spot((b + 0.5) / n, ((b * 0.618) % 1) * 2 - 1))); bubbleSize.push(0.45); } // a narrow strip: smaller bubbles
+    for (let e = 0, n = Math.round(len * (l1 - l0) * 0.16); e < n; e++) {
+      emberPos.push(...spot((e * 0.618) % 1, ((e * 0.377) % 1) * 2 - 1));
+      emberPhase.push(((e * 0.731) % 1) * 18);
+    }
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [], steps = Math.max(1, Math.ceil(len / 2)), H = 5;
+    for (let k = 0; k <= steps; k++) {
+      const p = track.at(s0 + (len * k) / steps);
+      for (const [y, v] of [[0, 0], [H, 1]]) { pos.push(p.x - p.tz * lm, p.y + y, p.z + p.tx * lm); uv.push(k / steps, v); }
+    }
+    for (let k = 0; k < steps; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    const sheet = new THREE.Mesh(g, glowMat);
+    sheet.renderOrder = 4;
+    group.add(sheet);
   }
   if (emberPos.length) {
     const eg = new THREE.BufferGeometry();
@@ -454,20 +576,35 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   const bubbles = bubbleSpots.length ? new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb347 }), bubbleSpots.length) : null;
   if (bubbles) { bubbles.frustumCulled = false; group.add(bubbles); }
   const bm = new THREE.Object3D();
+  for (const [m, gs] of strips) { group.add(new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], m)); if (gs.length > 1) for (const g of gs) g.dispose(); }
 
   return {
     group, height, surface, sand,
+    /** Darken the terrain in a soft circle (radius r, m) under a big prop, by up to k: the baked ground patch (ao.ts). */
+    shadeUnder(x: number, z: number, r: number, k: number) {
+      const a = aoDark.array as Float32Array;
+      for (let j = 0; j <= nz; j++) {
+        if (Math.abs(zs[j] - z) > r) continue;
+        for (let i = 0; i <= nx; i++) {
+          const d = Math.hypot(xs[i] - x, zs[j] - z);
+          if (d >= r) continue;
+          const t = Math.min(1, Math.max(0, (r - d) / (r * 0.6)));
+          a[j * (nx + 1) + i] = Math.max(a[j * (nx + 1) + i], k * t * t * (3 - 2 * t));
+        }
+      }
+      aoDark.needsUpdate = true;
+    },
     update(time: number) {
       glowTime.value = time;
       bubbleSpots.forEach((sp, i) => {
         const a = (time * 0.6 + i * 0.37) % 1; // each swells for a while, then pops and starts again
         bm.position.copy(sp);
-        bm.scale.set(0.2 + a * 1.4, (0.2 + a * 1.4) * (a > 0.92 ? 0.2 : 0.8), 0.2 + a * 1.4);
+        const r = (0.2 + a * 1.4) * bubbleSize[i];
+        bm.scale.set(r, r * (a > 0.92 ? 0.2 : 0.8), r);
         bm.updateMatrix();
         bubbles!.setMatrixAt(i, bm.matrix);
       });
       if (bubbles) bubbles.instanceMatrix.needsUpdate = true;
-      terrainMat.userData.time.value = time; sea.uniforms.time.value = time; lava.uniforms.time.value = time;
       sea.uniforms.flatSea.value = LOOK.flatSea ? 1 : 0;
       beltTex.offset.y = -time * 1.6; // belts run along the track
     },

@@ -6,6 +6,7 @@ import { COUNTDOWN, type Racer } from './sim/race.ts';
 import { VEHICLES, statBars } from './sim/vehicles.ts';
 import { COURSES } from './tracks/index.ts';
 import { fmtTime } from './render/hud.ts';
+import type { Award } from './awards.ts';
 import { CUP_POINTS, type Totals } from './cup.ts';
 import { buildTrack, type TrackDef } from './sim/track.ts';
 import { courseSvg } from './render/minimap.ts';
@@ -18,7 +19,8 @@ function courseMap(def: TrackDef, kind: 'big' | 'mini') {
   return maps.get(key)!;
 }
 
-export const seatColor = (slot: number, colors: string[]) => (slot >= 201 ? colors[(slot - 201) % colors.length] : slot >= 101 ? (slot === 101 ? '#ffffff' : '#9aa0a6') : colors[slot - 1]);
+/** Phones take colours from the front of the palette, CPU seats from the back, so a mixed lobby of up to six never shares one. */
+export const seatColor = (slot: number, colors: string[]) => (slot >= 201 ? colors[colors.length - 1 - ((slot - 201) % colors.length)] : slot >= 101 ? (slot === 101 ? '#ffffff' : '#9aa0a6') : colors[slot - 1]);
 export const seatName = (slot: number) => (slot >= 201 ? `CPU${slot - 200}` : slot >= 101 ? `K${slot - 100}` : `P${slot}`);
 const el = (tag: string, cls: string, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 /** A mouse target: main.ts handles clicks on anything with data-act (plus its data-* details). */
@@ -86,7 +88,11 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
       if (l === shown) return;
       shown = l;
       stages.clear();
-      grid.replaceChildren(...Array.from({ length: maxSeats }, (_, i) => {
+      // The seats in, plus one card to join: up to 4 sit in one tall row (big turntables), 5-6 in a 3 x 2 grid.
+      const cards = Math.min(maxSeats, l.seats.length + 1);
+      grid.style.gridTemplateColumns = `repeat(${cards <= 4 ? cards : 3}, 1fr)`;
+      grid.style.gridTemplateRows = cards <= 4 ? '1fr' : 'repeat(2, 1fr)';
+      grid.replaceChildren(...Array.from({ length: cards }, (_, i) => {
         const s = l.seats[i];
         const card = el('div', 'seat' + (s ? (s.connected ? (s.ready ? ' ready' : '') : ' away') : ' empty'));
         if (!s) {
@@ -105,8 +111,10 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
         name.append(btn('b', 'arrow', '◀', 'prev', { slot: s.slot }), el('span', '', v.name), btn('b', 'arrow', '▶', 'next', { slot: s.slot }));
         info.append(name,
           bar('Speed', statBars(v).speed), bar('Accel', statBars(v).accel), bar('Handling', statBars(v).handling), bar('Weight', statBars(v).weight),
-          !s.connected ? el('div', 'state chunky', 'reconnecting…')
-            : s.ready ? btn('button', 'state ready chunky', 'READY!', 'unready', { slot: s.slot }) : btn('button', 'state chunky', 'Ready', 'ready', { slot: s.slot }));
+          s.slot >= 201 ? el('div', 'state ready chunky', 'READY!') // a CPU (the ?dummies= dev link) is always ready
+          : !s.connected ? el('div', 'state chunky', 'reconnecting…')
+            : s.ready ? btn('button', 'state ready chunky', 'READY!', 'unready', { slot: s.slot }) : btn('button', 'state chunky', 'Ready', 'ready', { slot: s.slot }),
+          s.slot <= 6 && s.connected && !s.ready ? el('div', 'soundcheck', 'Ready rings your phone. No chime? Check the silent switch.') : '');
         const who = el('div', 'who chunky', seatName(s.slot));
         // Assist: gentle steering help, a little less top speed. Dim when off, so it can be clicked on.
         who.append(btn('span', 'assist' + (s.assist ? ' on' : ''), s.assist ? 'ASSIST ON' : 'ASSIST', 'assist', { slot: s.slot }));
@@ -170,7 +178,7 @@ function lengthOf(points: [number, number, number][]): number {
 }
 
 /** cup: during a cup, the race number, running totals and overall order (the final shows the cup podium). */
-export function mountResults(root: HTMLElement, colors: string[], cup?: { race: number; of: number; totals: Totals; order: number[]; final: boolean }) {
+export function mountResults(root: HTMLElement, colors: string[], cup?: { race: number; of: number; totals: Totals; order: number[]; final: boolean; awards?: Map<number, Award> }) {
   const box = el('div', 'screen results');
   const stage = el('div', 'stage podium');
   const list = el('div', 'standings');
@@ -191,22 +199,28 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
     /** Cheap to call every frame: the standings are final, so it only redraws when canLeave flips. */
     render(standings: Racer[], canLeave: boolean) {
       if (canLeave === shown) return;
+      const first = shown === null; // rows slide in once, not again when the hint appears
       shown = canLeave;
       if (cup) {
         // Cup: everyone by points so far, with what this race earned them.
         const earned = new Map(standings.map((r, i) => [r.seat, CUP_POINTS[i] ?? 0]));
         list.replaceChildren(...cup.order.map((seat, i) => {
-          const row = el('div', 'row cuprow');
+          const row = el('div', first ? 'row cuprow in' : 'row cuprow');
           row.style.setProperty('--c', seatColor(seat, colors));
+          row.style.setProperty('--i', String(cup.order.length - 1 - i));
           row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(seat)), el('span', 'veh', `+${earned.get(seat) ?? 0}`), el('span', 'time chunky', `${cup.totals[seat] ?? 0} pts`));
+          // The final: everyone's award card (spec finale-awards-phone-engine-2026-12-11.md).
+          const a = cup.awards?.get(seat);
+          if (a) { const card = el('span', 'award'); card.append(el('b', 'chunky', a.title), el('span', '', a.line)); row.append(card); }
           return row;
         }));
         hint.textContent = !canLeave ? '' : cup.final ? 'Press Gas or click to go back to the garage' : 'Press Gas or click for the next course';
         return;
       }
       list.replaceChildren(...standings.map((r, i) => {
-        const row = el('div', 'row');
+        const row = el('div', first ? 'row in' : 'row');
         row.style.setProperty('--c', seatColor(r.seat, colors));
+        row.style.setProperty('--i', String(standings.length - 1 - i)); // last place first, the winner last
         const time = r.finish === null ? 'DNF' : fmtTime(r.finish - COUNTDOWN);
         row.append(el('b', 'place chunky', ORD[i]), el('span', 'who chunky', seatName(r.seat)), el('span', 'veh', VEHICLES[r.vehicle].name), el('span', 'time', time));
         return row;
@@ -217,14 +231,14 @@ export function mountResults(root: HTMLElement, colors: string[], cup?: { race: 
   };
 }
 
-export type QualityPref = 'auto' | 'high' | 'low';
+export type QualityPref = 'high' | 'low';
 /** Settings, over whatever screen is showing. Mouse only (phones keep to racing). */
 export function mountSettings(root: HTMLElement, colors: readonly string[]) {
   const box = el('div', 'screen settings');
   const panel = el('div', 'panel');
   const quality = el('div', 'opts'), sound = el('div', 'opts');
   panel.append(el('h2', 'title chunky', 'SETTINGS'), el('h3', 'label', 'Graphics quality'), quality,
-    el('p', 'note', 'Auto starts on High and steps down by itself if the race runs slow (and uses Low for 5–6 players).'),
+    el('p', 'note', 'Stays as you set it. High looks best; pick Low if races stutter (with 5–6 players on a slower PC).'),
     el('h3', 'label', 'Sound on each phone'), sound,
     el('p', 'note', 'Your own hits, sparks, boosts and laps play on your phone. On iPhone, flip the silent switch off and turn the volume up.'),
     btn('button', 'race chunky', 'Done', 'settings'));
@@ -232,7 +246,7 @@ export function mountSettings(root: HTMLElement, colors: readonly string[]) {
   root.append(box);
   return {
     render(q: QualityPref, phone: readonly boolean[]) {
-      quality.replaceChildren(...(['auto', 'high', 'low'] as const).map((v) => btn('button', 'opt' + (v === q ? ' on' : ''), v[0].toUpperCase() + v.slice(1), 'quality', { v })));
+      quality.replaceChildren(...(['high', 'low'] as const).map((v) => btn('button', 'opt' + (v === q ? ' on' : ''), v[0].toUpperCase() + v.slice(1), 'quality', { v })));
       sound.replaceChildren(...phone.map((on, i) => {
         const b = btn('button', 'opt' + (on ? ' on' : ''), `P${i + 1} ${on ? 'On' : 'Off'}`, 'phonesound', { slot: String(i + 1) });
         b.style.borderColor = colors[i];

@@ -135,9 +135,10 @@ test('Gearworks pit: every vehicle clears it at full speed, with the run-up pad 
   }
 });
 
-test('Gearworks pit: at 75% of top speed without the pad, you fall in', async () => {
-  // 75%: the Hot Rod's and Brick's 80% (over 31 m/s) carries them over, by design since the stats spread.
-  for (const id of Object.keys(VEHICLES) as (keyof typeof VEHICLES)[]) assert.ok(!(await jump(id, 0.75, false)), `${id} cleared it at 75%`);
+test('Gearworks pit: at 70% of top speed without the pad, you fall in', async () => {
+  // 70%: the Hot Rod's 75% (30.4 m/s) just carries it onto the far lip. Before v2.1 a landing that close to the edge
+  // flung the kart skywards (the slope was sampled across the pit), which this test used to count as a fall.
+  for (const id of Object.keys(VEHICLES) as (keyof typeof VEHICLES)[]) assert.ok(!(await jump(id, 0.7, false)), `${id} cleared it at 70%`);
 });
 
 test('coming up short of a pit puts you back before it, never up onto the far lip', async () => {

@@ -43,26 +43,6 @@ test('a homing drone chases down the kart just ahead (not the leader further up)
   assert.deepEqual(seats, [2]);
 });
 
-test('EMP slows karts near you, not ones far away, not you', () => {
-  const r = line(300, 308, 360);
-  give(r, 0, 'emp'); use(r, 0);
-  const [a, b, c] = r.racers.map((x) => x.k);
-  assert.equal(a.slow, 0);
-  assert.ok(b.slow > 0);
-  assert.equal(c.slow, 0);
-});
-
-test('a magnet pulls you up to the kart ahead faster than driving alone', () => {
-  const gain = (magnet: boolean) => {
-    const r = line(300, 340);
-    r.racers.forEach((x) => (x.k.speed = 15));
-    if (magnet) { give(r, 0, 'magnet'); use(r, 0, go); }
-    for (let t = 0; t < 90; t++) r.step([go, NEUTRAL]);
-    return r.racers[0].k.s;
-  };
-  assert.ok(gain(true) > gain(false) + 3);
-});
-
 test('Power Surge shrinks every other kart for a while, never the user, and does not stack', () => {
   const r = line(300, 340, 380);
   give(r, 2, 'surge'); use(r, 2);
@@ -83,7 +63,7 @@ test('a shrunk kart is slower at top speed', () => {
 });
 
 test('same seed + same inputs = same race, with every item in play', () => {
-  const kinds: ItemKind[] = ['nitro', 'orb', 'mine', 'drone', 'shield', 'emp', 'magnet', 'surge'];
+  const kinds: ItemKind[] = ['nitro', 'orb', 'mine', 'drone', 'shield', 'surge', 'comet'];
   const run = () => {
     const r = line(300, 330, 360);
     for (let t = 0; t < 900; t++) {
@@ -95,13 +75,3 @@ test('same seed + same inputs = same race, with every item in play', () => {
   assert.equal(run(), run());
 });
 
-test('a magnet still pulls you up when both karts are at top speed', () => {
-  const gain = (magnet: boolean) => {
-    const r = line(300, 330);
-    r.racers.forEach((x) => (x.k.speed = 28.5));
-    if (magnet) { give(r, 0, 'magnet'); use(r, 0, go); }
-    for (let t = 0; t < 120; t++) r.step([go, go]);
-    return r.racers[0].k.s - r.racers[1].k.s;
-  };
-  assert.ok(gain(true) > gain(false) + 3);
-});

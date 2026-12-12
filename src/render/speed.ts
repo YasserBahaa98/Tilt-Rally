@@ -1,6 +1,6 @@
-/** How strong the speed lines and blur are for one view: 0 below 55% of top speed, 0.7 at top, 1 when boosting. */
-export function speedAmount(speed: number, top: number, boost: boolean): number {
-  if (boost) return 1;
-  const t = (speed / top - 0.55) / 0.45;
-  return Math.min(1, Math.max(0, t) * 0.7);
+/** How strong the speed lines and blur are for one view, from the boost seconds left: none while cruising
+ *  (FOV and the camera carry plain speed), half on any boost, all of it with 2 s or more left. */
+export function speedAmount(boostLeft: number): number {
+  if (boostLeft <= 0) return 0;
+  return 0.5 + 0.5 * Math.min(1, boostLeft / 2);
 }

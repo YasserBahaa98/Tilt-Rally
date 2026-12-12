@@ -1,6 +1,6 @@
 // Turns phones (or keyboards, while developing) into the sim's plain Input objects.
 import type { Player } from 'remote-three';
-import { DRIFT_UNDERSTEER, DT, NEUTRAL, SPEED_UNDERSTEER, type Input, type KartState } from './kart.ts';
+import { DRIFT_UNDERSTEER, DT, GRIP_TURN, LOST, NEUTRAL, SPEED_UNDERSTEER, type Input, type KartState } from './kart.ts';
 import { VEHICLES, type VehicleStats } from './vehicles.ts';
 import type { Track } from './track.ts';
 
@@ -10,11 +10,12 @@ export { NEUTRAL, type Input } from './kart.ts';
  *  (the layout lets you press Item or Drift without letting go). A flick of the phone is a jump trick in
  *  the air, and fires the item on the ground (the Race decides which). */
 export function fromPlayer(p: Player | undefined): Input {
-  if (!p?.connected) return NEUTRAL;
+  if (!p?.connected) return LOST;
   return { steer: p.steer, gas: p.gas, brake: p.brake, drift: p.drift, item: p.item, back: p.action, trick: p.flick };
 }
 
 const DEADZONE = 0.04;
+const STEER_GAIN = 1.15; // owner, 2026-12-12: a little more sensitive (design/quick-specs/phone-steer-sensitivity-2026-12-12.md)
 const SMOOTH = 1 - Math.exp(-DT / 0.05); // 50 ms time constant
 
 /** Phone steering arrives ~30 Hz (15 on the relay) with jitter: dead-zone it, then smooth it per tick. */
@@ -23,7 +24,7 @@ export class SteerFilter {
   next(raw: number): number {
     if (!Number.isFinite(raw)) raw = 0; // a garbled reading never sticks
     const a = Math.abs(raw);
-    const target = a < DEADZONE ? 0 : (Math.sign(raw) * (Math.min(1, a) - DEADZONE)) / (1 - DEADZONE);
+    const target = a < DEADZONE ? 0 : Math.sign(raw) * Math.min(1, (STEER_GAIN * (Math.min(1, a) - DEADZONE)) / (1 - DEADZONE));
     this.v += (target - this.v) * SMOOTH;
     return Math.abs(this.v) < 1e-4 ? 0 : this.v;
   }
@@ -78,7 +79,7 @@ export function autopilot(k: KartState, track: Track, v: VehicleStats = AUTO_V, 
   const bend = Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz); // + = left
   const need = Math.abs(bend) * sp / L;
   const f = Math.min(1, sp / v.top), low = Math.min(1, sp / 8);
-  const gripRate = v.turn * v.grip * low * (1 - SPEED_UNDERSTEER * f);
+  const gripRate = GRIP_TURN * v.turn * v.grip * low * (1 - SPEED_UNDERSTEER * f);
   const driftRate = v.turn * 1.25 * v.drift * v.grip * low * (1 - DRIFT_UNDERSTEER * f) * 0.9;
   const sameWay = Math.sign(bend) === -Math.sign(steer) || Math.abs(steer) < 0.2; // right steer = negative bend
   const drift = sp > 14 && sameWay && (k.driftDir !== 0 ? need > gripRate * 0.45 : need > gripRate * 0.95);

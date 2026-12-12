@@ -25,12 +25,14 @@ export interface TrackDef {
 /** A second road beside the main one between from and to (lap fractions, from < to). It swings out to
  *  `offset` metres (+ right of travel) and back, rising `rise` m once it's clear of the main road. Lap
  *  distance on it is the main road's, so progress, places and laps just work. edge 'drop': no walls,
- *  go over the side and you fall (into lava if `lava`). zones and items: fractions along the branch. */
+ *  go over the side and you fall (into lava if `lava`). zones, items and gaps: fractions along the branch.
+ *  gaps: holes in the branch road to jump (too slow and you drop in). */
 export interface BranchDef {
   name: string; from: number; to: number; offset: number; width: number; rise?: number; ramp?: number;
   edge?: 'wall' | 'drop'; lava?: boolean;
   zones?: { kind: ZoneKind; from: number; to: number }[];
   items?: number[];
+  gaps?: { from: number; to: number }[];
 }
 /** len: half its length across the road (the way it moves), wid: half its width along the road. */
 export interface HazardDef { kind: 'jeep' | 'tram' | 'groomer' | 'gear'; at: number; period: number; len: number; wid: number }
@@ -66,6 +68,9 @@ export interface Track {
   confine(s: number, lateral: number, route?: number): { lane: Lane; lateral: number; side: -1 | 0 | 1 };
   /** Branch centre offset and rise at s (0, 0 outside it). */
   branchAt(b: number, s: number): { o: number; dy: number; on: boolean };
+  /** Over a hole in branch b's road at s? */
+  branchGapAt(b: number, s: number): boolean;
+
   /** Not on any road (and its shoulder) within margin m: for scenery. */
   clear(x: number, z: number, margin: number): boolean;
 }
@@ -73,6 +78,13 @@ export interface Track {
 const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const BRANCH_SHOULDER = 1.2; // a branch's drivable strip past its road edge
 const NARROW_SHOULDER = 1.5; // the shoulder left in a narrow stretch
+const LIFT_RUN = 6; // metres of road per metre a branch rises or falls (v2.3: a 6 m climb was a 20 m wall)
+/** A no-walls branch (a ledge) is only a drop where it stands this high: lower, it sits on the grass and its edge holds (owner, 2026-12-10). */
+export const LEDGE_MIN = 1.5;
+/** The ground under a ledge sits this far below it (never below the main road's ground). */
+export const LEDGE_DROP = 4;
+/** Height of the ground drawn under a ledge raised dy, over the main road's height there. */
+export const ledgeFloor = (dy: number) => Math.max(0, dy - LEDGE_DROP) - 0.5;
 
 const WINDOW = 40;
 
@@ -89,7 +101,12 @@ export function buildTrack(def: TrackDef): Track {
   });
   const halfWidth = def.width / 2;
   const frac = (d: number) => (((d / length) % 1) + 1) % 1;
-  const gapAt = (d: number) => { const f = frac(d); return (def.gaps ?? []).some((g) => (g.from <= g.to ? f >= g.from && f <= g.to : f >= g.from || f <= g.to)); };
+  const gapList = def.gaps ?? [];
+  const gapAt = (d: number) => {
+    const f = frac(d);
+    for (const g of gapList) if (g.from <= g.to ? f >= g.from && f <= g.to : f >= g.from || f <= g.to) return true;
+    return false;
+  };
   // Pits: the ground inside drops to `depth` below the lower lip, with sheer sides.
   for (const g of def.gaps ?? []) {
     const lip = (f: number) => samples[((Math.round(f * n) % n) + n) % n].y;
@@ -110,7 +127,7 @@ export function buildTrack(def: TrackDef): Track {
     }
     // Refine on the segment towards the closer neighbour.
     const prev = (best - 1 + n) % n, next = (best + 1) % n;
-    const [i0, i1] = dist2(next, x, z) < dist2(prev, x, z) ? [best, next] : [prev, best];
+    const toNext = dist2(next, x, z) < dist2(prev, x, z), i0 = toNext ? best : prev, i1 = toNext ? next : best;
     const a = samples[i0], b = samples[i1];
     const sx = b.x - a.x, sz = b.z - a.z, len2 = sx * sx + sz * sz || 1;
     const t = Math.min(1, Math.max(0, ((x - a.x) * sx + (z - a.z) * sz) / len2));
@@ -131,17 +148,19 @@ export function buildTrack(def: TrackDef): Track {
   const wall = halfWidth + def.shoulder;
 
   // Narrow stretches: the road narrows and the walls close in (the shoulder shrinks to NARROW_SHOULDER).
-  const narrowAt = (d: number) => { // { k: 0..1 how far into a narrow, w: its road width }
-    let best = { k: 0, w: def.width };
-    for (const nr of def.narrows ?? []) {
+  // narrowAt(d) sets nk (0..1 how far into a narrow) and nw (its road width): scratch values, not a fresh object per call.
+  const narrowList = def.narrows ?? [];
+  let nk = 0, nw = def.width;
+  const narrowAt = (d: number) => {
+    nk = 0; nw = def.width;
+    for (const nr of narrowList) {
       const s0 = nr.from * length, s1 = nr.to * length, x = (((d - s0) % length) + length) % length, span = (((s1 - s0) % length) + length) % length;
       const xs = x > span + 20 ? x - length : x, k = smoothstep(-20, 0, xs) * smoothstep(-20, 0, span - xs);
-      if (k > best.k) best = { k, w: nr.width };
+      if (k > nk) { nk = k; nw = nr.width; }
     }
-    return best;
   };
-  const halfWidthAt = (d: number) => { const n = narrowAt(d); return (def.width + (n.w - def.width) * n.k) / 2; };
-  const wallAt = (d: number) => halfWidthAt(d) + def.shoulder + (NARROW_SHOULDER - def.shoulder) * narrowAt(d).k;
+  const halfWidthAt = (d: number) => { narrowAt(d); return (def.width + (nw - def.width) * nk) / 2; };
+  const wallAt = (d: number) => halfWidthAt(d) + def.shoulder + (NARROW_SHOULDER - def.shoulder) * nk; // nk: set by halfWidthAt's narrowAt(d)
 
   // Branches: offset swings out over `ramp` of the branch and back; the rise only starts once the
   // branch is clear of the main road, so where the two overlap they're level.
@@ -151,8 +170,10 @@ export function buildTrack(def: TrackDef): Track {
     let sep = 0.5;
     for (let u = 0; u <= 0.5; u += 0.002) if (Math.abs(b.offset) * ease(u) - half > halfWidth + def.shoulder + 3) { sep = u; break; } // the divider starts 3 m wide
     if (b.rise && sep >= 0.5) throw new Error(`branch ${b.name} never clears the main road`);
-    const lift = (u: number) => smoothstep(sep, sep + 0.1, u) * smoothstep(sep, sep + 0.1, 1 - u);
-    return { def: b, s0, s1, half, ease, lift, sep };
+    const up = Math.max(0.1, (LIFT_RUN * Math.abs(b.rise ?? 0)) / (s1 - s0));
+    if (sep + up > 0.5) throw new Error(`branch ${b.name} has no room to climb ${b.rise} m`);
+    const lift = (u: number) => smoothstep(sep, sep + up, u) * smoothstep(sep, sep + up, 1 - u);
+    return { def: b, s0, s1, half, ease, lift, sep, up };
   });
   function branchAt(bi: number, d: number) {
     const b = branches[bi], w = ((d % length) + length) % length;
@@ -169,7 +190,10 @@ export function buildTrack(def: TrackDef): Track {
       // The mouth (until the divider starts): the branch funnels in from the main road's edge, so there's never a gap to fall in.
       const u = (((d % length) + length) % length - b.s0) / (b.s1 - b.s0);
       if (u < b.sep || u > 1 - b.sep) { if (b.def.offset > 0) lo = Math.min(lo, out[0].hi); else hi = Math.max(hi, out[0].lo); }
-      out.push({ route: bi + 1, lo, hi, centre: at.o, half: b.def.width / 2, dy: at.dy, drop: b.def.edge === 'drop', lava: !!b.def.lava });
+      // On the way back down to the join its edges hold (v2.3, owner playtest 2026-12-10: cutting across to the main road
+      // dropped you onto the grass and sent you back). Up top it stays a drop.
+      const down = u > 0.5 && at.dy < (b.def.rise ?? 0) - 0.01;
+      out.push({ route: bi + 1, lo, hi, centre: at.o, half: b.def.width / 2, dy: at.dy, drop: b.def.edge === 'drop' && at.dy >= LEDGE_MIN && !down, lava: !!b.def.lava });
     });
     return out;
   }
@@ -195,6 +219,18 @@ export function buildTrack(def: TrackDef): Track {
     return lanes(p.s).every((l) => p.lateral < l.lo - margin || p.lateral > l.hi + margin);
   };
 
+  // Main-road zones with their lateral range resolved once (not an array per zone per call); rebuilt if def.zones is replaced.
+  let zoneSrc: TrackDef['zones'] | null = null, zoneList: { kind: ZoneKind; from: number; to: number; lo: number; hi: number }[] = [];
+  const mainZones = () => {
+    if (def.zones !== zoneSrc) {
+      zoneSrc = def.zones;
+      zoneList = (def.zones ?? []).map((z) => {
+        const [lo, hi] = z.lat ?? (z.kind === 'lava' ? [-wall - 1, wall + 1] : [-halfWidth, halfWidth]);
+        return { kind: z.kind, from: z.from, to: z.to, lo, hi };
+      });
+    }
+    return zoneList;
+  };
   function zoneAt(s: number, lateral: number, route = 0): ZoneKind | null {
     if (route > 0) {
       const b = branches[route - 1], at = b && branchAt(route - 1, s);
@@ -203,19 +239,32 @@ export function buildTrack(def: TrackDef): Track {
       for (const z of b.def.zones ?? []) if (u >= z.from && u <= z.to && Math.abs(lateral - at.o) <= b.def.width / 2) return z.kind;
       return null;
     }
-    const zs = def.zones;
     if (gapAt(s) && Math.abs(lateral) <= wall + 1) return 'lava';
-    if (!zs) return null;
+    const zs = mainZones();
+    if (!zs.length) return null;
     const f = frac(s);
     for (const z of zs) {
       const inS = z.from <= z.to ? f >= z.from && f <= z.to : f >= z.from || f <= z.to;
-      const [lo, hi] = z.lat ?? (z.kind === 'lava' ? [-wall - 1, wall + 1] : [-halfWidth, halfWidth]);
-      if (inS && lateral >= lo && lateral <= hi) return z.kind;
+      if (inS && lateral >= z.lo && lateral <= z.hi) return z.kind;
     }
     return null;
   }
 
-  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt, routes: branches.length + 1, halfWidthAt, wallAt, lanes, laneAt, confine, branchAt, clear };
+  function branchGapAt(bi: number, d: number): boolean {
+    const b = branches[bi], w = ((d % length) + length) % length;
+    if (!b || w <= b.s0 || w >= b.s1) return false;
+    const u = (w - b.s0) / (b.s1 - b.s0);
+    return (b.def.gaps ?? []).some((g) => u >= g.from && u <= g.to);
+  }
+
+  return { def, samples, length, halfWidth, wall, project, at, zoneAt, gapAt, routes: branches.length + 1, halfWidthAt, wallAt, lanes, laneAt, confine, branchAt, branchGapAt, clear };
+}
+
+/** At s, does a branch open off the main road on this side (-1 left, +1 right)? True across its mouth and exit,
+ *  where its lane reaches the main road's wall: no wall, fence or kerb belongs there. */
+export function branchMouth(track: Track, s: number, side: number): boolean {
+  return track.lanes(s).some((l) => l.route > 0 && Math.sign(track.def.branches![l.route - 1].offset) === side
+    && (side > 0 ? l.lo <= track.wallAt(s) + 0.01 : l.hi >= -track.wallAt(s) - 0.01));
 }
 
 /** Where a moving hazard is at time t (s): it waits off one side of the road, crosses, waits off the other. */

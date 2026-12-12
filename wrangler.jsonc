@@ -2,5 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "tilt-rally",
   "compatibility_date": "2026-06-01",
-  "assets": { "directory": "./dist" }
+  "assets": { "directory": "./dist" },
+  // v2 work deploys beside v1.0 (npm run deploy:v2) so the live game stays as it is.
+  "env": { "v2": { "name": "tilt-rally-v2", "assets": { "directory": "./dist" } } }
 }
