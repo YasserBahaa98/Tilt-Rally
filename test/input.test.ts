@@ -37,6 +37,14 @@ test('SteerFilter: small tilts are dead, a full turn arrives within a few ticks'
   assert.ok(v >= 0.98, `15 ticks: ${v}`);
 });
 
+test('SteerFilter: a half tilt steers a little more than half, full tilt never past full lock', () => {
+  const f = new SteerFilter(), g = new SteerFilter();
+  let h = 0, m = 0;
+  for (let i = 0; i < 60; i++) { h = f.next(0.5); m = g.next(1); }
+  assert.ok(h > 0.55 && h < 0.57, `half: ${h}`);
+  assert.ok(m <= 1 && m > 0.999, `full: ${m}`);
+});
+
 test('keyboard sets', () => {
   assert.deepEqual(fromKeys(new Set(['ArrowLeft', 'ArrowUp']), 0), { ...NEUTRAL, steer: -1, gas: true });
   assert.deepEqual(fromKeys(new Set(['KeyD', 'KeyQ', 'KeyE']), 1), { ...NEUTRAL, steer: 1, gas: true, drift: true, item: true }); // Item counts as gas, as on the phone

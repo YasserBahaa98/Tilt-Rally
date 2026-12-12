@@ -15,6 +15,7 @@ export function fromPlayer(p: Player | undefined): Input {
 }
 
 const DEADZONE = 0.04;
+const STEER_GAIN = 1.15; // owner, 2026-12-12: a little more sensitive (design/quick-specs/phone-steer-sensitivity-2026-12-12.md)
 const SMOOTH = 1 - Math.exp(-DT / 0.05); // 50 ms time constant
 
 /** Phone steering arrives ~30 Hz (15 on the relay) with jitter: dead-zone it, then smooth it per tick. */
@@ -23,7 +24,7 @@ export class SteerFilter {
   next(raw: number): number {
     if (!Number.isFinite(raw)) raw = 0; // a garbled reading never sticks
     const a = Math.abs(raw);
-    const target = a < DEADZONE ? 0 : (Math.sign(raw) * (Math.min(1, a) - DEADZONE)) / (1 - DEADZONE);
+    const target = a < DEADZONE ? 0 : Math.sign(raw) * Math.min(1, (STEER_GAIN * (Math.min(1, a) - DEADZONE)) / (1 - DEADZONE));
     this.v += (target - this.v) * SMOOTH;
     return Math.abs(this.v) < 1e-4 ? 0 : this.v;
   }
