@@ -88,6 +88,7 @@ export class Race {
   photo: { seats: [number, number]; ticks: [number, number] } | null = null;
   private finished = 0;
   private touching = new Set<number>(); // pairs (i * 64 + j) in contact last tick: a knock costs speed once per contact
+  private spare = new Set<number>();
 
   constructor(track: Track, entries: Entry[], seed: number, laps = track.def.laps) {
     this.track = track;
@@ -182,7 +183,7 @@ export class Race {
       }
     }
 
-    for (const h of stepShots(this.shots, this.racers.map((r) => r.k), this.track))
+    if (this.shots.length) for (const h of stepShots(this.shots, this.racers.map((r) => r.k), this.track))
       this.events.push({ t: h.block ? 'block' : 'hit', seat: this.racers[h.hit].seat, by: this.racers[h.by]?.seat ?? -1 });
     // Near misses: a shot that came close and is now going away without hitting you.
     for (const s of this.shots) this.racers.forEach((r, j) => {
@@ -230,17 +231,21 @@ export class Race {
   private slipstreams() {
     for (const r of this.racers) {
       const k = r.k, fx = Math.sin(k.heading), fz = Math.cos(k.heading), was = k.draft;
-      const rel = (o: Racer) => { const dx = o.k.x - k.x, dz = o.k.z - k.z; return { along: dx * fx + dz * fz, across: Math.abs(dx * fz - dz * fx) }; };
-      const tow = k.speed > DRAFT_SPEED && !k.air ? this.racers.findIndex((o) => {
-        if (o === r || o.finish !== null) return false; // a kart on its lap of honour tows nobody
-        const { along, across } = rel(o);
-        return along > DRAFT_MIN && along < DRAFT_MAX && across < DRAFT_SIDE && Math.abs(o.k.y - k.y) < 2;
-      }) : -1;
+      // along/across: o's offset from k, along k's heading and to its side (plain loops: no closures or objects per pair)
+      let tow = -1;
+      if (k.speed > DRAFT_SPEED && !k.air) for (let j = 0; j < this.racers.length; j++) {
+        const o = this.racers[j];
+        if (o === r || o.finish !== null) continue; // a kart on its lap of honour tows nobody
+        const dx = o.k.x - k.x, dz = o.k.z - k.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
+        if (along > DRAFT_MIN && along < DRAFT_MAX && across < DRAFT_SIDE && Math.abs(o.k.y - k.y) < 2) { tow = j; break; }
+      }
       const tucked = tow >= 0;
       // Slingshot: only for steering out beside the kart you were towed by (not taking off, spinning, or it finishing or falling away).
       const from = this.racers[r.tow];
-      if (!tucked && from && was >= DRAFT_ON && !k.air && k.spin === 0 && k.speed > DRAFT_SPEED && from.finish === null && !from.k.air
-        && rel(from).across >= DRAFT_SIDE && rel(from).along > -DRAFT_MIN && this.tick - r.slingAt > SLING_GAP) { r.slingAt = this.tick; k.boost = Math.max(k.boost, SLING_BOOST); }
+      if (!tucked && from && was >= DRAFT_ON && !k.air && k.spin === 0 && k.speed > DRAFT_SPEED && from.finish === null && !from.k.air) {
+        const dx = from.k.x - k.x, dz = from.k.z - k.z;
+        if (Math.abs(dx * fz - dz * fx) >= DRAFT_SIDE && dx * fx + dz * fz > -DRAFT_MIN && this.tick - r.slingAt > SLING_GAP) { r.slingAt = this.tick; k.boost = Math.max(k.boost, SLING_BOOST); }
+      }
       r.tow = tow;
       k.draft = tucked ? Math.min(1.5, k.draft + DT) : Math.max(0, k.draft - 2 * DT);
       if (was < DRAFT_ON && k.draft >= DRAFT_ON && this.tick - r.draftAt > 180) { r.draftAt = this.tick; this.events.push({ t: 'draft', seat: r.seat }); } // one callout, not one per wobble
@@ -329,7 +334,7 @@ export class Race {
   /** Karts closer than KART_GAP are pushed apart; the lighter one moves more. */
   private bump() {
     const rs = this.racers, was = this.touching;
-    this.touching = new Set();
+    this.touching = this.spare; this.spare = was; this.touching.clear(); // two sets swapped, not a new one per tick
     for (let i = 0; i < rs.length; i++)
       for (let j = i + 1; j < rs.length; j++) {
         if (rs[i].finish !== null || rs[j].finish !== null) continue; // a lap of honour shoves nobody

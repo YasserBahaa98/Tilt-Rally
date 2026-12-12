@@ -33,8 +33,12 @@ export function engineVoice(a: AudioEngine, pan: number): EngineVoice | null {
   o1.connect(lp); o2.connect(mix2); mix2.connect(lp); lp.connect(putt); putt.connect(g); g.connect(p); p.connect(a.beds);
   lfo.connect(depth); depth.connect(putt.gain);
   o1.start(); o2.start(); lfo.start();
+  let was = { freq: -1, cutoff: -1, gain: -1 };
   return {
-    set({ freq, cutoff, gain }) {
+    set(q) {
+      const { freq, cutoff, gain } = q;
+      if (freq === was.freq && cutoff === was.cutoff && gain === was.gain) return; // unchanged target: skip five automation writes
+      was = q;
       const t = ctx.currentTime;
       o1.frequency.setTargetAtTime(freq, t, 0.08);
       o2.frequency.setTargetAtTime(freq * 0.5, t, 0.08);

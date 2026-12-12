@@ -153,7 +153,7 @@ export function rideComet(k: KartState, speed: number, track: Track): void {
 
 /** Advance one kart by one DT. Mutates k. */
 export function stepKart(k: KartState, input: Input, v: VehicleStats, track: Track): void {
-  if (!Object.values(k).every((n) => typeof n !== 'number' || Number.isFinite(n))) return respawn(k, track);
+  for (const key in k) { const n = k[key as keyof KartState]; if (typeof n === 'number' && !Number.isFinite(n)) return respawn(k, track); } // no per-tick array (Object.values)
 
   let { steer, gas, brake } = input;
   // The surface under us (from last tick's position): boost pads, ice, conveyor belts.

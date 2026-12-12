@@ -28,7 +28,7 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
   let engines: (EngineVoice | null)[] = [];
   let screeches: (ReturnType<typeof screechVoice>)[] = [];
   let winds: (ReturnType<typeof windVoice>)[] = [];
-  const ahead = new Map<string, boolean>(); // "i,j": was kart i ahead of kart j last frame (for pass whooshes)
+  const ahead = new Map<number, boolean>(); // i * 64 + j: was kart i ahead of kart j last frame (for pass whooshes)
   let lastDigit = 0;
   const wasAir: boolean[] = [], rolling: number[] = [], lastS: number[] = [];
 
@@ -60,7 +60,7 @@ export function makeRaceAudio(a: AudioEngine, kartCount: number, panFor: (i: num
         // Passing (or being passed by) a kart close alongside: a whoosh for the passer.
         race.racers.forEach((o, j) => {
           if (j === i) return;
-          const key = `${i},${j}`, d = k.s - o.k.s, near = Math.abs(d) < 3 && Math.hypot(k.x - o.k.x, k.z - o.k.z) < 4.5;
+          const key = i * 64 + j, d = k.s - o.k.s, near = Math.abs(d) < 3 && Math.hypot(k.x - o.k.x, k.z - o.k.z) < 4.5;
           const was = ahead.get(key);
           if (near && was === false && d > 0 && k.speed > 20 && k.speed > o.k.speed + 2) SFX.whoosh(a, panFor(i));
           ahead.set(key, d > 0);
