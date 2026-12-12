@@ -101,7 +101,12 @@ export function buildTrack(def: TrackDef): Track {
   });
   const halfWidth = def.width / 2;
   const frac = (d: number) => (((d / length) % 1) + 1) % 1;
-  const gapAt = (d: number) => { const f = frac(d); return (def.gaps ?? []).some((g) => (g.from <= g.to ? f >= g.from && f <= g.to : f >= g.from || f <= g.to)); };
+  const gapList = def.gaps ?? [];
+  const gapAt = (d: number) => {
+    const f = frac(d);
+    for (const g of gapList) if (g.from <= g.to ? f >= g.from && f <= g.to : f >= g.from || f <= g.to) return true;
+    return false;
+  };
   // Pits: the ground inside drops to `depth` below the lower lip, with sheer sides.
   for (const g of def.gaps ?? []) {
     const lip = (f: number) => samples[((Math.round(f * n) % n) + n) % n].y;
@@ -122,7 +127,7 @@ export function buildTrack(def: TrackDef): Track {
     }
     // Refine on the segment towards the closer neighbour.
     const prev = (best - 1 + n) % n, next = (best + 1) % n;
-    const [i0, i1] = dist2(next, x, z) < dist2(prev, x, z) ? [best, next] : [prev, best];
+    const toNext = dist2(next, x, z) < dist2(prev, x, z), i0 = toNext ? best : prev, i1 = toNext ? next : best;
     const a = samples[i0], b = samples[i1];
     const sx = b.x - a.x, sz = b.z - a.z, len2 = sx * sx + sz * sz || 1;
     const t = Math.min(1, Math.max(0, ((x - a.x) * sx + (z - a.z) * sz) / len2));
@@ -143,17 +148,19 @@ export function buildTrack(def: TrackDef): Track {
   const wall = halfWidth + def.shoulder;
 
   // Narrow stretches: the road narrows and the walls close in (the shoulder shrinks to NARROW_SHOULDER).
-  const narrowAt = (d: number) => { // { k: 0..1 how far into a narrow, w: its road width }
-    let best = { k: 0, w: def.width };
-    for (const nr of def.narrows ?? []) {
+  // narrowAt(d) sets nk (0..1 how far into a narrow) and nw (its road width): scratch values, not a fresh object per call.
+  const narrowList = def.narrows ?? [];
+  let nk = 0, nw = def.width;
+  const narrowAt = (d: number) => {
+    nk = 0; nw = def.width;
+    for (const nr of narrowList) {
       const s0 = nr.from * length, s1 = nr.to * length, x = (((d - s0) % length) + length) % length, span = (((s1 - s0) % length) + length) % length;
       const xs = x > span + 20 ? x - length : x, k = smoothstep(-20, 0, xs) * smoothstep(-20, 0, span - xs);
-      if (k > best.k) best = { k, w: nr.width };
+      if (k > nk) { nk = k; nw = nr.width; }
     }
-    return best;
   };
-  const halfWidthAt = (d: number) => { const n = narrowAt(d); return (def.width + (n.w - def.width) * n.k) / 2; };
-  const wallAt = (d: number) => halfWidthAt(d) + def.shoulder + (NARROW_SHOULDER - def.shoulder) * narrowAt(d).k;
+  const halfWidthAt = (d: number) => { narrowAt(d); return (def.width + (nw - def.width) * nk) / 2; };
+  const wallAt = (d: number) => halfWidthAt(d) + def.shoulder + (NARROW_SHOULDER - def.shoulder) * nk; // nk: set by halfWidthAt's narrowAt(d)
 
   // Branches: offset swings out over `ramp` of the branch and back; the rise only starts once the
   // branch is clear of the main road, so where the two overlap they're level.
@@ -212,6 +219,18 @@ export function buildTrack(def: TrackDef): Track {
     return lanes(p.s).every((l) => p.lateral < l.lo - margin || p.lateral > l.hi + margin);
   };
 
+  // Main-road zones with their lateral range resolved once (not an array per zone per call); rebuilt if def.zones is replaced.
+  let zoneSrc: TrackDef['zones'] | null = null, zoneList: { kind: ZoneKind; from: number; to: number; lo: number; hi: number }[] = [];
+  const mainZones = () => {
+    if (def.zones !== zoneSrc) {
+      zoneSrc = def.zones;
+      zoneList = (def.zones ?? []).map((z) => {
+        const [lo, hi] = z.lat ?? (z.kind === 'lava' ? [-wall - 1, wall + 1] : [-halfWidth, halfWidth]);
+        return { kind: z.kind, from: z.from, to: z.to, lo, hi };
+      });
+    }
+    return zoneList;
+  };
   function zoneAt(s: number, lateral: number, route = 0): ZoneKind | null {
     if (route > 0) {
       const b = branches[route - 1], at = b && branchAt(route - 1, s);
@@ -220,14 +239,13 @@ export function buildTrack(def: TrackDef): Track {
       for (const z of b.def.zones ?? []) if (u >= z.from && u <= z.to && Math.abs(lateral - at.o) <= b.def.width / 2) return z.kind;
       return null;
     }
-    const zs = def.zones;
     if (gapAt(s) && Math.abs(lateral) <= wall + 1) return 'lava';
-    if (!zs) return null;
+    const zs = mainZones();
+    if (!zs.length) return null;
     const f = frac(s);
     for (const z of zs) {
       const inS = z.from <= z.to ? f >= z.from && f <= z.to : f >= z.from || f <= z.to;
-      const [lo, hi] = z.lat ?? (z.kind === 'lava' ? [-wall - 1, wall + 1] : [-halfWidth, halfWidth]);
-      if (inS && lateral >= lo && lateral <= hi) return z.kind;
+      if (inS && lateral >= z.lo && lateral <= z.hi) return z.kind;
     }
     return null;
   }

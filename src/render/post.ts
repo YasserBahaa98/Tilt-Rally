@@ -193,6 +193,7 @@ export class Post {
     const sw = Math.max(1, Math.round(w * scale)), sh = Math.max(1, Math.round(h * scale));
     this.rt.setSize(sw, sh);
     if (this.quality === 'high') { this.aa.setSize(sw, sh); this.smaa.setSize(sw, sh); }
+    else { this.aa.setSize(1, 1); this.smaa.setSize(1, 1); } // stepped down to Low: free High's full-size SMAA images
     this.comp.m.uniforms.texel.value.set(1 / sw, 1 / sh);
     this.comp.m.uniforms.sharp.value = sharpness(scale);
     const d = this.quality === 'high' ? 2 : 4;
@@ -237,7 +238,8 @@ export class Post {
   /** Bloom, then composite to the screen with each view's speed effects. */
   end(views: { rect: Rect; speed: number }[], time: number) {
     const r = this.renderer;
-    const draw = (p: { scene: THREE.Scene }, target: THREE.WebGLRenderTarget | null) => { r.setRenderTarget(target); r.render(p.scene, this.cam); };
+    // No clear first: each pass's quad overwrites every pixel of its target (SMAA, which discards, keeps its own clears).
+    const draw = (p: { scene: THREE.Scene }, target: THREE.WebGLRenderTarget | null) => { r.setRenderTarget(target); r.autoClear = false; r.render(p.scene, this.cam); r.autoClear = true; };
     this.bright.m.uniforms.src.value = this.rt.texture;
     draw(this.bright, this.a);
     for (let i = 0; i < 2; i++) {

@@ -100,8 +100,12 @@ export function screechVoice(a: AudioEngine, pan: number): { set(on: boolean, ti
   g.gain.value = 0;
   src.connect(f); f.connect(g); g.connect(dest);
   src.start();
+  let was = NaN; // the last (on ? tier : -1); NaN: nothing set yet
   return {
     set(on, tier) {
+      const key = on ? tier : -1; // same target as last frame: a fresh setTargetAtTime would trace the same curve, so skip it
+      if (key === was) return;
+      was = key;
       const t = ctx.currentTime;
       g.gain.setTargetAtTime(on ? 0.06 : 0, t, on ? 0.03 : 0.08);
       f.frequency.setTargetAtTime(2000 + tier * 350, t, 0.05);
@@ -129,9 +133,12 @@ export function windVoice(a: AudioEngine, pan: number): { set(speed01: number, k
   g.gain.value = 0;
   src.connect(f); f.connect(g); g.connect(dest);
   src.start();
+  let wasGain = -1, wasFreq = -1;
   return {
     set(v, karts) {
       const t = ctx.currentTime, p = windParams(v, karts);
+      if (p.gain === wasGain && p.freq === wasFreq) return; // unchanged target (a parked or slow kart): skip the automation write
+      wasGain = p.gain; wasFreq = p.freq;
       g.gain.setTargetAtTime(p.gain, t, 0.15);
       f.frequency.setTargetAtTime(p.freq, t, 0.15);
     },
