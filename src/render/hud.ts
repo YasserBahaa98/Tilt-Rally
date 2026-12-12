@@ -154,7 +154,7 @@ export function mountHud(root: HTMLElement, track: Track) {
         // Minimap dots: everyone in their colour, you bigger and on top. 20 times a second is plenty.
         if (t % 3 === 0) race.racers.forEach((o, j) => {
           const [x, y] = map.project(o.k.x, o.k.z), dot = v.dots[j];
-          dot.style.transform = `translate(${x.toFixed(1)}%, ${y.toFixed(1)}%)`;
+          put(dot, 'transform', `translate(${x.toFixed(1)}%, ${y.toFixed(1)}%)`); // a kart standing still: no style write
           put(dot, 'class', j === i ? 'me' : '');
           put(dot, '--c', status[j]?.color ?? '#fff');
         });

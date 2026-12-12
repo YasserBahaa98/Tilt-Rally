@@ -61,9 +61,11 @@ test('boost flames: a one-pipe vehicle leaves no lit flame parked at the world o
   race.racers[0].k.boost = 1;
   for (let n = 0; n < 3; n++) { race.tick++; fx.update(race, [{ ...race.racers[0].k }], 1, 1 / 60, race.tick / 60, []); }
   const flames = scene.getObjectByName('boost-flames') as THREE.InstancedMesh, m = new THREE.Matrix4(), s = new THREE.Vector3();
-  flames.getMatrixAt(1, m); s.setFromMatrixScale(m);
-  assert.equal(s.length(), 0, 'the spare slot is hidden');
+  assert.equal(flames.count, 1, 'only the real pipe is drawn (no spare slot)');
   flames.getMatrixAt(0, m); s.setFromMatrixScale(m);
   assert.ok(s.length() > 0, 'the real pipe still flames');
+  race.racers[0].k.boost = 0; race.tick++; fx.update(race, [{ ...race.racers[0].k }], 1, 1 / 60, race.tick / 60, []);
+  assert.equal(flames.count, 0, 'no boost: no flames drawn');
+  assert.equal(flames.visible, false, 'and the empty mesh is skipped entirely');
 });
 
