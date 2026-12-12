@@ -2,7 +2,7 @@
 // distant hills); one-offs are merged meshes. Everything is seeded, so all views match.
 import * as THREE from 'three';
 import { makeRng } from '../../sim/rng.ts';
-import { branchMouth, type Sample, type Track } from '../../sim/track.ts';
+import { branchMouth, type Track } from '../../sim/track.ts';
 import { at, merge, paint, rbox, shade } from '../geo.ts';
 import { TOON, WORLD_TIME, outlineProp, toon, instancedMaterial } from '../style.ts';
 import { SEA_Y, type Ground } from './ground.ts';

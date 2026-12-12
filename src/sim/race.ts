@@ -142,7 +142,8 @@ export class Race {
       const prevS = k.s, prevSpeed = k.speed, prevCharge = k.driftCharge, wasDrifting = k.driftDir !== 0, prevBoost = k.boost;
       if (k.comet > 0) this.comet(n);
       else stepKart(k, input.trick === press ? input : { ...input, trick: press }, VEHICLES[r.vehicle], this.track);
-      if (wasDrifting && k.driftDir === 0 && k.boost > 0 && k.boost >= prevBoost) // >=: a release at the 2.5 s chain cap still counts this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
+      // >=: a release at the 2.5 s chain cap still counts.
+      if (wasDrifting && k.driftDir === 0 && k.boost > 0 && k.boost >= prevBoost) this.events.push({ t: 'boost', seat: r.seat, tier: driftTier(prevCharge) });
       if (k.trickLanded) this.events.push({ t: 'trick', seat: r.seat });
       if (k.walled && prevSpeed - k.speed > 2 && this.tick - r.wallAt > 20) { r.wallAt = this.tick; this.events.push({ t: 'wall', seat: r.seat }); }
 
