@@ -81,7 +81,7 @@ export function buildHazards(track: Track, group: THREE.Group) {
     root.add(mesh);
     group.add(root);
     // Where it crosses: a hatched strip across the road, and a beacon post on each side.
-    const s = h.at * track.length, p = track.at(s), heading = Math.atan2(p.tx, p.tz), hw = track.halfWidthAt(s), wall = track.wallAt(s);
+    const s = h.at * track.length, p = track.at(s), heading = Math.atan2(p.tx, p.tz), hw = track.halfWidthAt(s);
     const stripe = hatch(); // its own: the stripe count follows this crossing's width
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, h.wid * 2 + 1.5), new THREE.MeshBasicMaterial({ map: stripe, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     stripe.repeat.set(hw / 4, 1);

@@ -160,3 +160,13 @@ test('a Brick shoves a Zip: in a bump the Zip moves further', () => {
   (r as unknown as { bump(): void }).bump();
   assert.ok(Math.hypot(b.x - b0.x, b.z - b0.z) > 1.5 * Math.hypot(a.x - a0.x, a.z - a0.z));
 });
+
+test('a drift release announces its boost tier (sound, phone ping, flame, drift award)', () => {
+  const r = new Race(circleTrack(), two(), 1);
+  toGo(r);
+  const k = r.racers[0].k;
+  k.speed = 25; k.driftDir = 1; k.driftCharge = 99; // tier 3 charged
+  r.step(r.racers.map(() => ({ ...NEUTRAL, gas: true }))); // drift not held: released
+  const b = r.events.find((e) => e.t === 'boost');
+  assert.ok(b && b.t === 'boost' && b.seat === 1 && b.tier === 3, JSON.stringify(r.events));
+});

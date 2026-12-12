@@ -252,13 +252,6 @@ function click(what: string, d: DOMStringMap) {
   }
   else if (what === 'start') press(0, 'gas');
   else if (what === 'joinkeys' && !lobby.seats.some((s) => s.slot === 101)) { SFX.confirm(audio); act({ t: 'join', slot: 101 }); }
-  else if (mode === 'garage' && what === 'addcpu' && lobby.seats.length < 6) {
-    const taken = new Set(lobby.seats.map((s) => seatColor(s.slot, SLOT_COLORS)));
-    const open = [201, 202, 203, 204, 205, 206].filter((n) => !lobby.seats.some((s) => s.slot === n));
-    const free = open.find((n) => !taken.has(seatColor(n, SLOT_COLORS))) ?? open[0]; // a colour no one has yet
-    if (free) { SFX.confirm(audio); act({ t: 'join', slot: free }); act({ t: 'ready', slot: free }); }
-  }
-  else if (mode === 'garage' && what === 'dropcpu' && isDummy(slot)) { SFX.move(audio); act({ t: 'drop', slot }); }
   else if (mode === 'garage' && (what === 'prev' || what === 'next')) { press(slot, what); if (isDummy(slot)) act({ t: 'ready', slot }); } // a CPU stays ready
   else if (mode === 'garage' && what === 'assist') press(slot, 'drift');
   else if (mode === 'garage' && what === 'ready') press(slot, 'gas');

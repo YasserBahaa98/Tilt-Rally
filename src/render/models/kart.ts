@@ -24,7 +24,7 @@ export interface KartModel {
   exhausts: THREE.Vector3[];    // pipe ends, in kart space, for boost flames
 }
 
-const WHITE = 0xf4f1ea, DARK = 0x2a2b36, CHROME = 0xc9d0dc, TYRE = 0x26252e;
+const WHITE = 0xf4f1ea, DARK = 0x2a2b36, CHROME = 0xc9d0dc;
 
 interface Spec {
   front: { r: number; w: number; x: number; z: number };

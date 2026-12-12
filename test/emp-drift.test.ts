@@ -1,8 +1,7 @@
 // Quick spec design/quick-specs/emp-and-drift-control-tweak-2026-12-09.md: a steadier drift (the EMP half went with the EMP, 2026-12-11).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DT, NEUTRAL, spawnKart, stepKart, type Input } from '../src/sim/kart.ts';
-import { COUNTDOWN, Race } from '../src/sim/race.ts';
+import { DT, NEUTRAL, spawnKart, stepKart } from '../src/sim/kart.ts';
 import { VEHICLES } from '../src/sim/vehicles.ts';
 import { straightTrack } from './helpers.ts';
 

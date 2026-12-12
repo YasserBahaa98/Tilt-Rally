@@ -2,7 +2,7 @@
 // and the giant glass globe the whole course sits inside.
 import * as THREE from 'three';
 import type { Track } from '../../sim/track.ts';
-import { at, merge, paint, rbox } from '../geo.ts';
+import { merge, paint, rbox } from '../geo.ts';
 import { TOON, WORLD_TIME, outlineProp } from '../style.ts';
 import type { Ground } from './ground.ts';
 import { paintBy, propKit, rockGeo } from './props.ts';
