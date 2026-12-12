@@ -9,8 +9,7 @@ import { knob } from '../knobs.ts';
 import { LOOK, WORLD_TIME, paintSky } from '../style.ts';
 import { AO, bakeWorld } from './ao.ts';
 import { buildCapsules } from './capsules.ts';
-import { buildFinale } from './finale.ts';
-import { SEA_Y, buildGround } from './ground.ts';
+import { buildGround } from './ground.ts';
 import { buildHazards } from './hazards.ts';
 import { buildCityProps } from './props-city.ts';
 import { buildGearProps } from './props-gear.ts';
@@ -48,7 +47,6 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
   const aoMs = performance.now() - t0;
   const capsules = buildCapsules(root);
   const hazards = buildHazards(track, root);
-  const drops = buildFinale(track, root, theme.id, quality, SEA_Y); // final-lap sky drops
   root.add(sky.group, ground.group, props.group);
   scene.add(root);
   // High: the sun casts hard toon shadows from props and hazards (karts are set in main) onto the ground. Low: none.
@@ -71,7 +69,6 @@ export function buildWorld(track: Track, scene: THREE.Scene, quality: 'low' | 'h
       props.update(time);
       capsules.update(race, time);
       hazards.update(race, time);
-      drops.update(race);
     },
     /** Once per frame, before the views: redraw sun shadows where these cameras look (High). */
     shadowFrame(cameras: THREE.Camera[]) { shadows?.frame(cameras); },
