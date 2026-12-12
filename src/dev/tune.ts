@@ -10,7 +10,7 @@ export function mountTune(renderer: THREE.WebGLRenderer) {
   for (const k of KNOBS) {
     let f = folders.get(k.folder);
     if (!f) { f = gui.addFolder(k.folder); folders.set(k.folder, f); }
-    (k.color ? f.addColor(k.obj as Record<string, unknown>, k.key) : f.add(k.obj as Record<string, unknown>, k.key, k.min, k.max, k.step)).name(k.name).listen();
+    f.add(k.obj as Record<string, unknown>, k.key, k.min, k.max, k.step).name(k.name).listen();
   }
 
   const info = { ms: 0, fps: 0, calls: 0, triangles: 0, programs: 0, textures: 0 };

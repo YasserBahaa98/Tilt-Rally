@@ -6,7 +6,6 @@ import { TOON, outlineProp, toon } from '../style.ts';
 import type { SkyTheme } from './theme.ts';
 
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
-export const HORIZON = 0xd2efff;
 
 function dome(t: SkyTheme): THREE.Mesh {
   const c = (n: number) => new THREE.Color(n);
