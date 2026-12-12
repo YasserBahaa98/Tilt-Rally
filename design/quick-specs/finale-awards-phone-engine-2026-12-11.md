@@ -63,3 +63,5 @@ its line is hit by some and missed by others (CPU karts, which never dodge, are 
 test: test/drops.test.ts.
 
 Revision 3 (owner playtest, 2026-12-12): the drops were a bit too accurate to where the kart would be, so the landing spot is more random: `DROP_SPREAD` 8 -> 16 m (before or past the predicted spot) and `DROP_SIDE` 4 -> 6 m (either side of its line), in `src/sim/drops.ts`. Measured with 6 autopilot CPU karts that never dodge, 30 s of final lap, seed 7 (hits / drops landed): Clockwork Coast 22/57 -> 8/57, Battery Boulevard 20/57 -> 10/57, Snowglobe Summit 17/57 -> 8/57, Gearworks Volcano 9/56 -> 5/55, so about 9-18% now hit, down from 16-39%.
+
+**Revision 4 (owner, 2026-12-12):** sky drops removed entirely ("remove the canon shots in the last laps feature entirely", the game runs slow on a laptop even on Low). src/sim/drops.ts, src/render/world/finale.ts and their test are gone; the final lap keeps its banner, music speed-up and stronger colours.
