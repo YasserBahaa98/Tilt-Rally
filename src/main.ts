@@ -50,7 +50,8 @@ const remote = new ThreeRemote({
 // Phone sound, per player (Settings). On unless that player turned it off; kept between visits.
 const phoneSound: boolean[] = (() => { try { const v = JSON.parse(localStorage.getItem('tilt.phoneSound') ?? '[]'); return Array.from({ length: 6 }, (_, i) => v[i] !== false); } catch { return Array(6).fill(true); } })();
 
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+// No depth buffer on the canvas: every view draws into Post's own target, the canvas only gets the full-screen composite.
+const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, powerPreference: 'high-performance' });
 renderer.setScissorTest(true);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.BasicShadowMap; // one sample: a hard cartoon edge, and the cheapest; only High's sun casts (world/shadows.ts); with no casting light, Low's shaders are unchanged
