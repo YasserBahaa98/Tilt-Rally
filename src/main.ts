@@ -38,6 +38,7 @@ import { FINAL_LAP_RATE, Music, musicFor } from './audio/music.ts';
 import { makeRaceAudio } from './audio/race-audio.ts';
 import { SFX } from './audio/sfx.ts';
 import { LAYOUT, makePhoneAudio } from './phone.ts';
+import { RecenterWatch, asAutoLevel, levelOf, verdictText } from './level.ts';
 
 const params = new URLSearchParams(location.search);
 const ui = document.getElementById('ui')!;
@@ -149,7 +150,28 @@ const dummies = Math.min(6 - keySeats, Number(params.get('dummies') ?? 0)); // d
 for (let i = 0; i < dummies; i++) { act({ t: 'join', slot: 201 + i }); act({ t: 'ready', slot: 201 + i }); }
 const joinedAt = new Map<number, number>();
 remote.onjoin = (p) => { joinedAt.set(p.slot, performance.now()); act({ t: 'join', slot: p.slot }); };
-remote.onleave = (p) => act({ t: 'leave', slot: p.slot });
+remote.onleave = (p) => { recenters.delete(p.slot); act({ t: 'leave', slot: p.slot }); };
+
+// ---- Recenter feedback (level.ts): every phone's gauge in the garage, and on each tap of Recenter a chime
+// and buzz on the phone when it was held level, a warning when tilted, and a callout in that player's view. ----
+const recenters = new Map<number, RecenterWatch>();
+/** Steering opt-in (Settings): 'auto' steers from true level, so Recenter doesn't need the phone held level. Off by default. */
+let autoLevel = (() => { try { return localStorage.getItem('tilt.steer') === 'auto'; } catch { return false; } })();
+function checkRecenters() {
+  for (const p of remote.players) {
+    if (!p?.connected) continue;
+    let w = recenters.get(p.slot);
+    const first = !w;
+    if (!w) recenters.set(p.slot, (w = new RecenterWatch()));
+    const raw = levelOf(p.quaternion, p.up), info = autoLevel ? asAutoLevel(raw) : raw;
+    garageView?.level(p.slot, info);
+    if (!w.feed(p.quaternion, p.up) || first) continue; // the first zeroing on joining is shown on the gauge only
+    garageView?.recentered(p.slot);
+    if (phoneOwns(p.slot)) remote.sfx(p.slot, info.verdict === 'tilted' || info.verdict === 'flat' ? 'warn' : 'buzz-center');
+    const i = race?.racers.findIndex((r) => r.seat === p.slot) ?? -1;
+    if (i >= 0) { const t = verdictText(info); hud?.callout(i, t.big, t.color); if (info.verdict !== 'level') hud?.note(i, t.small, 4000); }
+  }
+}
 
 // ---- Screens ----
 let mode: Screen = 'title';
@@ -235,20 +257,26 @@ function setQuality(p: QualityPref) {
   try { localStorage.setItem('tilt.quality', p); } catch { /* private mode: just for this visit */ }
   governor = makeGovernor(p);
   applyStep(STEPS[governor.step]);
-  settingsView?.render(p, phoneSound);
+  settingsView?.render(p, phoneSound, autoLevel);
 }
 function click(what: string, d: DOMStringMap) {
   const slot = Number(d.slot), picker = chooser(lobby.seats);
   if (what === 'settings') {
     SFX.move(audio);
-    if (settingsView) { settingsView.destroy(); settingsView = null; } else { settingsView = mountSettings(ui, SLOT_COLORS); settingsView.render(qualityPref, phoneSound); }
+    if (settingsView) { settingsView.destroy(); settingsView = null; } else { settingsView = mountSettings(ui, SLOT_COLORS); settingsView.render(qualityPref, phoneSound, autoLevel); }
   } else if (what === 'quality') { SFX.confirm(audio); setQuality(d.v as QualityPref); }
   else if (what === 'phonesound' && slot >= 1 && slot <= 6) {
     SFX.move(audio);
     phoneSound[slot - 1] = !phoneSound[slot - 1];
     try { localStorage.setItem('tilt.phoneSound', JSON.stringify(phoneSound)); } catch { /* just for this visit */ }
     if (!phoneSound[slot - 1]) remote.hum(slot, 0, 0);
-    settingsView?.render(qualityPref, phoneSound);
+    settingsView?.render(qualityPref, phoneSound, autoLevel);
+  }
+  else if (what === 'steer') {
+    SFX.move(audio);
+    autoLevel = d.v === 'auto';
+    try { localStorage.setItem('tilt.steer', autoLevel ? 'auto' : 'classic'); } catch { /* just for this visit */ }
+    settingsView?.render(qualityPref, phoneSound, autoLevel);
   }
   else if (what === 'start') press(0, 'gas');
   else if (what === 'joinkeys' && !lobby.seats.some((s) => s.slot === 101)) { SFX.confirm(audio); act({ t: 'join', slot: 101 }); }
@@ -448,7 +476,7 @@ function toResults() {
 
 function readInputs(r: Race): Input[] {
   return r.racers.map((x, i) => {
-    const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track, VEHICLES[x.vehicle], branchPick(x.seat, x.lap)) : fromPlayer(player(x.seat));
+    const raw = isKeys(x.seat) ? fromKeys(keys, x.seat - 101) : isDummy(x.seat) ? autopilot(x.k, r.track, VEHICLES[x.vehicle], branchPick(x.seat, x.lap)) : fromPlayer(player(x.seat), autoLevel);
     const input = { ...raw, steer: filters[i].next(raw.steer) };
     return assisted[i] ? applyAssist(input, x.k, r.track, VEHICLES[x.vehicle]) : input;
   });
@@ -526,6 +554,9 @@ function frame(now: number) {
   if (mode === 'garage') {
     act({ t: 'tick', now });
     garageView?.render(lobby, now);
+  }
+  checkRecenters();
+  if (mode === 'garage') {
     if (lobby.startAt !== null && now >= lobby.startAt) { SFX.confirm(audio); go('tracks'); }
   }
   if (mode === 'tracks') {

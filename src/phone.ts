@@ -23,7 +23,7 @@ export const LAYOUT: Layout = {
     { b: 'camera', label: 'Camera', x: 50.5, y: 64, w: 12.5, h: 16, color: '#444444' },
   ],
   // Voiced for phone speakers: everything between 300 Hz and 5 kHz (they roll off below), and never more than 0.8 at
-  // once (nothing on the phone limits the sum, so more would clip). 23 of the 24 sounds a layout may carry.
+  // once (nothing on the phone limits the sum, so more would clip). All 24 sounds a layout may carry.
   sounds: {
     go: bell(1047, 300, 0.5),
     pickup: [{ wave: 'sine', f0: 660, f1: 1320, ms: 90, gain: 0.3 }, { wave: 'sine', f0: 990, f1: 1980, ms: 110, gain: 0.25, delay: 70 }],
@@ -49,6 +49,8 @@ export const LAYOUT: Layout = {
     block: [{ wave: 'triangle', f0: 2600, f1: 2000, ms: 200, gain: 0.25 }, { wave: 'triangle', f0: 3100, f1: 2400, ms: 250, gain: 0.2, delay: 30 }, { wave: 'noise', f0: 4000, f1: 2000, ms: 200, gain: 0.2 }],
     confirm: [{ wave: 'triangle', f0: 990, f1: 990, ms: 80, gain: 0.3 }, { wave: 'triangle', f0: 1480, f1: 1480, ms: 160, gain: 0.3, delay: 70 }],
     pass: [{ wave: 'sine', f0: 880, f1: 1320, ms: 140, gain: 0.3 }],
+    // Recenter held level: a quick click-into-place. A buzz* name also buzzes the phone (Wii-Phone). Held tilted plays 'warn'.
+    'buzz-center': [{ wave: 'triangle', f0: 1568, f1: 1568, ms: 50, gain: 0.3 }, ...bell(2093, 180, 0.4, 55)],
   },
 };
 

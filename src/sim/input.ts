@@ -2,16 +2,17 @@
 import type { Player } from 'remote-three';
 import { DRIFT_UNDERSTEER, DT, GRIP_TURN, LOST, NEUTRAL, SPEED_UNDERSTEER, type Input, type KartState } from './kart.ts';
 import { VEHICLES, type VehicleStats } from './vehicles.ts';
+import { autoLevelSteer } from '../level.ts';
 import type { Track } from './track.ts';
 
 export { NEUTRAL, type Input } from './kart.ts';
 
 /** A phone that has dropped gives neutral input, so its kart coasts to a stop. Gas is held by its own thumb
  *  (the layout lets you press Item or Drift without letting go). A flick of the phone is a jump trick in
- *  the air, and fires the item on the ground (the Race decides which). */
-export function fromPlayer(p: Player | undefined): Input {
+ *  the air, and fires the item on the ground (the Race decides which). autoLevel: steer from true level (Settings opt-in). */
+export function fromPlayer(p: Player | undefined, autoLevel = false): Input {
   if (!p?.connected) return LOST;
-  return { steer: p.steer, gas: p.gas, brake: p.brake, drift: p.drift, item: p.item, back: p.action, trick: p.flick };
+  return { steer: autoLevel ? autoLevelSteer(p.quaternion, p.up, p.steer) : p.steer, gas: p.gas, brake: p.brake, drift: p.drift, item: p.item, back: p.action, trick: p.flick };
 }
 
 const DEADZONE = 0.04;

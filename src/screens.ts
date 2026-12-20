@@ -10,6 +10,7 @@ import type { Award } from './awards.ts';
 import { CUP_POINTS, type Totals } from './cup.ts';
 import { buildTrack, type TrackDef } from './sim/track.ts';
 import { courseSvg } from './render/minimap.ts';
+import { verdictText, type LevelInfo } from './level.ts';
 
 const maps = new Map<string, string>();
 /** A course's drawing (cached: building the track takes a few ms). */
@@ -80,6 +81,7 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
   root.append(box);
   let shown: Lobby | null = null, goText = '';
   const stages = new Map<number, HTMLElement>();
+  const levels = new Map<number, { box: HTMLElement; zero: HTMLElement; needle: HTMLElement; txt: HTMLElement; shown: string }>();
   return {
     /** Cheap to call every frame: rebuilds the cards only when the lobby object changed. */
     render(l: Lobby, now: number) {
@@ -88,6 +90,7 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
       if (l === shown) return;
       shown = l;
       stages.clear();
+      levels.clear();
       // The seats in, plus one card to join: up to 4 sit in one tall row (big turntables), 5-6 in a 3 x 2 grid.
       const cards = Math.min(maxSeats, l.seats.length + 1);
       grid.style.gridTemplateColumns = `repeat(${cards <= 4 ? cards : 3}, 1fr)`;
@@ -109,7 +112,16 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
         const info = el('div', 'info');
         const name = el('div', 'name chunky');
         name.append(btn('b', 'arrow', '◀', 'prev', { slot: s.slot }), el('span', '', v.name), btn('b', 'arrow', '▶', 'next', { slot: s.slot }));
-        info.append(name,
+        // Phones: a live level gauge, so a recenter held tilted shows at a glance (see level.ts).
+        let gauge: HTMLElement | '' = '';
+        if (s.slot <= 6 && s.connected) {
+          gauge = el('div', 'level');
+          const scale = el('div', 'scale'), zero = el('i', 'zero'), needle = el('i', 'needle'), txt = el('div', 'txt', 'Hold the phone level, tap Recenter');
+          scale.append(el('i', 'true'), zero, needle);
+          gauge.append(scale, txt);
+          levels.set(s.slot, { box: gauge, zero, needle, txt, shown: '' });
+        }
+        info.append(gauge, name,
           bar('Speed', statBars(v).speed), bar('Accel', statBars(v).accel), bar('Handling', statBars(v).handling), bar('Weight', statBars(v).weight),
           s.slot >= 201 ? el('div', 'state ready chunky', 'READY!') // a CPU (the ?dummies= dev link) is always ready
           : !s.connected ? el('div', 'state chunky', 'reconnecting…')
@@ -122,6 +134,21 @@ export function mountGarage(root: HTMLElement, qr: HTMLElement, colors: string[]
         return card;
       }));
     },
+    /** Move one phone's level gauge (cheap: call every frame). The white notch is true level, the needle the phone
+     *  now, the diamond "straight ahead" (where the phone was when it last recentered). */
+    level(slot: number, info: LevelInfo) {
+      const g = levels.get(slot);
+      if (!g) return;
+      const at = (deg: number) => `${50 + Math.max(-1, Math.min(1, deg / 45)) * 50}%`;
+      const known = info.verdict !== 'unknown';
+      g.needle.style.left = known ? at(info.now) : '50%';
+      g.zero.style.left = known ? at(info.zero) : '50%';
+      const t = verdictText(info);
+      const text = info.verdict === 'level' ? '✓ Centered. Tap Recenter any time' : info.verdict === 'unknown' ? 'Hold level when you tap Recenter' : `${t.big}. ${t.small}`;
+      if (text !== g.shown) { g.txt.textContent = g.shown = text; for (const v of ['level', 'tilted', 'flat', 'unknown']) g.box.classList.toggle('v-' + v, v === info.verdict); }
+    },
+    /** A recenter just landed on this phone: pulse its gauge. */
+    recentered(slot: number) { const g = levels.get(slot); if (g) { g.box.classList.remove('pulse'); void g.box.offsetWidth; g.box.classList.add('pulse'); } },
     /** The turntable boxes, by seat slot (main draws each seat's kart into its box). */
     stages: () => stages,
     destroy: () => box.remove(),
@@ -236,16 +263,19 @@ export type QualityPref = 'high' | 'low';
 export function mountSettings(root: HTMLElement, colors: readonly string[]) {
   const box = el('div', 'screen settings');
   const panel = el('div', 'panel');
-  const quality = el('div', 'opts'), sound = el('div', 'opts');
+  const quality = el('div', 'opts'), sound = el('div', 'opts'), steer = el('div', 'opts');
   panel.append(el('h2', 'title chunky', 'SETTINGS'), el('h3', 'label', 'Graphics quality'), quality,
     el('p', 'note', 'Stays as you set it. High looks best; pick Low if races stutter (with 5–6 players on a slower PC).'),
     el('h3', 'label', 'Sound on each phone'), sound,
     el('p', 'note', 'Your own hits, sparks, boosts and laps play on your phone. On iPhone, flip the silent switch off and turn the volume up.'),
+    el('h3', 'label', 'Phone steering'), steer,
+    el('p', 'note', 'Classic: straight ahead is however the phone was held when you tapped Recenter. Auto-level (to try): straight ahead is always level, so Recenter needs no care.'),
     btn('button', 'race chunky', 'Done', 'settings'));
   box.append(panel);
   root.append(box);
   return {
-    render(q: QualityPref, phone: readonly boolean[]) {
+    render(q: QualityPref, phone: readonly boolean[], autoLevel = false) {
+      steer.replaceChildren(btn('button', 'opt' + (autoLevel ? '' : ' on'), 'Classic', 'steer', { v: 'classic' }), btn('button', 'opt' + (autoLevel ? ' on' : ''), 'Auto-level', 'steer', { v: 'auto' }));
       quality.replaceChildren(...(['high', 'low'] as const).map((v) => btn('button', 'opt' + (v === q ? ' on' : ''), v[0].toUpperCase() + v.slice(1), 'quality', { v })));
       sound.replaceChildren(...phone.map((on, i) => {
         const b = btn('button', 'opt' + (on ? ' on' : ''), `P${i + 1} ${on ? 'On' : 'Off'}`, 'phonesound', { slot: String(i + 1) });
