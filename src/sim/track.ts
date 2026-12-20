@@ -6,6 +6,8 @@ export interface TrackDef {
   id: string;
   name: string;
   laps: number;
+  /** A sprint: the race is one run that ends here (lap fraction) instead of at the start line. Laps are ignored. */
+  finish?: number;
   points: [x: number, y: number, z: number][]; // closed loop of control points, metres, y = height
   width: number; // road width
   shoulder: number; // drivable off-road strip beyond each road edge, before the wall

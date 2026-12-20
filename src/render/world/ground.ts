@@ -349,6 +349,9 @@ export function buildGround(track: Track, theme: GroundTheme, kerb: [string, str
   }
   const cols = 10, cw = (2 * hw) / cols;
   for (let r = 0; r < 3; r++) for (let k = 0; k < cols; k++) quad(r * 1.0, r * 1.0 + 1.0, -hw + k * cw, -hw + (k + 1) * cw, (r + k) % 2 ? 0x1d1b2e : 0xffffff);
+  // A sprint's finish line: the same checkers where the run ends.
+  const fin = track.def.finish !== undefined ? track.def.finish * track.length : null;
+  if (fin !== null) for (let r = 0; r < 3; r++) for (let k = 0; k < cols; k++) quad(fin + r, fin + r + 1, -hw + k * cw, -hw + (k + 1) * cw, (r + k) % 2 ? 0x1d1b2e : 0xffffff);
   const pg = new THREE.BufferGeometry();
   pg.setAttribute('position', new THREE.Float32BufferAttribute(paintPos, 3));
   pg.setAttribute('color', new THREE.Float32BufferAttribute(paintCol, 3));

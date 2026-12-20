@@ -9,7 +9,7 @@ import { COURSES } from '../src/tracks/index.ts';
 import { VEHICLES } from '../src/sim/vehicles.ts';
 
 const v = VEHICLES.buggy;
-const courses = COURSES.map((c) => ({ id: c.id, def: c.def!, t: buildTrack(c.def!) }));
+const courses = COURSES.filter((c) => c.def?.finish === undefined).map((c) => ({ id: c.id, def: c.def!, t: buildTrack(c.def!) })); // the lap courses: the Drag Strip has no branches, narrows or hazards on purpose
 const ALL = 0xff;
 
 /** The straight test loop with one branch on the right from s 200 to 600. */

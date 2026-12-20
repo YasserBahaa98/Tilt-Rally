@@ -3,7 +3,7 @@
 import type { Screen } from '../menu.ts';
 import type { AudioEngine } from './engine.ts';
 
-const RACE_FILES: Record<string, string> = { coast: 'clockwork-coast', battery: 'battery-boulevard', snowglobe: 'snowglobe-summit', gearworks: 'gearworks-volcano' };
+const RACE_FILES: Record<string, string> = { coast: 'clockwork-coast', battery: 'battery-boulevard', snowglobe: 'snowglobe-summit', gearworks: 'gearworks-volcano', dragstrip: 'battery-boulevard' };
 export const FINAL_LAP_RATE = 1.06;
 const FADE = 1.2, RETRY_MS = 30_000;
 

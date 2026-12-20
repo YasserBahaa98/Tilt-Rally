@@ -6,7 +6,7 @@ import { buildTrack } from '../src/sim/track.ts';
 import { VEHICLES, type VehicleId } from '../src/sim/vehicles.ts';
 import { COURSES } from '../src/tracks/index.ts';
 
-for (const c of COURSES) {
+for (const c of COURSES.filter((x) => x.def?.finish === undefined)) { // laps courses (a sprint has its own test)
   test(`${c.name}: a 0.8–1.3 km loop that never comes close to itself`, () => {
     const t = buildTrack(c.def!), s = t.samples, n = s.length;
     assert.ok(t.length > 750 && t.length < 1300, `length ${t.length}`);
