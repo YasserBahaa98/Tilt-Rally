@@ -22,9 +22,9 @@ test('the minimap and course drawing show each branch, inside the frame', async 
   const { courseSvg } = await import('../src/render/minimap.ts');
   for (const c of COURSES) {
     const t = buildTrack(c.def!), m = minimapPath(t, 100, 6);
-    const nums = m.routes.match(/-?\d+(\.\d+)?/g)!.map(Number);
-    assert.equal(m.routes.split('M').length - 1, c.def!.branches!.length);
+    const nums = (m.routes.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+    assert.equal(m.routes.split('M').length - 1, c.def!.branches?.length ?? 0);
     assert.ok(nums.every((n) => n >= 0 && n <= 100), c.id);
-    assert.ok(courseSvg(t, 200).includes('road alt'), c.id);
+    if (c.def!.branches?.length) assert.ok(courseSvg(t, 200).includes('road alt'), c.id);
   }
 });

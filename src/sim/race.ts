@@ -92,7 +92,7 @@ export class Race {
 
   constructor(track: Track, entries: Entry[], seed: number, laps = track.def.laps) {
     this.track = track;
-    this.laps = laps;
+    this.laps = track.def.finish !== undefined ? 1 : laps; // a sprint is one run
     this.rng = makeRng(seed);
     this.boxes = placeBoxes(track);
     // Grid: two columns 3 m apart, rows 6 m apart, behind the line.
@@ -121,7 +121,7 @@ export class Race {
       }
       return;
     }
-    const L = this.track.length;
+    const L = this.track.length, finishAt = this.track.def.finish !== undefined ? this.track.def.finish * L : null;
 
     this.racers.forEach((r, n) => {
       const k = r.k;
@@ -153,17 +153,11 @@ export class Race {
       const moved = k.s - prevS;
       if (moved < -L / 2) {
         r.lap++;
-        if (r.lap > 0) this.events.push({ t: 'lap', seat: r.seat, lap: r.lap });
-        if (r.lap === this.laps && r.finish === null) {
-          r.finish = this.tick;
-          if (this.finished === 1 && this.firstFinish !== null && this.tick - this.firstFinish <= PHOTO_TICKS) {
-            const first = this.racers.find((x) => x.finish === this.firstFinish && x !== r)!;
-            this.photo = { seats: [first.seat, r.seat], ticks: [this.firstFinish, this.tick] };
-          }
-          this.firstFinish ??= this.tick;
-          this.events.push({ t: 'finish', seat: r.seat, place: ++this.finished });
-        }
+        if (r.lap > 0 && finishAt === null) this.events.push({ t: 'lap', seat: r.seat, lap: r.lap }); // a sprint has no laps to call
+        if (r.lap === this.laps && r.finish === null && finishAt === null) this.cross(r);
       } else if (moved > L / 2) r.lap--;
+      // A sprint ends at its finish line, on the first (only) lap.
+      if (finishAt !== null && r.finish === null && r.lap === 0 && prevS < finishAt && k.s >= finishAt && moved > 0 && moved < L / 2) this.cross(r);
     });
 
     this.slipstreams();
@@ -316,6 +310,16 @@ export class Race {
     return best;
   }
 
+  /** r crosses the finish line now: its finish tick, a photo finish if it was close behind the winner, and the event. */
+  private cross(r: Racer) {
+    r.finish = this.tick;
+    if (this.finished === 1 && this.firstFinish !== null && this.tick - this.firstFinish <= PHOTO_TICKS) {
+      const first = this.racers.find((x) => x.finish === this.firstFinish && x !== r)!;
+      this.photo = { seats: [first.seat, r.seat], ticks: [this.firstFinish, this.tick] };
+    }
+    this.firstFinish ??= this.tick;
+    this.events.push({ t: 'finish', seat: r.seat, place: ++this.finished });
+  }
   /** The nearest kart ahead of me that's still racing (index), or -1. Finished karts on their lap of honour don't count. */
   private ahead(me: Racer): number {
     let best = -1;

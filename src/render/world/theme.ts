@@ -61,3 +61,5 @@ export const THEMES: Record<string, Theme> = {
     kerb: ['#ffc61a', '#1d1b2e'],
   },
 };
+/** The Drag Strip runs through Battery Boulevard's neon city at night (same look, same city props). */
+THEMES.dragstrip = THEMES.battery;

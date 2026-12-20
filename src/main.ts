@@ -31,7 +31,7 @@ import { speedAmount } from './render/speed.ts';
 import { LOOK } from './render/style.ts';
 import { castsShadow, makeCaster } from './render/world/shadows.ts';
 import { buildWorld } from './render/world/index.ts';
-import { COURSES, openCourses } from './tracks/index.ts';
+import { COURSES, CUP_COURSES, openCourses } from './tracks/index.ts';
 import { makeStats } from './stats.ts';
 import { AudioEngine, mixLevels } from './audio/engine.ts';
 import { FINAL_LAP_RATE, Music, musicFor } from './audio/music.ts';
@@ -244,7 +244,7 @@ function press(slot: number, b: Button | 'next' | 'prev') {
     else if (b === 'brake') { SFX.back(audio); toGarage(); }
   } else if (mode === 'results' && b === 'gas' && since > 3000) {
     SFX.confirm(audio);
-    if (cup && cup.course < COURSES.length - 1 && lobby.seats.some((s) => s.connected)) { cup.course++; setCourse(cup.course); startRace(); } // on to the next course of the cup
+    if (cup && cup.course < CUP_COURSES.length - 1 && lobby.seats.some((s) => s.connected)) { cup.course++; setCourse(CUP_COURSES[cup.course]); startRace(); } // on to the next course of the cup
     else { cup = null; toGarage(); }
   }
 }
@@ -330,7 +330,7 @@ const menuOpen = () => [...openCourses(), true];
 function startPick() {
   courseAt = 0;
   setCourse(menu.track);
-  if (menu.track === COURSES.length) { cup = { course: 0, totals: {}, last: [], vehicles: new Map(), tally: new Map() }; setCourse(0); }
+  if (menu.track === COURSES.length) { cup = { course: 0, totals: {}, last: [], vehicles: new Map(), tally: new Map() }; setCourse(CUP_COURSES[0]); }
   startRace();
 }
 
@@ -453,8 +453,8 @@ function toResults() {
     for (const r of finalStandings) cup.vehicles.set(r.seat, r.vehicle); // the podium shows what they last raced
     cup.totals = addRace(cup.totals, cup.last);
     cupTally?.end(cup.last); cupTally = null;
-    const final = cup.course === COURSES.length - 1, order = cupOrder(cup.totals, cup.last);
-    cupView = { race: cup.course + 1, of: COURSES.length, totals: cup.totals, order, final, awards: final ? giveAwards(cup.tally, order) : undefined };
+    const final = cup.course === CUP_COURSES.length - 1, order = cupOrder(cup.totals, cup.last);
+    cupView = { race: cup.course + 1, of: CUP_COURSES.length, totals: cup.totals, order, final, awards: final ? giveAwards(cup.tally, order) : undefined };
     if (final) top = order.slice(0, 3).map((seat) => ({ seat, vehicle: cup!.vehicles.get(seat) ?? vehicles.get(seat) ?? 'buggy' }));
   }
   endRace();

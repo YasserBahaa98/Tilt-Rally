@@ -4,7 +4,7 @@ import { LAP_CHOICES, type Menu } from './menu.ts';
 import type { Lobby } from './lobby.ts';
 import { COUNTDOWN, type Racer } from './sim/race.ts';
 import { VEHICLES, statBars } from './sim/vehicles.ts';
-import { COURSES } from './tracks/index.ts';
+import { COURSES, CUP_COURSES } from './tracks/index.ts';
 import { fmtTime } from './render/hud.ts';
 import type { Award } from './awards.ts';
 import { CUP_POINTS, type Totals } from './cup.ts';
@@ -180,12 +180,14 @@ export function mountTracks(root: HTMLElement) {
       who.style.color = picker?.color ?? '#fff';
       name.textContent = isCup ? 'Grand Cup' : c.name;
       blurb.textContent = isCup ? 'All four courses in a row. Points for every finish, and a podium at the end.' : c.blurb;
-      const total = COURSES.reduce((sum, x) => sum + (x.def ? lengthOf(x.def.points) : 0), 0);
-      const rows = isCup ? [['Courses', String(COURSES.length)], ['Length', `${(total / 1000).toFixed(1)} km`], ['Points', CUP_POINTS.slice(0, 3).join('-') + '…']]
-        : [['Length', c.def ? `${Math.round(lengthOf(c.def.points))} m` : '—'], ['Jumps', String(c.jumps)], ['Tricky', '★'.repeat(c.trick) + '☆'.repeat(5 - c.trick)]];
+      const cupDefs = CUP_COURSES.map((i) => COURSES[i].def!), total = cupDefs.reduce((sum, d) => sum + lengthOf(d.points), 0);
+      const sprint = !isCup && c.def?.finish !== undefined, run = sprint ? Math.round((buildTrack(c.def!).length * c.def!.finish!) / 10) * 10 : 0; // a sprint: start to finish line
+      const rows = isCup ? [['Courses', String(cupDefs.length)], ['Length', `${(total / 1000).toFixed(1)} km`], ['Points', CUP_POINTS.slice(0, 3).join('-') + '…']]
+        : [['Length', c.def ? `${sprint ? run : Math.round(lengthOf(c.def.points))} m` : '—'], ['Jumps', String(c.jumps)], ['Tricky', '★'.repeat(c.trick) + '☆'.repeat(5 - c.trick)]];
       stats.replaceChildren(...rows.map(([k, v]) => { const d = el('div', ''); d.append(el('span', '', k), el('b', '', v)); return d; }));
-      laps.replaceChildren(el('span', '', 'LAPS'), ...LAP_CHOICES.map((n) => btn('b', n === m.laps ? 'on' : '', String(n), 'laps', { n })));
-      map.innerHTML = isCup ? COURSES.filter((x) => x.def).map((x) => courseMap(x.def!, 'mini')).join('') : c.def ? courseMap(c.def, 'big') : '';
+      if (sprint) laps.replaceChildren(el('span', '', 'ONE RUN'), el('b', 'on wide', 'SPRINT')); // no laps to pick: start to finish, once
+      else laps.replaceChildren(el('span', '', 'LAPS'), ...LAP_CHOICES.map((n) => btn('b', n === m.laps ? 'on' : '', String(n), 'laps', { n })));
+      map.innerHTML = isCup ? cupDefs.map((d) => courseMap(d, 'mini')).join('') : c.def ? courseMap(c.def, 'big') : '';
       map.classList.toggle('cup', isCup);
       row.replaceChildren(...COURSES.map((x, i) => {
         const card = btn('div', 'course' + (i === m.track ? ' on' : '') + (x.def ? '' : ' soon'), '', 'pick', { i });

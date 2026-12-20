@@ -404,19 +404,22 @@ export function propKit(track: Track, ground: Ground, quality: Q, group: THREE.G
     forkSigns(c);
     narrowSigns();
     rhythm(c);
-    const st = track.at(1.5), span = 2 * (wall + 1.6);
-    const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
-    outlineProp(a, 0.08);
-    a.position.set(st.x, st.y, st.z);
-    a.rotation.y = Math.atan2(st.tx, st.tz);
-    const signMat = new THREE.MeshBasicMaterial({ map: signTexture(c) });
-    for (const side of [-1, 1]) {
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.85, span * 0.85 / 8), signMat);
-      sign.position.set(0, 9.2, side * 0.72);
-      if (side < 0) sign.rotation.y = Math.PI;
-      a.add(sign);
+    const span = 2 * (wall + 1.6), signMat = new THREE.MeshBasicMaterial({ map: signTexture(c) });
+    // Over the start line, and over a sprint's finish line too.
+    for (const s of track.def.finish !== undefined ? [1.5, track.def.finish * L + 1.5] : [1.5]) {
+      const st = track.at(s);
+      const a = new THREE.Mesh(archGeo(span, c), TOON.solid);
+      outlineProp(a, 0.08);
+      a.position.set(st.x, st.y, st.z);
+      a.rotation.y = Math.atan2(st.tx, st.tz);
+      for (const side of [-1, 1]) {
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.85, span * 0.85 / 8), signMat);
+        sign.position.set(0, 9.2, side * 0.72);
+        if (side < 0) sign.rotation.y = Math.PI;
+        a.add(sign);
+      }
+      group.add(a);
     }
-    group.add(a);
   }
   /** Rounded hill blocks out in the distance, some stacked (base colours, then top colours). */
   function blocks(base: number[], tops: number[], keep: (x: number, z: number) => boolean, count: number, size = 1, mat2?: THREE.Material) {

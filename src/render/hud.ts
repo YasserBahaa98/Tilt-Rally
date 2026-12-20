@@ -133,7 +133,10 @@ export function mountHud(root: HTMLElement, track: Track) {
         put(v.uses, 'text', racer.item && racer.itemIn === 0 && racer.item.uses > 1 ? `×${racer.item.uses}` : '');
 
         // Lap and time.
-        put(v.lap, 'html', `<small>LAP</small> ${Math.min(L, Math.max(1, racer.lap + 1))}<small>/${L}</small>`);
+        // A sprint has one run: metres to the finish line (in tens, so the text changes less often) instead of the lap.
+        const sprint = race.track.def.finish;
+        if (sprint !== undefined) put(v.lap, 'html', `${racer.finish !== null ? 0 : Math.ceil(Math.max(0, racer.lap < 0 ? sprint * race.track.length + race.track.length - k.s : sprint * race.track.length - k.s) / 10) * 10}<small> m</small>`);
+        else put(v.lap, 'html', `<small>LAP</small> ${Math.min(L, Math.max(1, racer.lap + 1))}<small>/${L}</small>`);
         // The timer ticks in tenths on screen (repainting text every frame, six times over, is costly).
         const shown = racer.finish !== null ? racer.finish - COUNTDOWN : Math.max(0, t - COUNTDOWN) - (Math.max(0, t - COUNTDOWN) % 6);
         put(v.timer, 'text', big || racer.finish !== null ? fmtTime(shown) : ''); // 3-6 views: no running clock (less clutter, less repainting)
