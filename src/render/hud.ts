@@ -225,7 +225,7 @@ export function mountHud(root: HTMLElement, track: Track) {
     /** A quick white flash over one view (a hit taken, a respawn). */
     flash(i: number) { const v = views[i]; if (v) { v.flash.classList.remove('go'); void v.flash.offsetWidth; v.flash.classList.add('go'); } },
     /** A short note in one view's corner (e.g. the camera just changed). */
-    note(i: number, text: string) { const v = views[i]; if (v) { v.note = text; v.noteUntil = performance.now() + 1500; } },
+    note(i: number, text: string, ms = 1500) { const v = views[i]; if (v) { v.note = text; v.noteUntil = performance.now() + ms; } },
     destroy: () => box.remove(),
     /** Hide or show the whole HUD (the photo-finish replay hides it). */
     set hidden(h: boolean) { box.style.display = h ? 'none' : ''; },

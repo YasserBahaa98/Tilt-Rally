@@ -74,6 +74,18 @@
     .seat .stat b { height: 0.6em; border-radius: 1em; background: #ffffff22; overflow: hidden; }
     .seat .stat i { display: block; height: 100%; background: var(--c); border-radius: 1em; }
     .seat .state { text-align: center; font-size: 1.2em; }
+    .seat .level { display: flex; flex-direction: column; gap: 0.25em; padding: 0.2em 0 0.4em; border-radius: 0.6em; }
+    .seat .level .scale { position: relative; height: 1.1em; margin: 0 0.6em; border-radius: 1em; background: linear-gradient(90deg, #ffb34055, #ffffff14 40%, #5be37a55 47%, #5be37a55 53%, #ffffff14 60%, #ffb34055); }
+    .seat .level .scale i { position: absolute; top: 50%; transform: translate(-50%, -50%); }
+    .seat .level .true { left: 50%; width: 0.18em; height: 1.4em; background: #fff; border-radius: 0.1em; }
+    .seat .level .zero { width: 0.75em; height: 0.75em; transform: translate(-50%, -50%) rotate(45deg) !important; background: #5be37a; box-shadow: 0 0 0 0.12em #1d1b2e; }
+    .seat .level.v-tilted .zero, .seat .level.v-flat .zero { background: #ffb340; }
+    .seat .level .needle { width: 0.5em; height: 1.6em; border-radius: 0.3em; background: var(--c); box-shadow: 0 0 0 0.12em #1d1b2e; transition: left 60ms linear; }
+    .seat .level .txt { text-align: center; font-size: 0.8em; font-weight: 700; color: #ffffffc0; }
+    .seat .level.v-level .txt { color: #5be37a; }
+    .seat .level.v-tilted .txt, .seat .level.v-flat .txt { color: #ffb340; }
+    .seat .level.pulse { animation: levelpulse 0.7s ease-out; }
+    @keyframes levelpulse { from { background: #ffffff40; } to { background: transparent; } }
     .seat .soundcheck { text-align: center; font-size: 0.7em; opacity: 0.75; margin-top: 0.2em; }
     .seat.ready .state { color: #7dff8a; }
     .garage .go { position: absolute; left: 0; right: 0; bottom: 10vh; text-align: center; font-size: clamp(28px, calc(4 * var(--u)), 64px); color: #7dff8a; }
