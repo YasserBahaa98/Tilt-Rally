@@ -263,16 +263,19 @@ export type QualityPref = 'high' | 'low';
 export function mountSettings(root: HTMLElement, colors: readonly string[]) {
   const box = el('div', 'screen settings');
   const panel = el('div', 'panel');
-  const quality = el('div', 'opts'), sound = el('div', 'opts');
+  const quality = el('div', 'opts'), sound = el('div', 'opts'), steer = el('div', 'opts');
   panel.append(el('h2', 'title chunky', 'SETTINGS'), el('h3', 'label', 'Graphics quality'), quality,
     el('p', 'note', 'Stays as you set it. High looks best; pick Low if races stutter (with 5–6 players on a slower PC).'),
     el('h3', 'label', 'Sound on each phone'), sound,
     el('p', 'note', 'Your own hits, sparks, boosts and laps play on your phone. On iPhone, flip the silent switch off and turn the volume up.'),
+    el('h3', 'label', 'Phone steering'), steer,
+    el('p', 'note', 'Classic: straight ahead is however the phone was held when you tapped Recenter. Auto-level (to try): straight ahead is always level, so Recenter needs no care.'),
     btn('button', 'race chunky', 'Done', 'settings'));
   box.append(panel);
   root.append(box);
   return {
-    render(q: QualityPref, phone: readonly boolean[]) {
+    render(q: QualityPref, phone: readonly boolean[], autoLevel = false) {
+      steer.replaceChildren(btn('button', 'opt' + (autoLevel ? '' : ' on'), 'Classic', 'steer', { v: 'classic' }), btn('button', 'opt' + (autoLevel ? ' on' : ''), 'Auto-level', 'steer', { v: 'auto' }));
       quality.replaceChildren(...(['high', 'low'] as const).map((v) => btn('button', 'opt' + (v === q ? ' on' : ''), v[0].toUpperCase() + v.slice(1), 'quality', { v })));
       sound.replaceChildren(...phone.map((on, i) => {
         const b = btn('button', 'opt' + (on ? ' on' : ''), `P${i + 1} ${on ? 'On' : 'Off'}`, 'phonesound', { slot: String(i + 1) });

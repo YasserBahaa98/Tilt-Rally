@@ -4,7 +4,7 @@
 // Phones also send world up in the recentered pose's screen axes (x right, y up, z towards you), so the
 // game can tell how far off level that pose was, and spot the moment a phone recenters (up changes
 // while the rotation since the zero pose is ~nothing).
-import type { Quat, Vec3 } from 'remote-core';
+import { STEER_MAX_DEG, type Quat, type Vec3 } from 'remote-core';
 
 const DEG = 180 / Math.PI;
 
@@ -79,3 +79,17 @@ export class RecenterWatch {
     return was && atZero(q);
   }
 }
+
+/**
+ * Auto-level steering (an opt-in in Settings; the default stays the package's steer): the wheel angle
+ * from true level, so straight ahead is level whatever pose the phone was in at Recenter. Falls back to
+ * the usual recentered steer when level can't be read (an older controller page, or the phone held flat).
+ */
+export function autoLevelSteer(q: Quat, up: Vec3 | undefined, fallback: number, maxDeg = STEER_MAX_DEG): number {
+  const l = levelOf(q, up);
+  if (l.verdict !== 'level' && l.verdict !== 'tilted') return fallback;
+  return Math.max(-1, Math.min(1, l.now / maxDeg));
+}
+
+/** What the gauge and recenter cues show under auto-level: straight ahead is true level, so a tilted tap is fine. */
+export const asAutoLevel = (l: LevelInfo): LevelInfo => (l.verdict === 'tilted' ? { ...l, zero: 0, verdict: 'level' } : l.verdict === 'level' ? { ...l, zero: 0 } : l);
